@@ -3,7 +3,7 @@
 ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary, AI chat,
 window overview, notifications, screenshots, screen-share picker, settings window.
 
-**Quick start (Arch):** `git clone <repo> ~/.config/quickshell && ~/.config/quickshell/install.sh`,
+**Quick start (Arch):** `git clone https://github.com/jopajoe/glyph ~/.config/quickshell && ~/.config/quickshell/install.sh`,
 then add one line to `~/.config/hypr/hyprland.lua` (the installer prints it) and log in again.
 Needs Hyprland 0.57+ with a Lua config.
 
@@ -40,7 +40,7 @@ Needs Hyprland 0.57+ with a Lua config.
 ## Установка
 
 ```sh
-git clone <repo> ~/.config/quickshell
+git clone https://github.com/jopajoe/glyph ~/.config/quickshell
 ~/.config/quickshell/install.sh
 ```
 
