@@ -1,0 +1,328 @@
+// Quickshell: OSD громкости (PipeWire) в стиле бара. Появляется снизу по центру при смене громкости или mute.
+// Часть общей оболочки (shell.qml, запуск qs-run)
+// Появление: строки проявляются из шума, ASCII-рамка превращается в белую линию с заголовком.
+// Шкала — точки Брайля с градиентом от серого к белому (выше 100% — янтарная), число докручивается.
+// Проверка: wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%+   или   qs ipc call volume test
+
+import QtQuick
+import QtQuick.Shapes
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Hyprland
+import Quickshell.Services.Pipewire
+import "../common"
+
+Scope {
+    id: root
+
+    // ---- настройки ----
+    readonly property string fontName: "Terminus (TTF)"
+    readonly property int fontSize: 16
+    readonly property int hideAfter: 1300           // мс до скрытия после последнего изменения
+    readonly property color fgColor: "#e6e6e6"
+    readonly property color dimColor: "#8a8a8a"
+    readonly property color warnColor: "#ff7a7a"
+    readonly property color overColor: "#ffb347"
+    readonly property color bgColor: Theme.bg(0.6)   // в светлой теме плотнее, шейдер делает белым
+    readonly property int cells: 24                 // ширина шкалы в символах (по 2 столбика точек)
+    readonly property string glitch: "#%&@$*+=/\\<>01"
+
+    function scramble(str, p) {
+        return Fx.scramble(str, p, "volume");   // общий пресет: common/Fx.qml
+    }
+
+    readonly property var sink: Pipewire.defaultAudioSink
+    readonly property real volume: (sink && sink.audio) ? sink.audio.volume : 0
+    readonly property bool muted: (sink && sink.audio) ? sink.audio.muted : false
+
+    property bool shown: false
+    property bool armed: false      // не показывать при старте и при смене устройства вывода
+
+    // Без трекера PipeWire не отдаёт свойства узла
+    PwObjectTracker { objects: root.sink ? [root.sink] : [] }
+
+    onSinkChanged: {
+        armed = false;
+        armTimer.restart();
+    }
+
+    Timer {
+        id: armTimer
+        interval: 700
+        running: true
+        onTriggered: root.armed = true
+    }
+
+    Timer {
+        id: hideTimer
+        interval: root.hideAfter
+        onTriggered: root.shown = false
+    }
+
+    function poke() {
+        if (!armed) return;
+        shown = true;
+        if (!volHit.containsMouse) hideTimer.restart();   // курсор над окном — не прячем
+    }
+
+    Connections {
+        target: root.sink ? root.sink.audio : null
+        function onVolumeChanged() { root.poke(); }
+        function onMutedChanged() { root.poke(); muteFx.restart(); }
+    }
+
+    IpcHandler {
+        target: "volume"
+        function test(): void { root.shown = true; hideTimer.restart(); }
+    }
+
+    // число докручивается к текущему значению
+    property real shownVol: volume
+    Behavior on shownVol { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+    // MUTE / число перепроявляются из шума при переключении
+    property real muteP: 1
+    NumberAnimation { id: muteFx; target: root; property: "muteP"; from: 0; to: 1; duration: 320 }
+
+    component Label: Text {
+        color: root.fgColor
+        font.family: root.fontName
+        font.pixelSize: root.fontSize
+        font.bold: true
+        font.hintingPreference: Font.PreferFullHinting
+        renderType: Text.NativeRendering
+    }
+
+    PanelWindow {
+        id: win
+        screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
+        anchors { bottom: true }
+        margins { bottom: 70 + Math.round(osdStack.lift) }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "volume-osd"
+        // окно раскладки стоит там же: кто показался раньше — плавно поднимается (common/OsdStack.qml)
+        OsdStack {
+            id: osdStack
+            name: "volume"; peerName: "layout"
+            on: win.mapped
+            active: root.shown
+            h: win.implicitHeight
+        }
+        // пока окно открыто — ловит мышь: клик/тяга по шкале, колесо, клик по VOL — mute
+        mask: Region { item: root.shown ? volHit : null }
+        color: "transparent"
+        // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
+        Component { id: winFx; ThemeFx { itemX: (win.screen.width - win.width) / 2; screenW: win.screen.width } }
+        Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
+        Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
+
+        Label { id: probe; visible: false; text: "M".repeat(100) }
+        readonly property real cw: probe.implicitWidth / 100
+        readonly property int lh: probe.implicitHeight + 8
+        // "| VOL  ⣿⣿...⣀  100% |"
+        readonly property int cols: 2 + 4 + 2 + root.cells + 2 + 4 + 2
+        implicitWidth: Math.ceil(cols * cw) + 2
+        implicitHeight: 3 * lh
+
+        // ---- показ / скрытие ----
+        // видимость держим сами, чтобы окно не пропадало до конца анимации закрытия
+        property bool mapped: false
+        visible: mapped
+        property real shownRows: 0       // проявление строк (0..3 + запас на шум)
+        property real morph: 0           // ASCII-рамка -> белая линия
+        readonly property int scrambleRows: 3
+        function progress(i) { return Math.max(0, Math.min(1, (shownRows - i) / scrambleRows)); }
+
+        Timer {
+            interval: 16; repeat: true
+            running: root.shown && win.shownRows < 3 + win.scrambleRows
+            onTriggered: {
+                win.shownRows = Math.min(3 + win.scrambleRows, win.shownRows + Fx.revealStep(3 + win.scrambleRows));
+                if (win.shownRows >= win.morphAt && win.morph === 0 && !morphAnim.running) morphAnim.start();
+            }
+        }
+        // тайминги — из общего пресета common/Fx.qml
+        readonly property real morphAt: 3 + scrambleRows - Fx.morphLead
+        readonly property real asciiFade: Fx.asciiFade(morph)
+        NumberAnimation { id: morphAnim; target: win; property: "morph"; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
+        SequentialAnimation {
+            id: closeAnim
+            ScriptAction { script: morphAnim.stop() }
+            ParallelAnimation {
+                NumberAnimation { target: win; property: "morph"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+                NumberAnimation { target: win; property: "shownRows"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+            }
+            ScriptAction { script: if (!root.shown) win.mapped = false }
+        }
+        Connections {
+            target: root
+            function onShownChanged() {
+                if (root.shown) {
+                    if (closeAnim.running) { closeAnim.stop(); }
+                    if (!win.mapped) { win.shownRows = 0; win.morph = 0; }
+                    win.mapped = true;
+                    if (win.morph === 0 && win.shownRows >= win.morphAt && !morphAnim.running) morphAnim.start();
+                } else closeAnim.restart();
+            }
+        }
+
+        // ---- шкала: точки Брайля, каждая клетка — 2 столбика ----
+        readonly property string meterHtml: {
+            const v = Math.max(0, root.volume);
+            const full = Math.min(1, v) * root.cells * 2;           // в столбиках
+            const over = Math.max(0, Math.min(0.5, v - 1)) * 2;     // доля сверх 100% (до 150%)
+            let o = "";
+            for (let i = 0; i < root.cells; i++) {
+                const l = full >= i * 2 + 1, r = full >= i * 2 + 2;
+                const ch = l && r ? 0x28FF : (l ? 0x2847 : 0x28C0);   // ⣿ / ⡇ / ⣀
+                let c;
+                if (!l) c = "#3a3a3a";
+                else if (root.muted) c = "#5a5a5a";
+                else if (over > 0 && i >= root.cells * (1 - over)) c = root.overColor;
+                else {
+                    const g = Math.round(0x50 + (0xff - 0x50) * (i + 1) / root.cells);
+                    const h = g.toString(16).padStart(2, "0");
+                    c = "#" + h + h + h;
+                }
+                o += "<font color='" + c + "'>" + String.fromCharCode(ch) + "</font>";
+            }
+            return o;
+        }
+
+        // фон: разворачивается со строками, потом ужимается до линии
+        Rectangle {
+            x: (frame.x0 - 0.5) * win.morph
+            y: (frame.y0 - 0.5) * win.morph
+            width: parent.width - 2 * x
+            height: Math.min(3, Math.ceil(win.shownRows)) * win.lh - 2 * y
+            color: root.bgColor
+        }
+
+        // ASCII-рамка (гаснет при морфинге)
+        Column {
+            opacity: 1 - win.asciiFade
+            Repeater {
+                model: 3
+                Label {
+                    required property int index
+                    height: win.lh
+                    verticalAlignment: Text.AlignVCenter
+                    visible: win.progress(index) > 0
+                    color: root.muted ? root.warnColor : root.fgColor
+                    text: {
+                        const c = win.cols;
+                        let t;
+                        if (index === 0) { const h = "+-[ VOLUME ]"; t = h + "-".repeat(c - h.length - 1) + "+"; }
+                        else if (index === 2) t = "+" + "-".repeat(c - 2) + "+";
+                        else t = "|" + " ".repeat(c - 2) + "|";
+                        return root.scramble(t, win.progress(index));
+                    }
+                }
+            }
+        }
+
+        // средняя строка: метка, шкала, число
+        Row {
+            y: win.lh
+            x: 2 * win.cw
+            height: win.lh
+            visible: win.progress(1) > 0
+            Label {
+                width: 6 * win.cw
+                height: win.lh
+                verticalAlignment: Text.AlignVCenter
+                text: root.scramble(root.muted ? "MUTE" : "VOL", Math.min(win.progress(1), root.muteP))
+                color: root.muted ? root.warnColor : root.fgColor
+                Behavior on color { ColorAnimation { duration: 200 } }
+            }
+            Label {
+                height: win.lh
+                verticalAlignment: Text.AlignVCenter
+                textFormat: Text.StyledText
+                text: win.progress(1) >= 1 ? win.meterHtml : root.scramble("-".repeat(root.cells), win.progress(1))
+            }
+            Label {
+                width: 6 * win.cw
+                height: win.lh
+                horizontalAlignment: Text.AlignRight
+                verticalAlignment: Text.AlignVCenter
+                text: root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
+                color: root.muted ? root.dimColor : (root.volume > 1 ? root.overColor : root.fgColor)
+                Behavior on color { ColorAnimation { duration: 200 } }
+            }
+        }
+
+        // белая линия по периметру с разрывом под заголовок; при mute — красная
+        Shape {
+            id: frame
+            anchors.fill: parent
+            visible: win.morph > 0
+            preferredRendererType: Shape.CurveRenderer
+            readonly property real x0: Math.round(win.cw / 2) + 0.5
+            readonly property real y0: Math.round(win.lh / 2) + 0.5
+            readonly property real x1: Math.round(width - win.cw / 2) - 0.5
+            readonly property real y1: Math.round(height - win.lh / 2) - 0.5
+            readonly property real tx0: 2 * win.cw - 3
+            readonly property real tx1: tx0 + titleTag.width + 6
+            readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
+            ShapePath {
+                strokeColor: root.muted ? root.warnColor : root.fgColor
+                strokeWidth: 1
+                fillColor: "transparent"
+                strokeStyle: ShapePath.DashLine
+                dashPattern: [frame.per + 2, frame.per + 2]
+                dashOffset: (frame.per + 2) * (1 - win.morph)
+                startX: frame.tx1; startY: frame.y0
+                PathLine { x: frame.x1; y: frame.y0 }
+                PathLine { x: frame.x1; y: frame.y1 }
+                PathLine { x: frame.x0; y: frame.y1 }
+                PathLine { x: frame.x0; y: frame.y0 }
+                PathLine { x: frame.tx0; y: frame.y0 }
+            }
+        }
+        Rectangle {
+            id: titleTag
+            visible: win.morph > 0
+            opacity: win.morph
+            x: 2 * win.cw
+            width: tt.implicitWidth
+            height: win.lh
+            color: root.bgColor
+            Label {
+                id: tt
+                height: win.lh
+                verticalAlignment: Text.AlignVCenter
+                text: "[ " + (root.sink ? (root.sink.description || root.sink.nickname || "VOLUME") : "VOLUME").toUpperCase().slice(0, 28) + " ]"
+                color: root.muted ? root.warnColor : root.fgColor
+            }
+        }
+
+        MouseArea {
+            id: volHit
+            anchors.fill: parent
+            hoverEnabled: true
+            // шкала: от "| VOL  " (8 символов) на root.cells символов
+            readonly property real mx0: 8 * win.cw
+            readonly property real mx1: mx0 + root.cells * win.cw
+            readonly property bool onMeter: mouseX >= mx0 - win.cw && mouseX <= mx1 + win.cw && mouseY >= win.lh && mouseY < 2 * win.lh
+            readonly property bool onLabel: mouseX < mx0 - win.cw && mouseY >= win.lh && mouseY < 2 * win.lh
+            cursorShape: onMeter || onLabel || pressed ? Qt.PointingHandCursor : Qt.ArrowCursor
+            function setAt(x) {
+                if (root.sink && root.sink.audio)
+                    root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, (x - mx0) / (mx1 - mx0))) * 100) / 100;
+            }
+            property bool dragging: false
+            onPressed: mouse => { dragging = onMeter; if (dragging) setAt(mouse.x); }
+            onPositionChanged: mouse => { if (dragging) setAt(mouse.x); }
+            onReleased: dragging = false
+            onClicked: if (onLabel && root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
+            onWheel: wheel => {
+                if (!root.sink || !root.sink.audio) return;
+                const v = root.sink.audio.volume + (wheel.angleDelta.y > 0 ? 0.05 : -0.05);
+                root.sink.audio.volume = Math.round(Math.max(0, Math.min(1.5, v)) * 100) / 100;
+            }
+            onContainsMouseChanged: if (containsMouse) hideTimer.stop(); else if (root.shown) hideTimer.restart()
+        }
+    }
+}

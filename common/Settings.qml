@@ -1,0 +1,108 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Пользовательские настройки шелла: ~/.config/quickshell/settings.json.
+// Файл читается на лету (сохранил — бар сразу перестроился). Чего нет в файле — берётся из defaults.
+// Окно настроек будет просто переписывать этот файл.
+Singleton {
+    id: st
+
+    readonly property var defaults: ({
+        bar: {
+            cpu: true, gpu: true, ram: true, layout: true,
+            bluetooth: true, mic: true, volume: true, cava: true,
+            tray: true, weather: true, clock: true, bell: true,
+            cavaPos: "group"      // group — в правой группе, center — по центру бара
+        },
+        // левая часть бара: что видно (порядок — left.order)
+        left: {
+            arch: true, dict: true, ai: true, pomo: true, screen: true, theme: true, ws: true, title: true
+        },
+        launcher: {
+            wiki: true,       // Википедия и словарь в карточке
+            calc: true,       // калькулятор (qalc)
+            symbols: true,    // эмодзи и символы
+            halftone: true,   // картинки проявляются халфтоном
+            ai: true,         // вопрос ИИ: префикс «ai » или «?»
+            aiProvider: "",   // "claude" | "local" ("" — ещё не настроен)
+            aiModel: ""
+        },
+        // бар на пустом воркспейсе: compact — плашка по центру (раздвигается при наведении),
+        // hide — уезжает совсем, full — как обычно; anim — как бар появляется / прячется
+        empty: {
+            mode: "compact", anim: "expand",
+            pillWs: true, pillTime: true, pillWeather: true, pillDate: false
+        },
+        fx: {
+            weatherBar: true, weatherBarGain: 0.7,     // анимация погоды в баре у часов
+            weatherMenu: true, weatherMenuGain: 1.55,  // фон в меню погоды
+            micLine: true,                             // линия уровня микрофона в баре
+            animSpeed: 1                               // скорость анимаций окон (2 — вдвое быстрее)
+        }
+    })
+    property var data: ({})
+
+    function get(sect, key) {
+        const s = data[sect];
+        if (s && s[key] !== undefined) return s[key];
+        return defaults[sect][key];
+    }
+    function bar(key) { return get("bar", key) !== false; }
+    // порядок модулей в правой части бара (слева направо)
+    readonly property var barKeys: ["cpu", "gpu", "ram", "layout", "bluetooth", "mic", "volume", "cava", "tray", "weather", "clock", "bell"]
+    readonly property var order: {
+        const o = (data.bar && Array.isArray(data.bar.order) ? data.bar.order : []).filter(k => barKeys.includes(k));
+        const out = o.filter((k, i) => o.indexOf(k) === i);
+        for (const k of barKeys) if (!out.includes(k)) out.push(k);
+        return out;
+    }
+    function move(key, d) {
+        const o = order.slice(), i = o.indexOf(key), j = i + d;
+        if (i < 0 || j < 0 || j >= o.length) return;
+        o[i] = o[j]; o[j] = key;
+        set("bar", "order", o);
+    }
+    // группы с порядком: правая часть бара (bar) и левая (left)
+    readonly property var leftKeys: ["arch", "dict", "ai", "pomo", "screen", "theme", "ws", "title"]
+    function keysOf(g) { return g === "left" ? leftKeys : barKeys; }
+    readonly property var leftOrder: {
+        const o = (data.left && Array.isArray(data.left.order) ? data.left.order : []).filter(k => leftKeys.includes(k));
+        const out = o.filter((k, i) => o.indexOf(k) === i);
+        // новый ключ встаёт сразу за своим соседом из списка по умолчанию, а не в конец
+        leftKeys.forEach((k, i) => {
+            if (out.includes(k)) return;
+            const prev = i > 0 ? out.indexOf(leftKeys[i - 1]) : -1;
+            out.splice(prev + 1, 0, k);
+        });
+        return out;
+    }
+    function orderOf(g) { return g === "left" ? leftOrder : order; }
+    function shown(g, key) { return get(g, key) !== false; }
+    function moveIn(g, key, d) {
+        const o = orderOf(g).slice(), i = o.indexOf(key), j = i + d;
+        if (i < 0 || j < 0 || j >= o.length) return;
+        o[i] = o[j]; o[j] = key;
+        set(g, "order", o);
+    }
+    function launcher(key) { return get("launcher", key); }
+    function fx(key) { return get("fx", key); }
+    function set(sect, key, val) {
+        const d = JSON.parse(JSON.stringify(data));
+        if (!d[sect]) d[sect] = {};
+        d[sect][key] = val;
+        data = d;
+        file.setText(JSON.stringify(d, null, 2) + "\n");
+    }
+
+    FileView {
+        id: file
+        path: Quickshell.shellDir + "/settings.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { st.data = JSON.parse(text()) || {}; } catch (e) {} }
+        onLoadFailed: setText(JSON.stringify(st.defaults, null, 2) + "\n")
+    }
+}

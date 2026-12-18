@@ -1,0 +1,638 @@
+import QtQuick
+import QtQuick.Shapes
+import Quickshell
+import Quickshell.Wayland
+import Quickshell.Hyprland
+import Quickshell.Io
+import "../common"
+
+// Glyph settings: что показывать в баре и как ярко рисовать украшения.
+// Пишет ~/.config/quickshell/settings.json (common/Settings.qml) — бар меняется сразу.
+// Открыть: qs ipc call settings toggle | лаунчер «Glyph settings» | кнопка Arch в баре.
+// Слева разделы, справа их настройки. Клавиши: Tab/1-7 раздел, ↑↓ выбор, Space/Enter вкл/выкл, ←→ значение, Esc закрыть.
+Scope {
+    id: root
+    readonly property string fontName: "Terminus (TTF)"
+    readonly property string serif: "Pixelated Times New Roman"
+    readonly property int fs: 16
+    readonly property color fgColor: "#e6e6e6"
+    readonly property color dimColor: "#6e6e6e"
+    readonly property color bgColor: "#f4050505"
+
+    property bool open: false
+    property real p: 0          // 0..1 появление окна
+    // анимация как у лаунчера: открытие 200 мс OutCubic, закрытие Fx.closeMs / Fx.closeEasing
+    // анимация — как у меню бара (образец — bar/ModBar.qml menuPopup): открытие — окно разворачивается
+    // сверху вниз, строки проявляются (rv), под конец дорисовывается рамка (p); закрытие — то же обратно
+    property real roll: 1
+    property real rv: 0
+    ParallelAnimation {
+        id: showAnim
+        NumberAnimation { target: root; property: "roll"; from: 0; to: 1; duration: Fx.revealMs }
+        NumberAnimation { target: root; property: "rv"; from: 0; to: 1; duration: Fx.revealMs }
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(Fx.revealMs * 0.8) }
+            NumberAnimation { target: root; property: "p"; from: 0; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
+        }
+    }
+    SequentialAnimation {
+        id: hideAnim
+        ParallelAnimation {
+            NumberAnimation { target: root; property: "roll"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+            NumberAnimation { target: root; property: "rv"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+            NumberAnimation { target: root; property: "p"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+        }
+        ScriptAction { script: { root.roll = 1; } }
+    }
+    function show() { if (open) return; open = true; hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
+    // сначала запускаем анимацию, потом open=false: иначе visible (open || hideAnim.running) на миг
+    // становится false — окно снимается с экрана и тут же появляется снова («подмигивание»)
+    function hide() { if (!open) return; showAnim.stop(); hideAnim.restart(); open = false; }
+
+    IpcHandler {
+        target: "settings"
+        function toggle(): void { root.open ? root.hide() : root.show(); }
+        function open(): void { root.show(); }
+        function close(): void { root.hide(); }
+        function state(): string { return JSON.stringify({ open: root.open, p: root.p, vis: win.visible, hiding: hideAnim.running }); }
+    }
+
+    // строки: заголовки разделов, переключатели и ползунки
+    readonly property var names: ({ cpu: "CPU", gpu: "GPU", ram: "RAM", layout: "keyboard layout", bluetooth: "bluetooth",
+        mic: "microphone", volume: "volume", cava: "visualizer (cava)", tray: "tray", weather: "weather",
+        clock: "date & time", bell: "notifications",
+        arch: "arch menu", dict: "dictionary", ai: "AI chat", pomo: "pomodoro", screen: "screen time", theme: "theme",
+        ws: "workspaces", title: "window title" })
+    // строки «ord» — места под модули группы (сами строки рисует ordLayer: едут при перестановке)
+    function groupRows(g) { return Settings.keysOf(g).map((k, i) => ({ kind: "ord", grp: g, slot: i })); }
+    property string lastMoved: ""
+    function ordKey(r) { return Settings.orderOf(r.grp)[r.slot]; }
+    // строка «рассыпается» в шум и собирается обратно: k = 0 шум, 1 текст
+    function scr(t, k) {
+        if (k >= 1) return t;
+        const g = "#%&@$*+=/<>01";
+        let o = "";
+        for (let i = 0; i < t.length; i++)
+            o += t[i] === " " || i / t.length < k ? t[i] : g[Math.floor(Math.random() * g.length)];
+        return o;
+    }
+    // разделы: слева список, справа настройки выбранного
+    readonly property var sections: [
+        { label: "Bar", hint: "правая часть бара: что видно и в каком порядке", rows: groupRows("bar") },
+        { label: "Left", hint: "левая часть бара", rows: groupRows("left") },
+        { label: "Layout", hint: "расположение и движение", rows: [
+            { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"] },
+            { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1 } ] },
+        { label: "Empty", hint: "бар на пустом воркспейсе", rows: [
+            { kind: "ch", sect: "empty", key: "mode", label: "mode", opts: ["compact", "hide", "full"] },
+            { kind: "ch", sect: "empty", key: "anim", label: "appear animation", opts: ["expand", "slide", "fade"] },
+            { kind: "sw", sect: "empty", key: "pillWs", label: "  workspace  2/5", dep: "mode=compact" },
+            { kind: "sw", sect: "empty", key: "pillTime", label: "  time", dep: "mode=compact" },
+            { kind: "sw", sect: "empty", key: "pillWeather", label: "  weather", dep: "mode=compact" },
+            { kind: "sw", sect: "empty", key: "pillDate", label: "  date", dep: "mode=compact" } ] },
+        { label: "Effects", hint: "украшения и их яркость", rows: [
+            { kind: "sw", sect: "fx", key: "weatherBar", label: "weather in bar" },
+            { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
+            { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather menu backdrop" },
+            { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
+            { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" } ] },
+        { label: "Launcher", hint: "что умеет поиск", rows: [
+            { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary" },
+            { kind: "sw", sect: "launcher", key: "calc", label: "calculator (qalc)" },
+            { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols" },
+            { kind: "sw", sect: "launcher", key: "halftone", label: "halftone image reveal" } ] },
+        { label: "AI", hint: "чат Super+I и вопросы из лаунчера", rows: [
+            { kind: "act", label: "provider…", act: "aiSetup",
+              valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");
+                                 return (v === "claude" ? "Claude" : v === "local" ? "local" : "not set") + (v && m ? " · " + m : ""); } },
+            { kind: "act", label: "open chat", act: "aiOpen", valueText: () => "Super+I" },
+            { kind: "sw", sect: "launcher", key: "ai", label: "ask from launcher  (ai …)" } ] }
+    ]
+    property int sect: 0
+    readonly property var rows: sections[sect].rows
+    property real sp: 1          // 0..1 смена раздела: строки заезжают заново, заголовок собирается из шума
+    NumberAnimation { id: spAnim; target: root; property: "sp"; from: 0; to: 1; duration: Fx.ms(320); easing.type: Easing.OutCubic }
+    function goSect(i) {
+        i = (i + sections.length) % sections.length;
+        if (i === sect) return;
+        sect = i; sel = 0; lastMoved = "";
+        spAnim.restart();
+    }
+    // появление строки: t доходит до 1 — каждая строка, сколько бы их ни было, становится полностью видна
+    function rowP(index) {
+        const t = Math.min(rv, sp), n = rows.length;
+        return Math.max(0, Math.min(1, t * (1 + 0.06 * n) - 0.06 * index));
+    }
+    property int sel: 0
+    function move(d) { sel = Math.max(0, Math.min(rows.length - 1, sel + d)); }
+    function valueOf(r) { return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key); }
+    function runAct(r) {
+        if (r.act === "aiSetup") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "setup"]); }
+        else if (r.act === "aiOpen") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "open"]); }
+    }
+    function on(r) { return valueOf(r) !== false; }
+    function cycle(r, d) {
+        const o = r.opts, i = o.indexOf(String(valueOf(r)));
+        Settings.set(r.sect, r.key, o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
+    }
+    function toggle(r) {
+        if (r.kind === "ch") { cycle(r, 1); return; }
+        if (r.kind === "act") { runAct(r); return; }
+        if (r.kind === "sw") Settings.set(r.sect, r.key, !on(r));
+        else if (r.kind === "ord") Settings.set(r.grp, ordKey(r), !Settings.shown(r.grp, ordKey(r)));
+    }
+    function moveOrd(r, d) {
+        const key = ordKey(r), i = r.slot, j = i + d;
+        if (j < 0 || j >= Settings.orderOf(r.grp).length) return;
+        lastMoved = key;
+        Settings.moveIn(r.grp, key, d);
+        sel = j;      // выбор едет вместе с модулем
+    }
+    function nudge(r, d) {
+        if (r.kind === "ord") { moveOrd(r, d); return; }
+        if (r.kind === "ch") { cycle(r, d); return; }
+        if (r.kind === "sw") { Settings.set(r.sect, r.key, d > 0); return; }
+        if (r.kind === "act") return;
+        const v = Math.max(r.from, Math.min(r.to, Math.round((Number(valueOf(r)) + d * r.step) * 100) / 100));
+        Settings.set(r.sect, r.key, v);
+    }
+
+    PanelWindow {
+        id: win
+        visible: root.open || hideAnim.running
+        screen: Quickshell.screens.find(s => s.name === Hyprland.focusedMonitor?.name) ?? Quickshell.screens[0]
+        anchors { top: true; bottom: true; left: true; right: true }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "qs-settings"
+        WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        Component { id: winFx; ThemeFx { itemX: 0; screenW: win.width } }
+        Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
+        Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
+        color: "transparent"
+
+        MouseArea { anchors.fill: parent; onClicked: root.hide() }
+
+        Item {
+            id: keys
+            focus: root.open
+            Keys.onPressed: e => {
+                if (!root.open) { e.accepted = true; return; }   // закрывается — клавиши (и автоповтор Esc) игнорируем
+                const r = root.rows[root.sel];
+                if (e.key === Qt.Key_Escape) root.hide();
+                else if (e.key === Qt.Key_Tab || e.key === Qt.Key_PageDown) root.goSect(root.sect + 1);
+                else if (e.key === Qt.Key_Backtab || e.key === Qt.Key_PageUp) root.goSect(root.sect - 1);
+                else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && e.key - Qt.Key_1 < root.sections.length) root.goSect(e.key - Qt.Key_1);
+                else if (e.key === Qt.Key_Down || e.key === Qt.Key_J) root.move(1);
+                else if (e.key === Qt.Key_Up || e.key === Qt.Key_K) root.move(-1);
+                else if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.toggle(r);
+                else if (e.key === Qt.Key_Left || e.key === Qt.Key_H) root.nudge(r, -1);
+                else if (e.key === Qt.Key_Right || e.key === Qt.Key_L) root.nudge(r, 1);
+                else return;
+                e.accepted = true;
+            }
+        }
+
+        Item {
+            id: panel
+            width: 900
+            readonly property int sideW: 250
+            readonly property int maxRows: Math.max(...root.sections.map(s => s.rows.length))
+            readonly property real fullH: Math.min(win.height - 80, Math.max(540, 124 + maxRows * 30 + 30))
+            height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
+            clip: root.roll < 1
+            // верх окна стоит на месте — при закрытии оно сворачивается к нему, а не к центру
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - fullH) / 2)
+            MouseArea { anchors.fill: parent }   // клики внутри не закрывают
+
+            // фон разворачивается вместе с рамкой (как у лаунчера)
+            Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6) }
+            // рамка дорисовывается при открытии
+            Shape {
+                id: frame
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                readonly property real per: 2 * (width + height)
+                ShapePath {
+                    strokeColor: root.fgColor; strokeWidth: 1; fillColor: "transparent"
+                    strokeStyle: root.p >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
+                    dashPattern: [frame.per + 2, frame.per + 2]
+                    dashOffset: (frame.per + 2) * (1 - root.p)
+                    startX: 0.5; startY: 0.5
+                    PathLine { x: frame.width - 0.5; y: 0.5 }
+                    PathLine { x: frame.width - 0.5; y: frame.height - 0.5 }
+                    PathLine { x: 0.5; y: frame.height - 0.5 }
+                    PathLine { x: 0.5; y: 0.5 }
+                }
+            }
+            // уголки-скобки
+            Repeater {
+                model: 4
+                Item {
+                    required property int index
+                    readonly property bool r: index % 2 === 1
+                    readonly property bool b: index > 1
+                    x: r ? panel.width - 12 : -2; y: b ? panel.height - 12 : -2
+                    width: 14; height: 14
+                    Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff" }
+                    Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff" }
+                }
+            }
+
+            Item {
+            id: inner
+            width: panel.width; height: panel.fullH
+            y: 0
+            // ---- слева: Glyph и разделы ----
+            Item {
+                id: side
+                x: 28; y: 18
+                width: panel.sideW - 28
+                height: panel.fullH - 36
+                Text {
+                    id: brand
+                    text: root.scr("Glyph", root.rv)
+                    color: "#ffffff"
+                    font.family: root.serif; font.pixelSize: 64
+                    font.hintingPreference: Font.PreferFullHinting
+                    renderType: Text.NativeRendering
+                }
+                Text {
+                    id: brandSub
+                    y: brand.height
+                    text: "settings"
+                    color: root.dimColor
+                    font.family: root.fontName; font.pixelSize: 12
+                }
+                Item {
+                    id: sectList
+                    y: 124
+                    width: parent.width
+                    height: root.sections.length * 40
+                    Rectangle {   // плашка выбранного раздела едет за выбором
+                        x: -10
+                        y: root.sect * 40 + 2
+                        width: parent.width + 2; height: 36
+                        color: "#ffffff"; opacity: 0.07
+                        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+                    }
+                    Rectangle {   // белая черта слева от выбранного
+                        x: -10
+                        y: root.sect * 40 + 2
+                        width: 2; height: 36
+                        color: "#ffffff"
+                        Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
+                    }
+                    Repeater {
+                        model: root.sections
+                        Item {
+                            id: si
+                            required property var modelData
+                            required property int index
+                            readonly property bool cur: root.sect === index
+                            readonly property real rp: Math.max(0, Math.min(1, root.rv * (1 + 0.06 * root.sections.length) - 0.06 * index))
+                            y: index * 40
+                            width: sectList.width; height: 40
+                            opacity: rp
+                            transform: Translate { x: Math.round(-12 * (1 - si.rp)) }
+                            Text {
+                                x: si.cur ? 6 : 0
+                                Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: si.modelData.label
+                                color: si.cur || siMa.containsMouse ? "#ffffff" : root.dimColor
+                                Behavior on color { ColorAnimation { duration: 140 } }
+                                font.family: root.serif; font.pixelSize: 32
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                            Text {
+                                anchors.right: parent.right; anchors.rightMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: String(si.index + 1)
+                                color: root.dimColor; opacity: si.cur ? 1 : 0.5
+                                font.family: root.fontName; font.pixelSize: 12
+                            }
+                            MouseArea {
+                                id: siMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.goSect(si.index)
+                            }
+                        }
+                    }
+                }
+                Text {   // подсказка по клавишам — внизу колонки
+                    anchors.bottom: parent.bottom
+                    text: "tab / 1-7  section\n↑↓  select\nspace  toggle\n←→  adjust / move\nesc  close"
+                    color: root.dimColor; opacity: 0.8
+                    lineHeight: 1.25
+                    font.family: root.fontName; font.pixelSize: 12
+                }
+            }
+            Rectangle {   // разделитель колонок: дорисовывается сверху вниз
+                x: panel.sideW; y: 18
+                width: 1; height: (panel.fullH - 36) * Math.min(1, root.p * 1.4)
+                color: root.dimColor; opacity: 0.5
+            }
+
+            // ---- справа: заголовок выбранного раздела ----
+            Column {
+                id: head
+                x: panel.sideW + 28; y: 18
+                Text {
+                    text: root.scr(root.sections[root.sect].label, Math.min(root.rv, root.sp))
+                    color: "#ffffff"
+                    font.family: root.serif; font.pixelSize: 64
+                    font.hintingPreference: Font.PreferFullHinting
+                    renderType: Text.NativeRendering
+                }
+                Text {
+                    text: root.sections[root.sect].hint
+                    color: root.dimColor
+                    opacity: root.sp
+                    font.family: root.fontName; font.pixelSize: 12
+                }
+            }
+
+            Flickable {
+                id: flick
+                x: panel.sideW + 28; y: 124
+                width: panel.width - panel.sideW - 56
+                height: panel.fullH - y - 20
+                contentHeight: body.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                // выбранная строка всегда в кадре
+                function ensure(it) { if (it) ensureY(it.y, it.height); }
+                function ensureY(y, h) {
+                    if (y < contentY) contentY = y;
+                    else if (y + h > contentY + height) contentY = y + h - height;
+                }
+                Behavior on contentY { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+
+                Column {
+                    id: body
+                    width: flick.width
+                    Repeater {
+                        id: rep
+                        model: root.rows
+                        Item {
+                            id: row
+                            required property var modelData
+                            required property int index
+                            readonly property var r: modelData
+                            readonly property bool isHead: false
+                            readonly property bool cur: root.sel === index
+                            readonly property bool active: {
+                                if (!r.dep) return true;
+                                const eq = r.dep.indexOf("=");
+                                if (eq > 0) return String(Settings.get(r.sect, r.dep.slice(0, eq))) === r.dep.slice(eq + 1);
+                                return Settings.get(r.sect, r.dep) !== false;
+                            }
+                            width: body.width
+                            height: 30
+                            // появление строк лесенкой (и при открытии, и при смене раздела)
+                            readonly property real rp: root.rowP(index)
+                            opacity: rp * (active ? 1 : 0.4)
+                            Behavior on opacity { enabled: root.p >= 1; NumberAnimation { duration: 200 } }
+                            transform: Translate { x: Math.round(14 * (1 - row.rp)) }
+                            onCurChanged: if (cur && row.r.kind !== "ord") flick.ensure(row)
+
+                            // ---- заголовок раздела: пиксельный Times ----
+                            Row {
+                                visible: row.isHead
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 4
+                                spacing: 14
+                                Text {
+                                    text: row.r.label || ""
+                                    color: "#ffffff"
+                                    font.family: root.serif; font.pixelSize: 64
+                                    font.hintingPreference: Font.PreferFullHinting
+                                    renderType: Text.NativeRendering
+                                }
+                                Text {
+                                    anchors.baseline: parent.children[0].baseline
+                                    text: row.r.hint || ""
+                                    color: root.dimColor
+                                    font.family: root.fontName; font.pixelSize: 12
+                                }
+                            }
+                            Rectangle {
+                                visible: row.isHead
+                                anchors.bottom: parent.bottom
+                                width: parent.width; height: 1
+                                color: root.dimColor; opacity: 0.5
+                            }
+
+                            // ---- строка настройки ----
+                            Rectangle {   // подсветка выбранной: выезжает слева
+                                visible: !row.isHead && row.r.kind !== "ord"
+                                y: 2; height: parent.height - 4
+                                width: row.cur ? parent.width : 0
+                                color: "#ffffff"; opacity: 0.07
+                                Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                            }
+                            Text {
+                                visible: !row.isHead && row.r.kind !== "ord"
+                                x: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: (row.cur ? "> " : "  ") + (row.r.label || "")
+                                color: row.cur ? "#ffffff" : root.fgColor
+                                font.family: root.fontName; font.pixelSize: root.fs
+                            }
+                            Row {   // выбор из вариантов: ‹ compact › — значение меняется сквозь шум
+                                id: chRow
+                                visible: row.r.kind === "ch"
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+                                readonly property string val: row.r.kind === "ch" ? String(root.valueOf(row.r)) : ""
+                                property real g: 1
+                                onValChanged: if (root.p >= 1) chAnim.restart()
+                                NumberAnimation { id: chAnim; target: chRow; property: "g"; from: 0; to: 1; duration: 300 }
+                                Repeater {
+                                    model: [-1, 0, 1]
+                                    Text {
+                                        required property int modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: modelData === 0 ? 9 * 9 : implicitWidth
+                                        horizontalAlignment: Text.AlignHCenter
+                                        text: modelData < 0 ? "‹" : modelData > 0 ? "›" : root.scr(chRow.val, chRow.g)
+                                        color: modelData === 0 ? (row.cur ? "#ffffff" : root.fgColor) : chMa.containsMouse ? "#ffffff" : row.cur ? root.fgColor : root.dimColor
+                                        font.family: root.fontName; font.pixelSize: root.fs
+                                        scale: modelData !== 0 && chMa.pressed ? 0.8 : 1
+                                        Behavior on scale { NumberAnimation { duration: 120 } }
+                                        MouseArea {
+                                            id: chMa
+                                            anchors.fill: parent; anchors.margins: -4
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: { root.sel = row.index; root.cycle(row.r, parent.modelData === 0 ? 1 : parent.modelData); }
+                                        }
+                                    }
+                                }
+                            }
+                            Text {   // действие: текущее значение и стрелка
+                                visible: row.r.kind === "act"
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: (row.r.valueText ? row.r.valueText() : "") + "  ›"
+                                color: row.cur ? "#ffffff" : root.dimColor
+                                font.family: root.fontName; font.pixelSize: root.fs
+                            }
+                            SwitchFx {
+                                visible: row.r.kind === "sw"
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                on: row.r.kind === "sw" && root.on(row.r)
+                                hot: row.cur
+                                fg: root.fgColor
+                            }
+                            SliderFx {
+                                visible: row.r.kind === "sl"
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                from: row.r.from || 0; to: row.r.to || 1; step: row.r.step || 0.05
+                                value: row.r.kind === "sl" ? Number(root.valueOf(row.r)) : 0
+                                hot: row.cur
+                                fg: root.fgColor; fontName: root.fontName; fontSize: root.fs
+                                onMoved: v => { root.sel = row.index; Settings.set(row.r.sect, row.r.key, v); }
+                            }
+                            MouseArea {
+                                visible: !row.isHead && (row.r.kind === "sw" || row.r.kind === "ch" || row.r.kind === "act")
+                                anchors.fill: parent
+                                z: -1
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: root.sel = row.index
+                                onClicked: { root.sel = row.index; root.toggle(row.r); }
+                            }
+                            HoverHandler {
+                                enabled: row.r.kind === "sl"
+                                onHoveredChanged: if (hovered) root.sel = row.index
+                            }
+                        }
+                    }
+                }
+                // строки раздела Bar: каждая едет на новое место с пружиной, по пути рассыпается в шум
+                // и собирается обратно, по ней пробегает вспышка; соседняя уступает место так же
+                Repeater {
+                model: root.rows.length && root.rows[0].kind === "ord" ? [root.rows[0].grp] : []
+                Item {
+                    id: ordLayer
+                    required property string modelData
+                    readonly property string grp: modelData
+                    readonly property int firstRow: 0
+                    readonly property Item first: rep.count > firstRow ? rep.itemAt(firstRow) : null
+                    y: first ? first.y : 0
+                    width: body.width
+                    height: Settings.keysOf(grp).length * 30
+                    Repeater {
+                        model: Settings.keysOf(ordLayer.grp)
+                        Item {
+                            id: od
+                            required property string modelData
+                            readonly property string key: modelData
+                            readonly property int pos: Settings.orderOf(ordLayer.grp).indexOf(key)
+                            readonly property var slotRow: ({ kind: "ord", grp: ordLayer.grp, slot: pos })
+                            readonly property int rowIndex: ordLayer.firstRow + pos
+                            readonly property bool cur: root.sel === rowIndex
+                            readonly property bool shown: Settings.shown(ordLayer.grp, key)
+                            readonly property real rp: root.rowP(rowIndex)
+                            width: ordLayer.width
+                            height: 30
+                            y: pos * 30
+                            z: root.lastMoved === key ? 3 : cur ? 2 : 1
+                            Behavior on y { enabled: root.p >= 1 && root.sp >= 1; NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            opacity: rp
+                            transform: Translate { x: Math.round(14 * (1 - od.rp)) }
+                            property real g: 0          // 1 → 0: шум и вспышка после перестановки
+                            NumberAnimation { id: gAnim; target: od; property: "g"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
+                            onPosChanged: if (root.p >= 1 && root.sp >= 1) gAnim.restart()
+                            onCurChanged: if (cur) flick.ensureY(ordLayer.y + pos * 30, 30)
+                            // тот, кого двигают, слегка «приподнят»: ярче и чуть шире
+                            scale: 1 + 0.02 * g * (root.lastMoved === key ? 1 : 0)
+
+                            Rectangle {   // подсветка выбранной
+                                y: 2; height: parent.height - 4
+                                width: od.cur ? parent.width : 0
+                                color: "#ffffff"; opacity: 0.07
+                                Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                            }
+                            Rectangle {   // вспышка: пробегает слева направо и гаснет
+                                visible: od.g > 0
+                                y: 2; height: parent.height - 4
+                                x: parent.width * (1 - od.g) * 0.85
+                                width: parent.width * 0.15
+                                gradient: Gradient {
+                                    orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: "transparent" }
+                                    GradientStop { position: 1; color: "#ffffff" }
+                                }
+                                opacity: 0.35 * od.g
+                            }
+                            Text {
+                                x: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: (od.cur ? "> " : "  ") + root.scr(root.names[od.key] || od.key, 1 - od.g)
+                                color: od.cur || od.g > 0.3 ? "#ffffff" : od.shown ? root.fgColor : root.dimColor
+                                Behavior on color { ColorAnimation { duration: 160 } }
+                                font.family: root.fontName; font.pixelSize: root.fs
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onEntered: root.sel = od.rowIndex
+                                onClicked: { root.sel = od.rowIndex; root.toggle(od.slotRow); }
+                            }
+                            Row {
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 10
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.scr(String(od.pos + 1).padStart(2, "0"), 1 - od.g)
+                                    color: root.dimColor
+                                    font.family: root.fontName; font.pixelSize: root.fs
+                                }
+                                Repeater {
+                                    model: [{ t: "▲", d: -1 }, { t: "▼", d: 1 }]
+                                    Text {
+                                        required property var modelData
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.t
+                                        color: arrowMa.containsMouse ? "#ffffff" : od.cur ? root.fgColor : root.dimColor
+                                        Behavior on color { ColorAnimation { duration: 120 } }
+                                        font.family: root.fontName; font.pixelSize: root.fs
+                                        scale: arrowMa.pressed ? 0.8 : arrowMa.containsMouse ? 1.25 : 1
+                                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutBack } }
+                                        MouseArea {
+                                            id: arrowMa
+                                            anchors.fill: parent; anchors.margins: -4
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: { root.sel = od.rowIndex; root.moveOrd(od.slotRow, parent.modelData.d); }
+                                        }
+                                    }
+                                }
+                                SwitchFx {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    on: od.shown
+                                    hot: od.cur
+                                    fg: root.fgColor
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+            }
+            }   // inner
+        }
+    }
+}

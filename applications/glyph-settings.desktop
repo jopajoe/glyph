@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Glyph settings
+Comment=Bar modules, layout and effects
+Exec=qs ipc call settings open
+Icon=preferences-system
+Terminal=false
+Categories=Settings;
+Keywords=settings;bar;glyph;настройки;

@@ -1,0 +1,10 @@
+singleton Fx 1.0 Fx.qml
+singleton Theme 1.0 Theme.qml
+singleton Settings 1.0 Settings.qml
+ThemeFx 1.0 ThemeFx.qml
+ThemeKeep 1.0 ThemeKeep.qml
+HeldSize 1.0 HeldSize.qml
+PushDown 1.0 PushDown.qml
+OsdStack 1.0 OsdStack.qml
+TypeFx 1.0 TypeFx.qml
+TypeText 1.0 TypeText.qml

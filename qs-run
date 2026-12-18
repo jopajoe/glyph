@@ -1,0 +1,43 @@
+#!/bin/sh
+# Запуск оболочки Glyph (Quickshell, ~/.config/quickshell/shell.qml) с автоперезапуском.
+# Если qs упал или его убили — через секунду поднимается снова.
+# Больше 5 падений за минуту — пауза 30 с и уведомление (чтобы не крутиться в цикле на сломанном конфиге).
+# Повторный запуск qs-run при уже работающем — просто выходит (замок в $XDG_RUNTIME_DIR).
+# Аргументы передаются qs как есть (например qs-run -p путь/к/shell.qml).
+
+# malloc: glibc отдаёт освобождённую память системе, а не держит её в десятке арен
+export MALLOC_ARENA_MAX=2
+export MALLOC_TRIM_THRESHOLD_=131072
+export MALLOC_MMAP_THRESHOLD_=131072
+
+run="${XDG_RUNTIME_DIR:-/tmp}"
+lock="$run/glyph-qs${QSRUN_TAG:+-$QSRUN_TAG}.lock"
+log_dir="${XDG_CACHE_HOME:-$HOME/.cache}/glyph"
+log="$log_dir/qs.log"
+mkdir -p "$log_dir"
+
+exec 9>"$lock"
+flock -n 9 || exit 0   # уже запущен
+
+fails=""
+while :; do
+    # ротация лога: больше 2 МБ — в .1
+    [ -f "$log" ] && [ "$(stat -c %s "$log")" -gt 2097152 ] && mv -f "$log" "$log.1"
+    echo "=== $(date '+%F %T') start" >> "$log"
+    # отладка: переменные окружения на один запуск (файл удаляется после чтения)
+    dbg="$run/glyph-qs.debug-env"
+    if [ -f "$dbg" ]; then (set -a; . "$dbg"; exec qs "$@") >> "$log" 2>&1 9>&-; rm -f "$dbg"
+    else qs "$@" >> "$log" 2>&1 9>&-; fi
+    code=$?
+    echo "=== $(date '+%F %T') exit $code" >> "$log"
+    now=$(date +%s)
+    # падения за последние 60 с
+    fails=$(for t in $fails $now; do [ $((now - t)) -lt 60 ] && echo "$t"; done)
+    if [ "$(echo "$fails" | wc -w)" -gt 5 ]; then
+        notify-send -u critical "Glyph" "Оболочка падает раз за разом, пауза 30 с. Лог: $log" 2>/dev/null
+        sleep 30
+        fails=""
+    else
+        sleep 1
+    fi
+done

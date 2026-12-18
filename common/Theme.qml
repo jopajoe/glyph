@@ -1,0 +1,105 @@
+pragma Singleton
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Светлая/тёмная тема по времени суток + живой переход (шейдер themefx.frag).
+// Светлая = "инверсия яркости" тёмной палитры: оттенки сохраняются.
+// Режим общий для всех qs-процессов: хранится в файле ~/.local/state/qs-theme.
+Singleton {
+    id: theme
+
+    // ---- настройки ----
+    // расписание авто-режима (меняется из меню темы в баре, ПКМ по кнопке; хранится в ~/.local/state/qs-theme-hours)
+    property real lightFrom: 8            // с какого часа светлая (дробное: 7.5 = 7:30)
+    property real lightTo: 20             // с какого часа тёмная
+    readonly property int wipeMs: 1400    // длительность перекраски
+    readonly property real band: 160      // ширина полосы волны (халфтон-точки растут), px
+
+    // ---- режим: auto | light | dark ----
+    property string mode: "auto"
+    function setMode(m) { mode = m; modeFile.setText(m + "\n"); }
+    function cycle() { setMode(mode === "auto" ? "light" : mode === "light" ? "dark" : "auto"); }
+    function toggle() { setMode(light ? "dark" : "light"); }
+    FileView {
+        id: modeFile
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-theme"
+        watchChanges: true
+        blockLoading: true        // режим известен сразу при старте — без лишней анимации
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            const m = text().trim();
+            if (m === "auto" || m === "light" || m === "dark") theme.mode = m;
+        }
+    }
+
+    // часы общие для всех qs-процессов, как и режим: файл "8 20"
+    function setHours(from, to) {
+        const norm = h => Math.round(((h % 24) + 24) % 24 * 2) / 2;   // 0..23.5, шаг 30 мин
+        lightFrom = norm(from); lightTo = norm(to);
+        hoursFile.setText(lightFrom + " " + lightTo + "\n");
+    }
+    function fmtHour(h) { return String(Math.floor(h)).padStart(2, "0") + ":" + (h % 1 ? "30" : "00"); }
+    function loadHours(t) {
+        const a = String(t).trim().split(/\s+/).map(Number);
+        if (a.length === 2 && a.every(x => isFinite(x) && x >= 0 && x < 24)) { lightFrom = a[0]; lightTo = a[1]; }
+    }
+    FileView {
+        id: hoursFile
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-theme-hours"
+        watchChanges: true
+        blockLoading: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: theme.loadHours(text())
+    }
+
+    // ---- состояние ----
+    property real hour: 0
+    // светлая с lightFrom до lightTo; если lightFrom позже lightTo — интервал через полночь
+    readonly property bool day: lightFrom === lightTo ? false
+        : lightFrom < lightTo ? hour >= lightFrom && hour < lightTo
+        : hour >= lightFrom || hour < lightTo
+    readonly property bool wantLight: mode === "light" || (mode === "auto" && day)
+    readonly property bool light: toL > 0.5          // куда идём / где стоим
+
+    property real fromL: 0
+    property real toL: 0
+    property real wipe: 1
+    property real seed: 0
+    readonly property real k: fromL + (toL - fromL) * wipe   // 0 тёмная .. 1 светлая (без учёта позиции)
+    // шейдер нужен, только если что-то светлое или идёт переход — в тёмной теме слой выключен
+    readonly property bool fxActive: fromL > 0 || toL > 0 || wipeAnim.running
+
+    // где сейчас граница перехода и какая тема в точке gx экрана
+    function stateAt(gx, screenW) {
+        const edge = wipe * (screenW + 2 * band) - band;
+        return gx < edge ? toL : fromL;
+    }
+    // фон: тёмный полупрозрачный; в светлой теме плотнее (шейдер сделает его белым)
+    function bg(alpha) { return Qt.rgba(0, 0, 0, alpha + (1 - alpha) * 0.55 * k); }
+
+    function tick() { const d = new Date(); hour = d.getHours() + d.getMinutes() / 60; }
+    Timer { interval: 30000; running: true; repeat: true; onTriggered: theme.tick() }
+
+    property bool ready: false
+    Component.onCompleted: {
+        tick();
+        const m = modeFile.text().trim();
+        if (m === "auto" || m === "light" || m === "dark") mode = m;
+        loadHours(hoursFile.text());
+        fromL = toL = wantLight ? 1 : 0;   // при старте — без анимации
+        ready = true;
+    }
+    onWantLightChanged: {
+        if (!ready) return;
+        const t = wantLight ? 1 : 0;
+        if (t === toL && !wipeAnim.running) return;
+        fromL = toL; toL = t;
+        wipeAnim.restart();
+    }
+
+    NumberAnimation { id: wipeAnim; target: theme; property: "wipe"; from: 0; to: 1; duration: theme.wipeMs; easing.type: Easing.InOutSine }
+    Timer { interval: 33; repeat: true; running: wipeAnim.running; onTriggered: theme.seed = Math.random() * 100 }
+}

@@ -1,0 +1,11 @@
+# личное — не публиковать
+secrets/
+settings.json
+sharepicker/settings.json
+
+# бэкапы и мусор
+*.bak
+*.bak-*
+*.before-*
+*~
+__pycache__/
