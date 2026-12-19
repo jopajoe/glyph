@@ -1,110 +1,120 @@
 # Glyph
 
 ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary, AI chat,
-window overview, notifications, screenshots, screen-share picker, settings window.
+window overview, notifications, screenshots, screen-share picker and a settings window.
 
-**Quick start (Arch):** `git clone https://github.com/jopajoe/glyph ~/.config/quickshell && bash ~/.config/quickshell/install.sh` (no sudo),
-then add one line to `~/.config/hypr/hyprland.lua` (the installer prints it) and log in again.
-Needs Hyprland 0.57+ with a Lua config.
+**Quick start (Arch):**
 
----
+```sh
+git clone https://github.com/jopajoe/glyph ~/.config/quickshell && bash ~/.config/quickshell/install.sh
+```
 
-## Что нужно
+Run it without sudo, then add one line to `~/.config/hypr/hyprland.lua` (the installer prints it) and log in again.
 
-- **Hyprland 0.57+ с конфигом на Lua** (`~/.config/hypr/hyprland.lua`). Оболочка управляет окнами
-  через `hyprctl eval` с Lua-командами, со старым `hyprland.conf` часть функций работать не будет.
+## Requirements
+
+- **Hyprland 0.57+ with a Lua config** (`~/.config/hypr/hyprland.lua`). The shell controls windows through
+  `hyprctl eval` with Lua commands; with an old `hyprland.conf` some features will not work.
 - **Quickshell 0.3+** (`pacman -S quickshell`).
-- Arch Linux или производный. На другом дистрибутиве тоже заведётся, но пакеты ставишь сам,
-  а поиск пакетов в лаунчере (pacman/AUR) работать не будет.
+- Arch Linux or a derivative. Other distributions work too, but you install the packages yourself,
+  and package search in the launcher (pacman/AUR) will not work.
 
-### Все зависимости одной командой (Arch)
+### All dependencies in one command (Arch)
 
 ```sh
 sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme
 ```
 
-Всё из официальных репозиториев, AUR не нужен. `install.sh` тоже проверит пакеты и предложит поставить недостающие.
+Everything is in the official repositories, no AUR needed. `install.sh` also checks the packages and offers to install missing ones.
 
-Что зачем:
+What each is for:
 
-| Обязательно | Для чего |
+| Required | For |
 |---|---|
-| quickshell, hyprland, xdg-desktop-portal-hyprland | сама оболочка, стрим экрана |
-| pipewire, wireplumber, libpulse | звук, микрофон, индикаторы приватности |
-| networkmanager | сеть в баре |
-| jq, wl-clipboard, libnotify, python, psmisc | скрипты, буфер обмена, уведомления |
-| ttf-jetbrains-mono-nerd | иконки (шрифт интерфейса Terminus TTF едет с оболочкой, `fonts/`) |
+| quickshell, hyprland, xdg-desktop-portal-hyprland | the shell itself, screen sharing |
+| pipewire, wireplumber, libpulse | sound, microphone, privacy indicators |
+| networkmanager | network in the bar |
+| jq, wl-clipboard, libnotify, python, psmisc | scripts, clipboard, notifications |
+| ttf-jetbrains-mono-nerd | icons (the UI font Terminus TTF ships with the shell in `fonts/`) |
 
-| Желательно | Без него пропадёт |
+| Optional | Without it you lose |
 |---|---|
-| grim, imagemagick, wf-recorder | скриншоты и запись экрана (Print) |
-| cava | визуализатор звука в баре |
-| wtype, cliphist | вставка символов и история буфера в лаунчере |
-| bluez, bluez-utils | блютуз в баре |
-| papirus-icon-theme (или любая полная тема: breeze, Adwaita) | иконки в трее, лаунчере и уведомлениях; без темы будут значки из шрифта |
+| grim, imagemagick, wf-recorder | screenshots and screen recording (Print) |
+| cava | audio visualizer in the bar |
+| wtype, cliphist | typing symbols and clipboard history in the launcher |
+| bluez, bluez-utils | bluetooth in the bar |
+| papirus-icon-theme (or any full theme: breeze, Adwaita) | icons in the tray, launcher and notifications; without a theme, font glyphs are shown |
 
-**Шрифт заголовков** «Pixelated Times New Roman» в комплект не входит, у него своя лицензия.
-Без него заголовки будут обычным serif. Хочешь как на скриншотах — поставь его сам в `~/.local/share/fonts`.
-Шрифт Terminus (TTF) лежит в `fonts/terminus-ttf` под лицензией SIL OFL 1.1 (`OFL.txt`), установщик ставит его сам.
+**Heading font** "Pixelated Times New Roman" is not bundled: it has its own license.
+Without it, headings use a regular serif. For the look in the screenshots, install it yourself into `~/.local/share/fonts`.
+The Terminus (TTF) font is in `fonts/terminus-ttf` under the SIL Open Font License 1.1 (`OFL.txt`); the installer sets it up.
 
-## Установка
+## Install
 
 ```sh
 git clone https://github.com/jopajoe/glyph ~/.config/quickshell
 bash ~/.config/quickshell/install.sh
 ```
 
-Запускай **без sudo**: пароль скрипт спросит сам, когда дойдёт до установки пакетов.
+Run it **without sudo**: the script asks for the password itself when it installs packages.
 
-Скрипт:
-1. проверяет зависимости и, если согласишься, ставит недостающие через `pacman`;
-2. если клонировал в другую папку, переносит в `~/.config/quickshell`, а старый конфиг кладёт рядом в `.bak-<дата>`;
-3. ставит шрифт Terminus (TTF) и пункт «Glyph settings» в лаунчер;
-4. настраивает выбор окна для стрима (`~/.config/hypr/xdph.conf`);
-5. по желанию ставит Python SDK для ИИ-чата с Claude;
-6. подсказывает строку для Hyprland.
+The script:
+1. checks dependencies and, if you agree, installs the missing ones with `pacman`;
+2. if you cloned somewhere else, moves the shell to `~/.config/quickshell` and keeps an old config next to it as `.bak-<date>`;
+3. installs the Terminus (TTF) font and the "Glyph settings" launcher entry;
+4. sets up the screen-share window picker (`~/.config/hypr/xdph.conf`);
+5. optionally installs the Python SDK for the Claude AI chat;
+6. prints the line to add to Hyprland.
 
-Потом добавь в конец `~/.config/hypr/hyprland.lua`:
+Then add to the end of `~/.config/hypr/hyprland.lua`:
 
 ```lua
 dofile(os.getenv("HOME") .. "/.config/quickshell/hypr/glyph.lua")
 ```
 
-Там автозапуск, бинды и правила блюра ([hypr/glyph.lua](hypr/glyph.lua)). Если клавиши заняты,
-поменяй их в этом файле. Перезайди в сессию или запусти сразу: `setsid -f ~/.config/quickshell/qs-run`.
+It holds autostart, keybinds and blur rules ([hypr/glyph.lua](hypr/glyph.lua)). If a key is already taken,
+change it in that file. Log in again, or start right away: `setsid -f ~/.config/quickshell/qs-run`.
 
-**Выключи то, что оболочка заменяет**: другой бар (waybar и т.п.), демон уведомлений (mako, dunst, swaync)
-и hypridle. В баре свой режим сна: гасит экран через 5 минут, засыпает через 15, меняется в меню кнопки Arch.
+**Turn off what the shell replaces:** another bar (waybar etc.), a notification daemon (mako, dunst, swaync)
+and hypridle. The bar has its own sleep mode: screen off after 5 minutes, suspend after 15; change it in the Arch button menu.
 
-## Клавиши
+## Keys
 
 | | |
 |---|---|
-| Super+R | лаунчер (приложения, файлы, калькулятор, символы, таймеры, `?` или `ai` — вопрос ИИ) |
-| Super+D | словарь / переводчик |
-| Super+I | ИИ-чат (Claude по API-ключу или локальная модель: Ollama, OpenAI-совместимый сервер) |
-| Super+A | все окна сеткой |
-| Super+W | тайлинг dwindle ↔ scrolling |
-| Super+X | спрятать / показать бар |
-| Print | скриншот, запись экрана |
-| Super+Alt+D | аварийно включить экран |
+| Super+R | launcher (apps, files, calculator, symbols, timers, `?` search, `ai` question) |
+| Super+D | dictionary / translator |
+| Super+I | AI chat (Claude with an API key, or a local model: Ollama, OpenAI-compatible server) |
+| Super+A | all windows in a grid |
+| Super+W | tiling dwindle ↔ scrolling |
+| Super+X | hide / show the bar |
+| Print | screenshot, screen recording |
+| Super+Alt+D | turn the screen back on |
 
-## Настройки
+Type `/` in the launcher for the list of prefixes.
 
-- Окно: Super+R → «glyph settings», или меню кнопки Arch в баре.
-- Файл: `~/.config/quickshell/settings.json` создаётся сам, можно править руками, применяется сразу.
-- Ключ ИИ вводится в окне ИИ и хранится только в `~/.config/quickshell/secrets/ai.json` (права 600).
-- Терминал для команд из лаунчера берётся из переменной `TERMINAL`, иначе первый найденный
+## Settings
+
+- Window: Super+R → "glyph settings", or the Arch button menu in the bar.
+- File: `~/.config/quickshell/settings.json` is created automatically; you can edit it by hand, changes apply at once.
+- The AI key is entered in the AI window and stored only in `~/.config/quickshell/secrets/ai.json` (mode 600).
+- The terminal for launcher commands comes from `TERMINAL`, otherwise the first one found
   (kitty, foot, alacritty, wezterm, ghostty, konsole…).
-- Погода определяет город по IP (ip-api.com) и берёт прогноз с open-meteo.com.
-- GPU в баре: NVIDIA (nvidia-smi) и AMD. На Intel кнопки GPU не будет.
+- Weather finds your city by IP (several services) or uses the city set in Settings → Weather; the forecast comes from open-meteo.com.
+- GPU in the bar: NVIDIA (nvidia-smi) and AMD. On Intel there is no GPU button.
 
-## Если что-то не так
+## Updates
 
-- Перезапуск: `pkill -x qs`, супервизор `qs-run` поднимет оболочку сам.
-- Бар пропал совсем: `setsid -f ~/.config/quickshell/qs-run`.
-- Логи: `~/.cache/glyph/qs.log`, живой лог: `qs log`.
-- Стрим не показывает выбор окна: `systemctl --user restart xdg-desktop-portal-hyprland`
-  и проверь `custom_picker_binary` в `~/.config/hypr/xdph.conf`.
+The launcher checks GitHub in the background (a minute after start, then every 6 hours). When there is a new
+version, it shows "Glyph: update" at the top and "^ update available" in the search row; Enter pulls it and restarts the shell.
+Type `update` to check by hand. Your `settings.json` and `secrets/` are not in the repository and are never overwritten.
 
-Подробнее о том, как всё устроено: [NOTES.md](NOTES.md).
+## Troubleshooting
+
+- Restart: `pkill -x qs`; the `qs-run` supervisor brings the shell back.
+- The bar is gone completely: `setsid -f ~/.config/quickshell/qs-run`.
+- Logs: `~/.cache/glyph/qs.log`, live log: `qs log`.
+- Screen sharing shows no window picker: `systemctl --user restart xdg-desktop-portal-hyprland`
+  and check `custom_picker_binary` in `~/.config/hypr/xdph.conf`.
+
+Notes on how it all fits together (in Russian): [NOTES.md](NOTES.md).

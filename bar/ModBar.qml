@@ -2307,13 +2307,13 @@ Scope {
                     // словарная статья (укороченная): заголовок — само поле ввода, под ним транскрипция и языки,
                     // вводный абзац с переводом, разделы по частям речи, «См. также». Noto Serif; подсказки — Terminus.
                     // блок: { t (plain) | html (StyledText), plain, f: serif|mono, size, color, italic, caps, justify, sep, gap, indent, top }
-                    readonly property var posRu: ({ noun: ["сущ.", "существительное"], verb: ["гл.", "глагол"],
-                        adjective: ["прил.", "прилагательное"], adverb: ["нареч.", "наречие"], pronoun: ["мест.", "местоимение"],
-                        preposition: ["предл.", "предлог"], conjunction: ["союз", "союз"], interjection: ["межд.", "междометие"],
-                        abbreviation: ["сокр.", "сокращение"], phrase: ["выраж.", "выражение"], particle: ["част.", "частица"],
-                        numeral: ["числ.", "числительное"], prefix: ["прист.", "приставка"], suffix: ["суфф.", "суффикс"] })
-                    function posShort(p) { return (posRu[p] || [p])[0]; }
-                    function posLong(p) { return (posRu[p] || [p, p])[1]; }
+                    readonly property var posEn: ({ noun: ["n.", "noun"], verb: ["v.", "verb"],
+                        adjective: ["adj.", "adjective"], adverb: ["adv.", "adverb"], pronoun: ["pron.", "pronoun"],
+                        preposition: ["prep.", "preposition"], conjunction: ["conj.", "conjunction"], interjection: ["interj.", "interjection"],
+                        abbreviation: ["abbr.", "abbreviation"], phrase: ["phr.", "phrase"], particle: ["part.", "particle"],
+                        numeral: ["num.", "numeral"], prefix: ["pref.", "prefix"], suffix: ["suff.", "suffix"] })
+                    function posShort(p) { return (posEn[p] || [p])[0]; }
+                    function posLong(p) { return (posEn[p] || [p, p])[1]; }
                     function hesc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
                     // в примере искомое слово — полужирным
                     function markWord(ex, w) {
@@ -2334,7 +2334,7 @@ Scope {
                     readonly property var dictBlocks: {
                         const out = [], dim = root.dimColor, fg = root.fgColor;
                         const txt = dictInput.text, q = txt.trim();
-                        const hint = { t: "tab/shift+tab: язык   alt+s: ↔ направление   alt+←: back   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true };
+                        const hint = { t: "tab/shift+tab: language   alt+s: ↔ direction   alt+←: back   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true };
                         // строки выбора языка: клик по коду; текущий — в [скобках]
                         const langs = (kind, cur) => ["auto"].concat(root.dictLangList).map(c => {
                             const lab = c === "auto" ? "auto" : root.dictLangLabel(c), on = c === cur;
@@ -2346,9 +2346,9 @@ Scope {
                             return c === cur ? "[" + lab + "]" : " " + lab + " ";
                         }).join("");
                         const langRows = [
-                            { html: "из&nbsp;&nbsp;" + langs("sl", root.dictSource) + "&nbsp;&nbsp;<a href=\"swap\" style=\"color:" + fg + "; text-decoration:none\">↔</a>",
-                              plain: "из  " + plainLangs(root.dictSource) + "  ↔", f: "mono", color: dim, top: 4, keep: true },
-                            { html: "в&nbsp;&nbsp;&nbsp;" + langs("tl", root.dictTarget), plain: "в   " + plainLangs(root.dictTarget), f: "mono", color: dim, gap: 4, keep: true }
+                            { html: "from&nbsp;&nbsp;" + langs("sl", root.dictSource) + "&nbsp;&nbsp;<a href=\"swap\" style=\"color:" + fg + "; text-decoration:none\">↔</a>",
+                              plain: "from  " + plainLangs(root.dictSource) + "  ↔", f: "mono", color: dim, top: 4, keep: true },
+                            { html: "to&nbsp;&nbsp;&nbsp;&nbsp;" + langs("tl", root.dictTarget), plain: "to    " + plainLangs(root.dictTarget), f: "mono", color: dim, gap: 4, keep: true }
                         ];
                         for (const r of langRows) out.push(r);
                         // поле стёрто: прошлая статья ещё секунду видна приглушённой, сброс — по таймеру набора
@@ -2356,12 +2356,12 @@ Scope {
                             out.push({ sep: true });
                             const h = root.dictHistory.slice(0, 12);
                             if (h.length) {
-                                out.push({ t: "Недавние", caps: true, size: 12, color: dim, top: 2, gap: 2 });
+                                out.push({ t: "Recent", caps: true, size: 12, color: dim, top: 2, gap: 2 });
                                 out.push({ html: h.map(w => lk(w, "", fg)).join("<font color='" + dim + "'>&nbsp;· </font>"),
                                            plain: h.join(" · "), size: 16, color: fg, gap: 6 });
                                 out.push({ sep: true });
                             }
-                            out.push({ t: "tab/shift+tab: язык   alt+s: ↔ направление   ↑↓: history   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true });
+                            out.push({ t: "tab/shift+tab: language   alt+s: ↔ direction   ↑↓: history   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true });
                             return out;
                         }
                         const d = root.dictData;
@@ -2387,7 +2387,7 @@ Scope {
                             const alts = d[5][0][2].map(x => String(x[0] || "").trim())
                                 .filter((w, i, a) => w && w.toLowerCase() !== seen && a.findIndex(v => v.toLowerCase() === w.toLowerCase()) === i).slice(0, 4);
                             if (alts.length)
-                                out.push({ html: "<i>или:</i>&nbsp;" + alts.map(hesc).join(", "), plain: "или: " + alts.join(", "), size: 16, color: "#ffffff", gap: 6 });
+                                out.push({ html: "<i>or:</i>&nbsp;" + alts.map(hesc).join(", "), plain: "or: " + alts.join(", "), size: 16, color: "#ffffff", gap: 6 });
                         }
                         const pr = root.dictPair.toLowerCase().split(">");
                         const srcL = pr[0] || "", dstL = pr[1] || "";
@@ -2413,8 +2413,8 @@ Scope {
                         // см. также
                         if (d[11] && d[11].length && d[11][0][1] && d[11][0][1][0]) {
                             const sw = d[11][0][1][0][0].slice(0, 6);
-                            out.push({ html: "<i>См. также:</i> " + sw.map(w => lk(w, srcL, dim)).join(", "),
-                                       plain: "См. также: " + sw.join(", "), size: 14, color: dim, top: 2, gap: 2 });
+                            out.push({ html: "<i>See also:</i> " + sw.map(w => lk(w, srcL, dim)).join(", "),
+                                       plain: "See also: " + sw.join(", "), size: 14, color: dim, top: 2, gap: 2 });
                         }
                         out.push({ sep: true });
                         out.push(root.dictNote ? { t: root.dictNote, f: "mono", color: dim, keep: true } : hint);
@@ -2425,7 +2425,7 @@ Scope {
                         const out = [];
                         const add = (tag, list) => { for (const a of list) out.push({ kind: "text", label: "● " + tag.padEnd(7) + a }); };
                         add("MIC", root.priv.mic); add("CAM", root.priv.cam); add("SCREEN", root.priv.screen);
-                        if (!out.length) out.push({ kind: "text", label: "никто не пишет", dim: true });
+                        if (!out.length) out.push({ kind: "text", label: "nothing is recording", dim: true });
                         return out;
                     }
                     function pomoRows() {

@@ -234,7 +234,7 @@ Scope {
     // "1-3.2" -> "порт 1-3.2 (через хаб)"
     function portText(devpath) {
         const id = devpath.split("/").pop();
-        return "порт " + id + (id.includes(".") ? " (через хаб)" : "");
+        return "port " + id + (id.includes(".") ? " (via hub)" : "");
     }
     property var devCache: ({})          // DEVPATH -> { name, kind, port, ver } для карточки при извлечении
     Component {
@@ -263,7 +263,7 @@ Scope {
             delete devCache[path];
             const name = c ? c.name : (vendor + " " + model).trim();
             if (!name) return;
-            pushDevice(["- " + name, "  вынуто: " + (c ? c.ver + " · " : "") + portText(path)], c ? c.kind : "usb", false);
+            pushDevice(["- " + name, "  unplugged: " + (c ? c.ver + " · " : "") + portText(path)], c ? c.kind : "usb", false);
             return;
         }
         const ifs = b.ID_USB_INTERFACES || "";
@@ -397,7 +397,7 @@ Scope {
         Card {
             id: hint
             title: root.onDesk ? "[ BACK ]" : "[ DESKTOP ]"
-            rows: [root.onDesk ? "click: вернуть окна" : "click: спрятать окна"]
+            rows: [root.onDesk ? "click: bring windows back" : "click: hide windows"]
             open: cornerMouse.containsMouse
         }
     }

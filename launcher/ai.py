@@ -22,8 +22,8 @@ import urllib.request
 SECRETS_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "secrets")   # <папка шелла>/secrets
 CONF = os.path.join(SECRETS_DIR, "ai.json")
 DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
-SYSTEM = ("Ты помощник в лаунчере рабочего стола. Отвечай коротко и по делу, на языке вопроса. "
-          "Простой текст; markdown только для списков и блоков кода.")
+SYSTEM = ("You are an assistant in a desktop launcher. Answer briefly and to the point, in the language of the question. "
+          "Plain text; markdown only for lists and code blocks.")
 # модели, у которых есть серверный fallback при отказе (refusal)
 FALLBACK_MODELS = {"claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 
@@ -65,7 +65,7 @@ def claude_client(conf):
     try:
         import anthropic
     except ImportError:
-        raise RuntimeError("не установлен Python SDK anthropic (~/.local/share/glyph/venv)")
+        raise RuntimeError("Python SDK anthropic is not installed (~/.local/share/glyph/venv)")
     key = conf.get("key") or None   # без ключа — SDK возьмёт ANTHROPIC_API_KEY или вход `ant auth login`
     return anthropic, anthropic.Anthropic(api_key=key, timeout=120.0)
 
@@ -74,19 +74,19 @@ def claude_errors(anthropic, fn):
     try:
         return fn()
     except anthropic.AuthenticationError:
-        emit({"t": "error", "msg": "неверный API-ключ"})
+        emit({"t": "error", "msg": "invalid API key"})
     except anthropic.PermissionDeniedError:
-        emit({"t": "error", "msg": "у ключа нет доступа к этой модели"})
+        emit({"t": "error", "msg": "this key has no access to the model"})
     except anthropic.NotFoundError:
-        emit({"t": "error", "msg": "модель не найдена"})
+        emit({"t": "error", "msg": "model not found"})
     except anthropic.RateLimitError:
-        emit({"t": "error", "msg": "лимит запросов, попробуй чуть позже"})
+        emit({"t": "error", "msg": "rate limited, try again in a bit"})
     except anthropic.BadRequestError as e:
-        emit({"t": "error", "msg": "запрос отклонён: " + str(e.message)})
+        emit({"t": "error", "msg": "request rejected: " + str(e.message)})
     except anthropic.APIStatusError as e:
-        emit({"t": "error", "msg": "ошибка API: " + str(e.type or e.status_code)})
+        emit({"t": "error", "msg": "API error: " + str(e.type or e.status_code)})
     except anthropic.APIConnectionError:
-        emit({"t": "error", "msg": "нет соединения с API"})
+        emit({"t": "error", "msg": "cannot reach the API"})
     return None
 
 
@@ -110,7 +110,7 @@ def claude_ask(conf, messages):
                 emit({"t": "delta", "text": text})
             final = stream.get_final_message()
         if final.stop_reason == "refusal":
-            emit({"t": "error", "msg": "модель отказалась отвечать на этот запрос"})
+            emit({"t": "error", "msg": "the model declined to answer this request"})
         else:
             emit({"t": "done", "model": final.model})
         return True
@@ -154,7 +154,7 @@ def local_models(conf):
                 ids = [m.get("id") for m in json.load(r).get("data", [])]
         emit({"t": "models", "list": [i for i in ids if i]})
     except (urllib.error.URLError, OSError, ValueError) as e:
-        emit({"t": "error", "msg": "сервер не отвечает: " + str(getattr(e, "reason", e))})
+        emit({"t": "error", "msg": "server not responding: " + str(getattr(e, "reason", e))})
 
 
 def local_ask(conf, messages):
@@ -193,9 +193,9 @@ def local_ask(conf, messages):
                         emit({"t": "delta", "text": t})
         emit({"t": "done", "model": model})
     except urllib.error.HTTPError as e:
-        emit({"t": "error", "msg": "сервер ответил %d" % e.code})
+        emit({"t": "error", "msg": "server returned %d" % e.code})
     except (urllib.error.URLError, OSError, ValueError) as e:
-        emit({"t": "error", "msg": "сервер не отвечает: " + str(getattr(e, "reason", e))})
+        emit({"t": "error", "msg": "server not responding: " + str(getattr(e, "reason", e))})
 
 
 # ---------------- main ----------------
@@ -233,15 +233,15 @@ def main():
             conf = load_conf()
             msgs = [m for m in read_stdin().get("messages", []) if m.get("content")]
             if not conf.get("provider"):
-                emit({"t": "error", "msg": "ИИ не настроен", "setup": True})
+                emit({"t": "error", "msg": "AI is not set up", "setup": True})
             elif not msgs:
-                emit({"t": "error", "msg": "пустой вопрос"})
+                emit({"t": "error", "msg": "empty question"})
             elif conf["provider"] == "claude":
                 claude_ask(conf, msgs)
             else:
                 local_ask(conf, msgs)
         else:
-            emit({"t": "error", "msg": "неизвестная команда"})
+            emit({"t": "error", "msg": "unknown command"})
     except RuntimeError as e:
         emit({"t": "error", "msg": str(e)})
 

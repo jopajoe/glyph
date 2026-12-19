@@ -79,36 +79,36 @@ Scope {
     }
     // разделы: слева список, справа настройки выбранного
     readonly property var sections: [
-        { label: "Bar", hint: "правая часть бара: что видно и в каком порядке", rows: groupRows("bar") },
-        { label: "Left", hint: "левая часть бара", rows: groupRows("left") },
-        { label: "Layout", hint: "расположение и движение", rows: [
+        { label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
+        { label: "Left", hint: "left side of the bar", rows: groupRows("left") },
+        { label: "Layout", hint: "placement and motion", rows: [
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"] },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1 } ] },
-        { label: "Look", hint: "прозрачность фона", rows: [
+        { label: "Look", hint: "background opacity", rows: [
             { kind: "sl", sect: "fx", key: "barOpacity", label: "bar opacity", from: 0, to: 1, step: 0.05 },
             { kind: "sl", sect: "fx", key: "winOpacity", label: "windows opacity", from: 0, to: 1, step: 0.05 } ] },
-        { label: "Weather", hint: "где показывать погоду", rows: [
+        { label: "Weather", hint: "where to show weather for", rows: [
             { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
-            { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Москва…" } ] },
-        { label: "Empty", hint: "бар на пустом воркспейсе", rows: [
+            { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Tokyo…" } ] },
+        { label: "Empty", hint: "bar on an empty workspace", rows: [
             { kind: "ch", sect: "empty", key: "mode", label: "mode", opts: ["compact", "hide", "full"] },
             { kind: "ch", sect: "empty", key: "anim", label: "appear animation", opts: ["expand", "slide", "fade"] },
             { kind: "sw", sect: "empty", key: "pillWs", label: "  workspace  2/5", dep: "mode=compact" },
             { kind: "sw", sect: "empty", key: "pillTime", label: "  time", dep: "mode=compact" },
             { kind: "sw", sect: "empty", key: "pillWeather", label: "  weather", dep: "mode=compact" },
             { kind: "sw", sect: "empty", key: "pillDate", label: "  date", dep: "mode=compact" } ] },
-        { label: "Effects", hint: "украшения и их яркость", rows: [
+        { label: "Effects", hint: "decorations and their brightness", rows: [
             { kind: "sw", sect: "fx", key: "weatherBar", label: "weather in bar" },
             { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
             { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather menu backdrop" },
             { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" } ] },
-        { label: "Launcher", hint: "что умеет поиск", rows: [
+        { label: "Launcher", hint: "what search can do", rows: [
             { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary" },
             { kind: "sw", sect: "launcher", key: "calc", label: "calculator (qalc)" },
             { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols" },
             { kind: "sw", sect: "launcher", key: "halftone", label: "halftone image reveal" } ] },
-        { label: "AI", hint: "чат Super+I и вопросы из лаунчера", rows: [
+        { label: "AI", hint: "Super+I chat and launcher questions", rows: [
             { kind: "act", label: "provider…", act: "aiSetup",
               valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");
                                  return (v === "claude" ? "Claude" : v === "local" ? "local" : "not set") + (v && m ? " · " + m : ""); } },

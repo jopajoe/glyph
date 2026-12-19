@@ -14,5 +14,5 @@ for t in "${TERMINAL:-}" kitty foot alacritty wezterm ghostty konsole gnome-term
         *)               exec "$t" -e sh -c "$script" sh "$@" ;;
     esac
 done
-notify-send "Glyph" "Терминал не найден: задай переменную TERMINAL"
+notify-send "Glyph" "No terminal found: set the TERMINAL variable"
 exit 1

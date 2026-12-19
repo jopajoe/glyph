@@ -422,20 +422,21 @@ Scope {
     // ---- / гайд: что и как писать. Enter на строке подставляет префикс ----
     // гайд: слева — что писать, рядом — что это; справа серым — что сделает Enter
     readonly property var guide: [
-        { ex: "; пароль",    what: "история буфера",     act: "вставит · Del удалит", fill: ";" },
-        { ex: ": heart",     what: "эмодзи и значки",    act: "вставит",              fill: ":" },
-        { ex: "> htop",      what: "команда",            act: "откроет терминал",     fill: ">" },
-        { ex: "> kill zen",  what: "закрыть процесс",    act: "завершит",             fill: "> kill " },
-        { ex: "? погода",    what: "поиск в google",     act: "откроет браузер",      fill: "?" },
-        { ex: "~ резюме",    what: "файлы в ~",          act: "откроет · Shift: в Dolphin", fill: "~" },
-        { ex: "5m чай",      what: "таймер",             act: "запустит в баре",      fill: "" },
-        { ex: "таймер",      what: "запущенные таймеры", act: "Enter отменит",        fill: "таймер " },
-        { ex: "2+2*3",       what: "калькулятор",        act: "скопирует",            fill: "" },
-        { ex: "100 usd rub", what: "валюты",             act: "скопирует",            fill: "" },
-        { ex: "telegram",    what: "приложение",         act: "откроет · Shift: новое", fill: "" },
+        { ex: ";",       what: "clipboard",   fill: ";" },
+        { ex: ":",       what: "emoji",       fill: ":" },
+        { ex: ">",       what: "command",     fill: ">" },
+        { ex: "> kill",  what: "processes",   fill: "> kill " },
+        { ex: "?",       what: "search",      fill: "?" },
+        { ex: "~",       what: "files",       fill: "~" },
+        { ex: "ai",      what: "AI",          fill: "ai " },
+        { ex: "5m",      what: "timer",       fill: "" },
+        { ex: "timer",   what: "timers",      fill: "timer " },
+        { ex: "2+2",     what: "calculator",  fill: "" },
+        { ex: "usd rub", what: "currency",    fill: "" },
+        { ex: "update",  what: "update",      fill: "update" },
     ]
     function guideRows() {
-        return guide.map(g => ({ kind: "guide", sign: " ", label: g.ex.padEnd(16) + g.what, desc: g.act, fill: g.fill, at: -1, len: 0 }));
+        return guide.map(g => ({ kind: "guide", sign: " ", label: g.ex.padEnd(10) + g.what, desc: "", fill: g.fill, at: -1, len: 0 }));
     }
     function hint(t) { return [{ kind: "hint", label: t, desc: "", sign: "-", at: -1, len: 0 }]; }
     function oneLine(t, n) { const v = t.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 3) + "..." : v; }
@@ -794,7 +795,7 @@ Scope {
             const pk = c && c.pkg;
             const at = s.toLowerCase().indexOf(lq);
             return { kind: "web", sign: String.fromCodePoint(0xF0349), nerd: true, label: s,
-                     desc: pk ? (pk.installed ? "установлено" : pk.src === "aur" ? "есть в AUR" : "есть в " + pk.src) : i === 0 ? "google" : "",
+                     desc: pk ? (pk.installed ? "installed" : pk.src === "aur" ? "in AUR" : "in " + pk.src) : i === 0 ? "google" : "",
                      at: i > 0 && at >= 0 ? at : -1, len: lq.length };
         });
     }
@@ -963,9 +964,9 @@ Scope {
             try { list = JSON.parse(timersFile.text()) || []; } catch (e) {}
             const now = Date.now();
             for (const x of list.filter(x => x.end > now).sort((a, b) => a.end - b.end))
-                out.push({ kind: "timerStop", sign: "~", label: fmtDur(Math.ceil((x.end - now) / 1000)) + (x.label ? "  " + x.label : "") + "   из " + fmtDur(x.secs),
-                           desc: "Enter: отменить", end: x.end, at: -1, len: 0 });
-            out.push({ kind: "hint", sign: "-", label: "таймер 10 чай · 25m · 1h30m работа · 90s", desc: "", at: -1, len: 0 });
+                out.push({ kind: "timerStop", sign: "~", label: fmtDur(Math.ceil((x.end - now) / 1000)) + (x.label ? "  " + x.label : "") + "   of " + fmtDur(x.secs),
+                           desc: "Enter: cancel", end: x.end, at: -1, len: 0 });
+            out.push({ kind: "hint", sign: "-", label: "timer 10 tea · 25m · 1h30m work · 90s", desc: "", at: -1, len: 0 });
         }
         return out;
     }
@@ -996,12 +997,12 @@ Scope {
         if (upd.behind > 0) {
             const n = upd.behind;
             return [{ kind: "update", sign: "^", at: -1, len: 0,
-                      label: "Glyph: обновление · " + n + (n === 1 ? " новый коммит" : n < 5 ? " новых коммита" : " новых коммитов"),
-                      desc: "Enter: обновить" + ((upd.log || [])[0] ? "   " + upd.log[0] : "") }];
+                      label: "Glyph: update · " + n + (n === 1 ? " new commit" : " new commits"),
+                      desc: "Enter: update" + ((upd.log || [])[0] ? "   " + upd.log[0] : "") }];
         }
         return [{ kind: "updCheck", sign: "^", at: -1, len: 0,
-                  label: upd.none ? "Glyph: обновления недоступны" : updProc.running ? "Glyph: проверяю…" : "Glyph: последняя версия",
-                  desc: upd.none ? "папка оболочки не git-клон" : "Enter: проверить ещё раз" }];
+                  label: upd.none ? "Glyph: updates unavailable" : updProc.running ? "Glyph: checking…" : "Glyph: up to date",
+                  desc: upd.none ? "shell folder is not a git clone" : "Enter: check again" }];
     }
     function stopTimer(r) {
         let list = [];
@@ -1609,7 +1610,7 @@ Scope {
                 font.bold: false
                 readonly property bool ready: lbBig.status === Image.Ready || (root.lightboxTried && !root.lightboxBig) || lbBig.status === Image.Error
                 visible: ready && !lb.zoomed
-                text: "колесо — зум · двойной клик · клик / Esc — закрыть"
+                text: "wheel: zoom · double click · click / Esc: close"
             }
             AsciiSpinner {   // пока большая качается — по центру
                 anchors.centerIn: parent
@@ -2187,7 +2188,7 @@ Scope {
                             wrapMode: Text.WordWrap
                             color: root.dimColor
                             font.bold: false
-                            text: "ничего не нашёл\nEnter — искать в google"
+                            text: "nothing found\nEnter: search google"
                         }
 
                         // программа
@@ -2235,7 +2236,7 @@ Scope {
                                     color: cardFlick.pk && cardFlick.pk.installed ? root.fgColor : root.dimColor
                                     text: !cardFlick.pk ? "" : cardFlick.pk.src + "/" + cardFlick.pk.name + " " + cardFlick.pk.ver
                                           + (cardFlick.pk.votes ? "  ·  " + cardFlick.pk.votes + " votes" : "")
-                                          + (cardFlick.pk.installed ? "  ·  ✓ установлено" : "  ·  Shift+Enter — поставить")
+                                          + (cardFlick.pk.installed ? "  ·  ✓ installed" : "  ·  Shift+Enter: install")
                                 }
                             }
                         }
@@ -2335,7 +2336,7 @@ Scope {
                             width: parent.width
                             textFormat: Text.RichText
                             text: cardFlick.w ? root.aLink(cardFlick.w.url, "wikipedia: " + root.esc(cardFlick.w.title) + "  ↗", root.dimColor)
-                                              + (cardFlick.pk || !cardFlick.w ? "" : "<br><font color='" + root.dimColor + "'>Shift+Enter — открыть статью</font>") : ""
+                                              + (cardFlick.pk || !cardFlick.w ? "" : "<br><font color='" + root.dimColor + "'>Shift+Enter: open article</font>") : ""
                             onLinkActivated: link => { Quickshell.execDetached(["xdg-open", link]); root.hide(); }
                             onHoveredLinkChanged: root.hoverLink(hoveredLink)
                             HoverHandler { cursorShape: wikiLink.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }

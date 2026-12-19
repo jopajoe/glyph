@@ -18,14 +18,14 @@ check)
     printf '{"behind":%s,"ahead":%s,"dirty":%s,"log":%s}\n' "$behind" "$ahead" "$dirty" "${log:-[]}"
     ;;
 apply)
-    echo "== Glyph: обновление"
+    echo "== Glyph: update"
     git log --format='  - %s' 'HEAD..@{u}' 2>/dev/null
     if git pull --ff-only; then
-        echo; echo "готово, перезапускаю оболочку"
+        echo; echo "done, restarting the shell"
         pkill -x qs
     else
-        echo; echo "не вышло: есть свои правки или история разошлась."
-        echo "посмотри: cd $dir && git status"
+        echo; echo "failed: local changes or diverged history."
+        echo "check: cd $dir && git status"
         exit 1
     fi
     ;;

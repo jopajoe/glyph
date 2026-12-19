@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Glyph — установка оболочки (Quickshell + Hyprland).
-# Запуск из склонированной папки:  ./install.sh
-# Ничего не ставит и не перезаписывает без вопроса.
+# Glyph — shell installer (Quickshell + Hyprland).
+# Run from the cloned folder:  bash install.sh
+# Installs or overwrites nothing without asking.
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
-  echo "Не запускай через sudo: оболочка ставится в твою домашнюю папку."
-  echo "Запусти просто:  ./install.sh   (пароль спросит сам, когда будет ставить пакеты)"
+  echo "Do not run with sudo: the shell installs into your home folder."
+  echo "Just run:  bash install.sh   (it asks for the password itself when installing packages)"
   exit 1
 fi
 
@@ -16,29 +16,29 @@ hypr="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
-ask()  { local a; read -r -p "$1 [y/N] " a; [[ $a == [yYдД]* ]]; }
+ask()  { local a; read -r -p "$1 [y/N] " a; [[ $a == [yY]* ]]; }
 
-# ---------- 1. зависимости ----------
-# команда:пакет (Arch). Обязательные — без них не работает часть оболочки.
+# ---------- 1. dependencies ----------
+# command:package (Arch). Required: without them part of the shell does not work.
 req=(
   qs:quickshell hyprctl:hyprland wpctl:wireplumber pw-play:pipewire pw-dump:pipewire pactl:libpulse
   jq:jq wl-copy:wl-clipboard notify-send:libnotify python3:python flock:util-linux busctl:systemd
   fuser:psmisc nmcli:networkmanager
 )
-# желательные — без них пропадёт одна функция
+# optional: without them one feature is missing
 opt=(
-  grim:grim magick:imagemagick wf-recorder:wf-recorder   # скриншоты и запись экрана
-  cava:cava                                              # визуализатор звука в баре
-  wtype:wtype cliphist:cliphist                          # вставка эмодзи и история буфера в лаунчере
-  bluetoothctl:bluez-utils                               # блютуз в баре (сам демон — пакет bluez)
+  grim:grim magick:imagemagick wf-recorder:wf-recorder   # screenshots and screen recording
+  cava:cava                                              # audio visualizer in the bar
+  wtype:wtype cliphist:cliphist                          # emoji typing and clipboard history in the launcher
+  bluetoothctl:bluez-utils                               # bluetooth in the bar (the daemon is the bluez package)
 )
-fonts=("JetBrainsMono Nerd Font:ttf-jetbrains-mono-nerd")   # Terminus (TTF) лежит в fonts/ и ставится ниже
+fonts=("JetBrainsMono Nerd Font:ttf-jetbrains-mono-nerd")   # Terminus (TTF) ships in fonts/ and is installed below
 
 miss_req=() miss_opt=()
 for p in "${req[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_req+=("${p#*:}"); done
 for p in "${opt[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_opt+=("${p#*:}"); done
 for f in "${fonts[@]}"; do fc-list : family | grep -qiF "${f%%:*}" || miss_req+=("${f#*:}"); done
-# тема иконок: без неё иконки трея и приложений не находятся
+# icon theme: without one, tray and app icons are not found
 ls /usr/share/icons/{Papirus,Papirus-Dark,breeze,breeze-dark,Adwaita}/index.theme >/dev/null 2>&1 \
   || miss_opt+=(papirus-icon-theme)
 [ -e /usr/lib/xdg-desktop-portal-hyprland ] || command -v xdg-desktop-portal-hyprland >/dev/null 2>&1 \
@@ -46,107 +46,107 @@ ls /usr/share/icons/{Papirus,Papirus-Dark,breeze,breeze-dark,Adwaita}/index.them
 mapfile -t miss_req < <(printf '%s\n' "${miss_req[@]}" | awk 'NF && !s[$0]++')
 mapfile -t miss_opt < <(printf '%s\n' "${miss_opt[@]}" | awk 'NF && !s[$0]++')
 
-say "== Зависимости"
+say "== Dependencies"
 if ((${#miss_req[@]} + ${#miss_opt[@]} == 0)); then
-  echo "всё на месте"
+  echo "all present"
 else
-  ((${#miss_req[@]})) && echo "нужно:       ${miss_req[*]}"
-  ((${#miss_opt[@]})) && echo "желательно:  ${miss_opt[*]}"
+  ((${#miss_req[@]})) && echo "required:  ${miss_req[*]}"
+  ((${#miss_opt[@]})) && echo "optional:  ${miss_opt[*]}"
   if command -v pacman >/dev/null 2>&1; then
-    if ask "Поставить их через pacman?"; then
+    if ask "Install them with pacman?"; then
       sudo pacman -S --needed "${miss_req[@]}" "${miss_opt[@]}"
     fi
   else
-    warn "не Arch: поставь эти пакеты своим менеджером пакетов (имена могут отличаться)"
+    warn "not Arch: install these with your package manager (names may differ)"
   fi
 fi
 
-# версии
+# versions
 if command -v hyprctl >/dev/null 2>&1; then
   hv=$(hyprctl version 2>/dev/null | sed -n 's/^Hyprland \([0-9.]*\).*/\1/p' | head -n1)
   if [ -n "$hv" ] && [ "$(printf '%s\n0.57\n' "$hv" | sort -V | head -n1)" != "0.57" ]; then
-    warn "Hyprland $hv: нужен 0.57+ с конфигом на Lua (hyprland.lua) — оболочка шлёт Lua-команды через hyprctl"
+    warn "Hyprland $hv: 0.57+ with a Lua config (hyprland.lua) is required: the shell sends Lua commands via hyprctl"
   fi
 fi
 
-# ---------- 2. файлы ----------
-say "== Файлы"
+# ---------- 2. files ----------
+say "== Files"
 if [ "$src" -ef "$dst" ]; then
-  echo "уже в $dst"
+  echo "already in $dst"
 else
   if [ -e "$dst" ]; then
     bak="$dst.bak-$(date +%F_%H-%M-%S)"
-    warn "$dst уже есть"
-    ask "Переложить его в $bak и поставить Glyph?" || { echo "отмена"; exit 1; }
+    warn "$dst already exists"
+    ask "Move it to $bak and install Glyph?" || { echo "cancelled"; exit 1; }
     mv "$dst" "$bak"
   fi
   mkdir -p "$(dirname "$dst")"
   cp -a "$src" "$dst"
-  # .git оставляем — по нему лаунчер находит обновления; личное не переносим: ключи ИИ, свои настройки
+  # keep .git: the launcher finds updates through it; never copy personal files: AI keys, own settings
   rm -rf "$dst/secrets" "$dst/settings.json" "$dst/sharepicker/settings.json"
-  echo "скопировано в $dst"
+  echo "copied to $dst"
 fi
 chmod +x "$dst"/qs-run "$dst"/install.sh "$dst"/*/*.sh 2>/dev/null || true
 
-# шрифт интерфейса Terminus (TTF) — свободный (SIL OFL), едет вместе с оболочкой
+# UI font Terminus (TTF): free (SIL OFL), ships with the shell
 if ! fc-list : family | grep -qiF "Terminus (TTF)"; then
   fdir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/glyph"
   mkdir -p "$fdir" && cp "$dst"/fonts/terminus-ttf/* "$fdir"/ && fc-cache -f "$fdir" >/dev/null 2>&1
-  echo "шрифт Terminus (TTF) поставлен в $fdir"
+  echo "Terminus (TTF) font installed to $fdir"
 fi
 
-# пункт «Glyph settings» в лаунчере
+# "Glyph settings" entry in the launcher
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$apps" && cp "$dst"/applications/*.desktop "$apps"/
 
-# ---------- 3. выбор окна для демонстрации экрана ----------
-say "== Демонстрация экрана"
+# ---------- 3. screen-share window picker ----------
+say "== Screen sharing"
 xdph="$hypr/xdph.conf"
 line="custom_picker_binary = $dst/sharepicker/pick.sh"
 mkdir -p "$hypr"
 if [ ! -e "$xdph" ]; then
   printf 'screencopy {\n    %s\n}\n' "$line" > "$xdph"
-  echo "создан $xdph"
+  echo "created $xdph"
 elif grep -q 'custom_picker_binary' "$xdph"; then
-  grep -qF "$line" "$xdph" && echo "уже настроено" \
-    || warn "в $xdph уже свой custom_picker_binary — замени его на: $line"
+  grep -qF "$line" "$xdph" && echo "already set up" \
+    || warn "$xdph already has its own custom_picker_binary; replace it with: $line"
 else
-  warn "в $xdph нет custom_picker_binary — добавь в блок screencopy { }: $line"
+  warn "$xdph has no custom_picker_binary; add to the screencopy { } block: $line"
 fi
 systemctl --user try-restart xdg-desktop-portal-hyprland.service 2>/dev/null || true
 
-# ---------- 4. ИИ (по желанию) ----------
-say "== ИИ-чат (Super+I)"
+# ---------- 4. AI (optional) ----------
+say "== AI chat (Super+I)"
 venv="${XDG_DATA_HOME:-$HOME/.local/share}/glyph/venv"
 if [ -x "$venv/bin/python" ] && "$venv/bin/python" -c 'import anthropic' 2>/dev/null; then
-  echo "SDK Claude уже стоит"
-elif ask "Поставить Python SDK для Claude (в $venv)? Для локальной модели (Ollama и т.п.) не нужен"; then
-  python3 -m venv "$venv" && "$venv/bin/pip" install -q --upgrade anthropic && echo "готово"
+  echo "Claude SDK already installed"
+elif ask "Install the Python SDK for Claude (into $venv)? Not needed for a local model (Ollama etc.)"; then
+  python3 -m venv "$venv" && "$venv/bin/pip" install -q --upgrade anthropic && echo "done"
 else
-  echo "пропущено: локальные модели работают и так, Claude можно поставить позже этим же скриптом"
+  echo "skipped: local models work without it, Claude can be added later by running this script again"
 fi
 
 # ---------- 5. Hyprland ----------
 say "== Hyprland"
 if grep -qs 'quickshell/qs-run\|quickshell/hypr/glyph.lua' "$hypr/hyprland.lua"; then
-  echo "hyprland.lua уже подключает оболочку"
+  echo "hyprland.lua already loads the shell"
 else
   cat <<EOF
-Добавь в конец $hypr/hyprland.lua одну строку:
+Add one line to the end of $hypr/hyprland.lua:
 
     dofile(os.getenv("HOME") .. "/.config/quickshell/hypr/glyph.lua")
 
-(или скопируй оттуда только нужное). Там автозапуск, бинды и правила блюра.
-Если у тебя уже запущены другой бар, уведомления (mako, dunst, swaync) или hypridle —
-выключи их, оболочка делает это сама.
+(or copy only what you need from it): autostart, keybinds and blur rules.
+If another bar, notification daemon (mako, dunst, swaync) or hypridle is running,
+turn it off: the shell does that itself.
 EOF
 fi
 
-say "== Готово"
+say "== Done"
 cat <<EOF
-Запуск без перезахода:   setsid -f $dst/qs-run
-Настройки:               Super+R → «glyph settings», или файл $dst/settings.json
-Логи:                    ${XDG_CACHE_HOME:-$HOME/.cache}/glyph/qs.log
+Start without re-login:   setsid -f $dst/qs-run
+Settings:                 Super+R → "glyph settings", or the file $dst/settings.json
+Logs:                     ${XDG_CACHE_HOME:-$HOME/.cache}/glyph/qs.log
 EOF
 fc-list : family | grep -qi 'Pixelated Times New Roman' \
-  || echo "Шрифт заголовков «Pixelated Times New Roman» не найден — будет обычный serif. Он не входит в комплект, поставь сам, если хочешь как на скриншотах."
+  || echo "Heading font \"Pixelated Times New Roman\" not found: a regular serif is used. It is not bundled; install it yourself for the look in the screenshots."
