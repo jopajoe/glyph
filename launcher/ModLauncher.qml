@@ -46,11 +46,17 @@ Scope {
     // сортировка берёт снимок счётчиков на момент открытия: иначе запуск приложения тут же
     // пересортировывал список, и пока окно закрывается, подсветка прыгала на соседнюю строку
     property var usageView: ({})
+    property bool usageInit: false
     FileView {
         id: usageFile
         path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-launcher.json"
         printErrors: false
-        onLoaded: { try { root.usage = JSON.parse(text()) || {}; } catch (e) {} if (!root.open) root.usageView = root.usage; }
+        // порядок списка берётся отсюда только первый раз, дальше его обновляет show():
+        // иначе запись после запуска пересортировала бы список прямо в анимации закрытия
+        onLoaded: {
+            try { root.usage = JSON.parse(text()) || {}; } catch (e) {}
+            if (!root.usageInit) { root.usageInit = true; root.usageView = root.usage; }
+        }
     }
     function bump(id) {
         const u = Object.assign({}, usage);
