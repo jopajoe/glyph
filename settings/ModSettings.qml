@@ -9,7 +9,7 @@ import "../common"
 // Glyph settings: что показывать в баре и как ярко рисовать украшения.
 // Пишет ~/.config/quickshell/settings.json (common/Settings.qml) — бар меняется сразу.
 // Открыть: qs ipc call settings toggle | лаунчер «Glyph settings» | кнопка Arch в баре.
-// Слева разделы, справа их настройки. Клавиши: Tab/1-7 раздел, ↑↓ выбор, Space/Enter вкл/выкл, ←→ значение, Esc закрыть.
+// Слева разделы, справа их настройки. Клавиши: Tab/1-9 раздел, ↑↓ выбор, Space/Enter вкл/выкл, ←→ значение, Esc закрыть.
 Scope {
     id: root
     readonly property string fontName: "Terminus (TTF)"
@@ -47,13 +47,14 @@ Scope {
     function show() { if (open) return; open = true; hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
     // сначала запускаем анимацию, потом open=false: иначе visible (open || hideAnim.running) на миг
     // становится false — окно снимается с экрана и тут же появляется снова («подмигивание»)
-    function hide() { if (!open) return; showAnim.stop(); hideAnim.restart(); open = false; }
+    function hide() { if (!open) return; endEdit(false); showAnim.stop(); hideAnim.restart(); open = false; }
 
     IpcHandler {
         target: "settings"
         function toggle(): void { root.open ? root.hide() : root.show(); }
         function open(): void { root.show(); }
         function close(): void { root.hide(); }
+        function goto(i: int): void { root.show(); root.goSect(i); }   // открыть на разделе (0 — первый)
         function state(): string { return JSON.stringify({ open: root.open, p: root.p, vis: win.visible, hiding: hideAnim.running }); }
     }
 
@@ -83,6 +84,12 @@ Scope {
         { label: "Layout", hint: "расположение и движение", rows: [
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"] },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1 } ] },
+        { label: "Look", hint: "прозрачность фона", rows: [
+            { kind: "sl", sect: "fx", key: "barOpacity", label: "bar opacity", from: 0, to: 1, step: 0.05 },
+            { kind: "sl", sect: "fx", key: "winOpacity", label: "windows opacity", from: 0, to: 1, step: 0.05 } ] },
+        { label: "Weather", hint: "где показывать погоду", rows: [
+            { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
+            { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Москва…" } ] },
         { label: "Empty", hint: "бар на пустом воркспейсе", rows: [
             { kind: "ch", sect: "empty", key: "mode", label: "mode", opts: ["compact", "hide", "full"] },
             { kind: "ch", sect: "empty", key: "anim", label: "appear animation", opts: ["expand", "slide", "fade"] },
@@ -135,7 +142,20 @@ Scope {
         const o = r.opts, i = o.indexOf(String(valueOf(r)));
         Settings.set(r.sect, r.key, o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
     }
+    // строка с текстом (город): Enter — править, Enter — сохранить, Esc — отменить
+    property bool editing: false
+    property string draft: ""
+    function startEdit(r) { draft = String(valueOf(r) || ""); editing = true; }
+    function endEdit(save) {
+        if (!editing) return;
+        const r = rows[sel];
+        if (save && r && r.kind === "txt") Settings.set(r.sect, r.key, draft.trim());
+        editing = false;
+    }
+    onSelChanged: endEdit(false)
+    onSectChanged: endEdit(false)
     function toggle(r) {
+        if (r.kind === "txt") { startEdit(r); return; }
         if (r.kind === "ch") { cycle(r, 1); return; }
         if (r.kind === "act") { runAct(r); return; }
         if (r.kind === "sw") Settings.set(r.sect, r.key, !on(r));
@@ -152,7 +172,7 @@ Scope {
         if (r.kind === "ord") { moveOrd(r, d); return; }
         if (r.kind === "ch") { cycle(r, d); return; }
         if (r.kind === "sw") { Settings.set(r.sect, r.key, d > 0); return; }
-        if (r.kind === "act") return;
+        if (r.kind === "act" || r.kind === "txt") return;
         const v = Math.max(r.from, Math.min(r.to, Math.round((Number(valueOf(r)) + d * r.step) * 100) / 100));
         Settings.set(r.sect, r.key, v);
     }
@@ -179,6 +199,15 @@ Scope {
             Keys.onPressed: e => {
                 if (!root.open) { e.accepted = true; return; }   // закрывается — клавиши (и автоповтор Esc) игнорируем
                 const r = root.rows[root.sel];
+                if (root.editing) {   // ввод города
+                    if (e.key === Qt.Key_Escape) root.endEdit(false);
+                    else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.endEdit(true);
+                    else if (e.key === Qt.Key_Backspace) root.draft = root.draft.slice(0, -1);
+                    else if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_U) root.draft = "";
+                    else if (e.text && e.text.length === 1 && e.text >= " " && root.draft.length < 60) root.draft += e.text;
+                    e.accepted = true;
+                    return;
+                }
                 if (e.key === Qt.Key_Escape) root.hide();
                 else if (e.key === Qt.Key_Tab || e.key === Qt.Key_PageDown) root.goSect(root.sect + 1);
                 else if (e.key === Qt.Key_Backtab || e.key === Qt.Key_PageUp) root.goSect(root.sect - 1);
@@ -198,7 +227,7 @@ Scope {
             width: 900
             readonly property int sideW: 250
             readonly property int maxRows: Math.max(...root.sections.map(s => s.rows.length))
-            readonly property real fullH: Math.min(win.height - 80, Math.max(540, 124 + maxRows * 30 + 30))
+            readonly property real fullH: Math.min(win.height - 80, Math.max(540, 124 + maxRows * 30 + 30, 124 + root.sections.length * 40 + 130))   // и все разделы слева над подсказкой
             height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
             clip: root.roll < 1
             // верх окна стоит на месте — при закрытии оно сворачивается к нему, а не к центру
@@ -326,7 +355,7 @@ Scope {
                 }
                 Text {   // подсказка по клавишам — внизу колонки
                     anchors.bottom: parent.bottom
-                    text: "tab / 1-7  section\n↑↓  select\nspace  toggle\n←→  adjust / move\nesc  close"
+                    text: "tab / 1-" + Math.min(9, root.sections.length) + "  section\n↑↓  select\nspace  toggle\n←→  adjust / move\nesc  close"
                     color: root.dimColor; opacity: 0.8
                     lineHeight: 1.25
                     font.family: root.fontName; font.pixelSize: 12
@@ -476,6 +505,36 @@ Scope {
                                     }
                                 }
                             }
+                            Row {   // текст: значение, при правке — черновик с блочным курсором
+                                visible: row.r.kind === "txt"
+                                anchors.right: parent.right; anchors.rightMargin: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                readonly property bool ed: root.editing && row.cur
+                                readonly property string val: row.r.kind === "txt" ? String(root.valueOf(row.r) || "") : ""
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: parent.ed ? "[ " + root.draft : parent.val ? "[ " + parent.val + " ]" : (row.r.placeholder || "") + "  ›"
+                                    color: parent.ed || row.cur ? "#ffffff" : parent.val ? root.fgColor : root.dimColor
+                                    font.family: root.fontName; font.pixelSize: root.fs
+                                }
+                                Rectangle {
+                                    visible: parent.ed
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.round(root.fs * 0.55); height: root.fs
+                                    color: "#ffffff"
+                                    SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite
+                                        NumberAnimation { to: 0; duration: 0 } PauseAnimation { duration: 530 }
+                                        NumberAnimation { to: 1; duration: 0 } PauseAnimation { duration: 530 } }
+                                }
+                                Text {
+                                    visible: parent.ed
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: " ]"
+                                    color: "#ffffff"
+                                    font.family: root.fontName; font.pixelSize: root.fs
+                                }
+                            }
                             Text {   // действие: текущее значение и стрелка
                                 visible: row.r.kind === "act"
                                 anchors.right: parent.right; anchors.rightMargin: 8
@@ -503,7 +562,7 @@ Scope {
                                 onMoved: v => { root.sel = row.index; Settings.set(row.r.sect, row.r.key, v); }
                             }
                             MouseArea {
-                                visible: !row.isHead && (row.r.kind === "sw" || row.r.kind === "ch" || row.r.kind === "act")
+                                visible: !row.isHead && (row.r.kind === "sw" || row.r.kind === "ch" || row.r.kind === "act" || row.r.kind === "txt")
                                 anchors.fill: parent
                                 z: -1
                                 hoverEnabled: true

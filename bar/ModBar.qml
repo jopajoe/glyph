@@ -30,7 +30,7 @@ Scope {
     readonly property int barHeight: 28
     readonly property int popupGap: 12   // отступ всех всплывающих окон от бара
     // фон ~60% чёрного; в светлой теме плотнее — шейдер темы делает его белым (common/Theme.qml)
-    readonly property color bgColor: Theme.bg(0.6)
+    readonly property color bgColor: Theme.bgBar(0.6)
     readonly property color menuBgColor: Theme.bg(0.6) // фон ASCII-меню
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
@@ -659,29 +659,83 @@ Scope {
         onLoaded: root.wIcons = JSON.parse(text())
     }
 
-    function getJson(url, cb) {
+    // fail() — если запрос не удался (нет сети, таймаут, не 200, не JSON); без него — просто wError
+    function getJson(url, cb, fail) {
         const x = new XMLHttpRequest();
+        let done = false;
+        const bad = () => { if (done) return; done = true; if (fail) fail(); else root.wError = true; };
         x.onreadystatechange = () => {
-            if (x.readyState !== XMLHttpRequest.DONE) return;
+            if (x.readyState !== XMLHttpRequest.DONE || done) return;
             if (x.status === 200) {
-                try { cb(JSON.parse(x.responseText)); return; } catch (e) {}
+                let d;
+                try { d = JSON.parse(x.responseText); } catch (e) { bad(); return; }
+                done = true; cb(d); return;
             }
-            root.wError = true;
+            bad();
         };
+        x.timeout = 15000;
+        x.ontimeout = bad;
         x.open("GET", url);
         x.send();
+        wTimeout.restart();
     }
+    // страховка: у XMLHttpRequest в QML timeout срабатывает не везде — повисший запрос не держит погоду вечно
+    Timer { id: wTimeout; interval: 20000; onTriggered: if (!root.wData) root.wError = true }
+
+    // ---- где мы: город из настроек (геокодер open-meteo) или по IP — несколько сервисов по очереди,
+    // их режут провайдеры/VPN по-разному. Найденное место запоминается: геосервисы легли — прогноз всё равно есть.
+    property string wStage: ""        // что не получилось: "location" | "forecast"
+    readonly property var geoProviders: [
+        { url: "http://ip-api.com/json/?fields=status,lat,lon,city", map: d => d.status === "success" ? { lat: d.lat, lon: d.lon, city: d.city } : null },
+        { url: "https://ipapi.co/json/", map: d => ({ lat: d.latitude, lon: d.longitude, city: d.city }) },
+        { url: "https://get.geojs.io/v1/ip/geo.json", map: d => ({ lat: parseFloat(d.latitude), lon: parseFloat(d.longitude), city: d.city }) },
+        { url: "https://ipwho.is/", map: d => d.success ? { lat: d.latitude, lon: d.longitude, city: d.city } : null }
+    ]
+    function wLocOk(l) { return !!l && isFinite(l.lat) && isFinite(l.lon) && !(l.lat === 0 && l.lon === 0); }
+    function locateIp(i, cb, fail) {
+        if (i >= geoProviders.length) { fail(); return; }
+        const p = geoProviders[i];
+        getJson(p.url, d => { let l = null; try { l = p.map(d); } catch (e) {} if (wLocOk(l)) cb(l); else locateIp(i + 1, cb, fail); },
+                () => locateIp(i + 1, cb, fail));
+    }
+    function locate(cb, fail) {
+        const city = root.wCity;   // только в режиме manual
+        if (city) {
+            getJson("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + encodeURIComponent(city),
+                d => { const r = (d.results || [])[0]; if (r) cb({ lat: r.latitude, lon: r.longitude, city: r.name, manual: city }); else fail(); },
+                fail);
+        } else locateIp(0, cb, fail);
+    }
+    FileView {
+        id: wLocFile
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-weather-loc.json"
+        printErrors: false
+    }
+    function wLocSaved() { try { const l = JSON.parse(wLocFile.text()); return root.wLocOk(l) ? l : null; } catch (e) { return null; } }
+    // город в настройках поменяли — искать место заново
+    readonly property string wCity: Settings.get("weather", "mode") === "manual" ? String(Settings.get("weather", "city") || "").trim() : ""
+    onWCityChanged: { wLoc = null; fetchWeather(); }
     function fetchWeather() {
         const go = loc => getJson("https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon
             + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"
             + "&hourly=temperature_2m,weather_code,precipitation_probability"
             + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
             + "&timezone=auto&forecast_days=7",
-            d => { root.wData = d; root.wError = false; });
-        if (wLoc) go(wLoc);
-        else getJson("http://ip-api.com/json/?fields=lat,lon,city", l => { root.wLoc = l; go(l); });
+            d => { root.wData = d; root.wError = false; root.wStage = ""; },
+            () => { root.wError = true; root.wStage = "forecast"; });
+        // место ищем при каждом запуске (переехал — погода переедет), город из настроек — точно
+        if (wLoc && (wLoc.manual || "") === wCity) { go(wLoc); return; }
+        locate(l => { root.wLoc = l; wLocFile.setText(JSON.stringify(l)); go(l); },
+               () => {
+                   const saved = root.wLocSaved();
+                   if (saved && !wCity) { root.wLoc = saved; go(saved); }
+                   else { root.wError = true; root.wStage = "location"; }
+               });
     }
     Timer { interval: 900000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.fetchWeather() }
+    // не вышло (сеть при входе ещё не поднялась и т.п.) — повтор через 30 с, а не через 15 мин
+    Timer { interval: 30000; running: root.wError && !root.wData; repeat: true; onTriggered: root.fetchWeather() }
+    onNetUpChanged: if (netUp && !wData) fetchWeather()
 
     readonly property var wmo: ({
         0: "Clear", 1: "Mostly clear", 2: "Partly cloudy", 3: "Overcast", 45: "Fog", 48: "Rime fog",
@@ -1982,6 +2036,7 @@ Scope {
                 function kbShow(name: string): void { root.setLayout(name); }   // проверка анимации раскладки, саму раскладку не меняет
                 function peek(): void { bar.npPeek = true; npPeekTimer.restart(); }
                 function trayIds(): string { return SystemTray.items.values.map(i => i.id + " / " + i.title).join("\n"); }
+                function trayIcons(): string { return SystemTray.items.values.map(i => i.id + " -> " + i.icon).join("\n"); }
                 function dbg(): string {
                     const p = root.player;
                     if (!p) return "no player";
@@ -2572,7 +2627,9 @@ Scope {
 
                     function weatherRows() {
                         const d = root.wData;
-                        if (!d) return [{ kind: "text", label: root.wError ? "no data :(" : "loading..." },
+                        if (!d) return [{ kind: "text", label: !root.wError ? "loading..."
+                                              : root.wStage === "location" ? (root.wCity ? "city not found: " + root.wCity : "can't detect location, set weather.city in settings.json")
+                                              : "no forecast from open-meteo.com" },
                                         { kind: "sep" },
                                         { kind: "entry", label: "refresh", keep: true, act: () => root.fetchWeather() }];
                         const c = d.current, out = [];
@@ -4499,12 +4556,38 @@ Scope {
                             else if (mouse.button === Qt.MiddleButton) modelData.secondaryActivate();
                             else if (modelData.hasMenu) bar.popupAt("tray", modelData, trayItem);
                         }
+                        // иконка по имени ищется в теме иконок; нет её там (на системе без KDE/GNOME тема — голый
+                        // hicolor) — пробуем похожие имена и id приложения, потом значок из шрифта вместо
+                        // чёрно-розовой клетки. Картинки от приложения (qspixmap) и имена со своим ?path= — как есть.
+                        readonly property string src: {
+                            const ic = String(modelData.icon || "");
+                            const m = /^image:\/\/icon\/([^?]+)$/.exec(ic);
+                            if (!m) return ic;
+                            const name = decodeURIComponent(m[1]);
+                            const id = String(modelData.id || "").toLowerCase();
+                            const cands = [name, name.replace(/-symbolic$/, ""),
+                                           name.replace(/-(attention|panel|tray|status|notification)(-symbolic)?$/, ""),
+                                           id, id.replace(/_status_icon_\d+$/, "")];
+                            for (const c of cands) {
+                                if (!c) continue;
+                                const p = Quickshell.iconPath(c, true);
+                                if (p) return p;
+                            }
+                            return "";
+                        }
                         IconImage {
                             id: trayIcon
                             anchors.fill: parent
-                            source: trayItem.modelData.icon
+                            visible: trayItem.src !== ""
+                            source: trayItem.src
                             layer.enabled: Theme.fxActive
                             layer.effect: ThemeKeep { src: trayIcon; screenW: bar.width }
+                        }
+                        Glyph {
+                            anchors.centerIn: parent
+                            visible: trayItem.src === ""
+                            text: root.appGlyph(String(trayItem.modelData.id || "").toLowerCase())
+                            color: trayItem.containsMouse ? "#ffffff" : root.fgColor
                         }
                     }
 

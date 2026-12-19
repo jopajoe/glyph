@@ -20,7 +20,7 @@ Needs Hyprland 0.57+ with a Lua config.
 ### Все зависимости одной командой (Arch)
 
 ```sh
-sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils
+sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme
 ```
 
 Всё из официальных репозиториев, AUR не нужен. `install.sh` тоже проверит пакеты и предложит поставить недостающие.
@@ -41,6 +41,7 @@ sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire
 | cava | визуализатор звука в баре |
 | wtype, cliphist | вставка символов и история буфера в лаунчере |
 | bluez, bluez-utils | блютуз в баре |
+| papirus-icon-theme (или любая полная тема: breeze, Adwaita) | иконки в трее, лаунчере и уведомлениях; без темы будут значки из шрифта |
 
 **Шрифт заголовков** «Pixelated Times New Roman» в комплект не входит, у него своя лицензия.
 Без него заголовки будут обычным serif. Хочешь как на скриншотах — поставь его сам в `~/.local/share/fonts`.

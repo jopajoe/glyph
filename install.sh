@@ -38,6 +38,9 @@ miss_req=() miss_opt=()
 for p in "${req[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_req+=("${p#*:}"); done
 for p in "${opt[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_opt+=("${p#*:}"); done
 for f in "${fonts[@]}"; do fc-list : family | grep -qiF "${f%%:*}" || miss_req+=("${f#*:}"); done
+# тема иконок: без неё иконки трея и приложений не находятся
+ls /usr/share/icons/{Papirus,Papirus-Dark,breeze,breeze-dark,Adwaita}/index.theme >/dev/null 2>&1 \
+  || miss_opt+=(papirus-icon-theme)
 [ -e /usr/lib/xdg-desktop-portal-hyprland ] || command -v xdg-desktop-portal-hyprland >/dev/null 2>&1 \
   || miss_req+=(xdg-desktop-portal-hyprland)
 mapfile -t miss_req < <(printf '%s\n' "${miss_req[@]}" | awk 'NF && !s[$0]++')

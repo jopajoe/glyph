@@ -78,7 +78,14 @@ Singleton {
         return gx < edge ? toL : fromL;
     }
     // фон: тёмный полупрозрачный; в светлой теме плотнее (шейдер сделает его белым)
-    function bg(alpha) { return Qt.rgba(0, 0, 0, alpha + (1 - alpha) * 0.55 * k); }
+    // плотность из настроек (fx.winOpacity / fx.barOpacity); вызовы пишут bg(0.6) — 0.6 это «по умолчанию»
+    function dens(key, alpha) {
+        const v = Number(Settings.fx(key));
+        return Math.max(0, Math.min(1, alpha * (isFinite(v) ? v : 0.6) / 0.6));
+    }
+    function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
+    function bg(alpha) { return mix(dens("winOpacity", alpha)); }
+    function bgBar(alpha) { return mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)); }
 
     function tick() { const d = new Date(); hour = d.getHours() + d.getMinutes() / 60; }
     Timer { interval: 30000; running: true; repeat: true; onTriggered: theme.tick() }

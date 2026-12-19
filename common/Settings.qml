@@ -20,6 +20,8 @@ Singleton {
         left: {
             arch: true, dict: true, ai: true, pomo: true, screen: true, theme: true, ws: true, title: true
         },
+        // погода: mode auto — город по IP, manual — city (пример: "Berlin", "Москва")
+        weather: { mode: "auto", city: "" },
         launcher: {
             wiki: true,       // Википедия и словарь в карточке
             calc: true,       // калькулятор (qalc)
@@ -36,6 +38,8 @@ Singleton {
             pillWs: true, pillTime: true, pillWeather: true, pillDate: false
         },
         fx: {
+            barOpacity: 0.6,   // плотность фона бара (0 — прозрачный, 1 — сплошной)
+            winOpacity: 0.6,   // плотность фона окон: меню бара, лаунчер, словарь, ИИ, настройки, уведомления, OSD
             weatherBar: true, weatherBarGain: 0.7,     // анимация погоды в баре у часов
             weatherMenu: true, weatherMenuGain: 1.55,  // фон в меню погоды
             micLine: true,                             // линия уровня микрофона в баре

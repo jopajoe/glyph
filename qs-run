@@ -10,6 +10,16 @@ export MALLOC_ARENA_MAX=2
 export MALLOC_TRIM_THRESHOLD_=131072
 export MALLOC_MMAP_THRESHOLD_=131072
 
+# Тема иконок (трей, лаунчер, уведомления). На KDE/GNOME её даёт платформенная тема Qt; без неё Qt видит
+# только голый hicolor, и иконки по имени не находятся. Тогда берём первую установленную из списка.
+if [ -z "${QS_ICON_THEME:-}" ] && [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
+    for t in Papirus-Dark Papirus breeze-dark breeze Adwaita; do
+        for d in "${XDG_DATA_HOME:-$HOME/.local/share}/icons" /usr/share/icons; do
+            [ -e "$d/$t/index.theme" ] && { export QS_ICON_THEME="$t"; break 2; }
+        done
+    done
+fi
+
 run="${XDG_RUNTIME_DIR:-/tmp}"
 lock="$run/glyph-qs${QSRUN_TAG:+-$QSRUN_TAG}.lock"
 log_dir="${XDG_CACHE_HOME:-$HOME/.cache}/glyph"
