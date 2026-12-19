@@ -51,7 +51,7 @@ Singleton {
     function get(sect, key) {
         const s = data[sect];
         if (s && s[key] !== undefined) return s[key];
-        return defaults[sect][key];
+        return defaults[sect] ? defaults[sect][key] : undefined;
     }
     function bar(key) { return get("bar", key) !== false; }
     // порядок модулей в правой части бара (слева направо)

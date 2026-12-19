@@ -595,7 +595,7 @@ Scope {
     readonly property var selRow: results[sel] || null
     readonly property bool previewOn: open && selRow !== null
                                       && ((mode === "clip" || mode === "sym" || mode === "file") && (selRow.kind === "clip" || selRow.kind === "sym" || selRow.kind === "file")
-                                          || selRow.kind === "dict" || selRow.kind === "web") || dictShown || aiPane
+                                          || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update") || dictShown || aiPane
     property string previewImg: ""       // file:// картинки из буфера
     property string previewText: ""      // полный текст записи буфера
     property string previewKey: ""       // какая запись сейчас грузится/показана
@@ -807,6 +807,7 @@ Scope {
     property string cardKey: ""           // что сейчас грузится/показано
     // карточка той строки, что выбрана сейчас (а не той, что грузилась последней)
     readonly property var card: webSel ? cardCache[selRow.label.toLowerCase()] || null : null
+    readonly property bool updSel: open && selRow !== null && selRow.kind === "update"
     readonly property bool webSel: open && Settings.launcher("wiki") !== false && selRow !== null && selRow.kind === "web"
     onWebSelChanged: cardDelay.restart()
     Timer {
@@ -999,9 +1000,7 @@ Scope {
         if (raw && !asked) return [];
         if (upd.behind > 0) {
             const n = upd.behind;
-            return [{ kind: "update", sign: "^", at: -1, len: 0,
-                      label: "Glyph: update · " + n + (n === 1 ? " new commit" : " new commits"),
-                      desc: "Enter: update" + ((upd.log || [])[0] ? "   " + upd.log[0] : "") }];
+            return [{ kind: "update", sign: "^", at: -1, len: 0, label: "Glyph: new update", desc: n + (n === 1 ? " commit" : " commits") }];
         }
         return [{ kind: "updCheck", sign: "^", at: -1, len: 0,
                   label: upd.none ? "Glyph: updates unavailable" : updProc.running ? "Glyph: checking…" : "Glyph: up to date",
@@ -1637,6 +1636,7 @@ Scope {
             // доп. высота под словарную статью: вниз, плавно; что не влезло — листается колесом
             readonly property real extraWant: !root.previewOn ? 0
                 : root.webSel ? Math.max(0, Math.min(win.height * 0.5, cardCol.implicitHeight + 8 - root.visRows * win.lh))
+                : root.updSel ? Math.max(0, Math.min(win.height * 0.5, updCard.implicitHeight + 8 - root.visRows * win.lh))
                 : (root.dictShown || (root.selRow && root.selRow.kind === "dict"))
                 ? Math.max(0, Math.min(win.height * 0.5, dictText.implicitHeight + 8 - root.visRows * win.lh)) : 0
             property real extraH: extraWant
@@ -1932,7 +1932,7 @@ Scope {
             // ---- предпросмотр справа (буфер: картинка / полный текст; значки: крупно) ----
             Item {
                 id: previewPane
-                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web")) ? root.dictCols : root.previewCols
+                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update")) ? root.dictCols : root.previewCols
                 readonly property real room: root.previewOn ? Math.ceil(pcols * win.cw) : 0
                 property real shown: root.previewOn ? 1 : 0
                 Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -1964,6 +1964,73 @@ Scope {
                     layer.effect: ThemeKeep { src: prevImg; winX: 0; screenW: win.width; full: 1 }
                 }
                 ImgFrame { img: prevImg; show: prevImg.visible; placeholder: false; fg: root.fgColor; dim: root.dimColor }
+                // ---- обновление Glyph: заголовок как у словаря, ниже — что нового (коммиты с GitHub) ----
+                Column {
+                    id: updCard
+                    visible: previewPane.r !== null && previewPane.r.kind === "update"
+                    x: 4; y: 0
+                    width: parent.width - 8
+                    spacing: 6
+                    readonly property var log: (root.upd.log || []).map(x => typeof x === "string" ? { s: x, t: 0 } : x)
+                    Text {
+                        text: "new update  ·  " + root.upd.behind + (root.upd.behind === 1 ? " commit" : " commits")
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 14
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                    Text {
+                        text: "Glyph"
+                        color: "#ffffff"
+                        font.family: "Pixelated Times New Roman"; font.pixelSize: 64
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                        lineHeightMode: Text.FixedHeight; lineHeight: 50
+                    }
+                    Item { width: 1; height: 2 }
+                    SectionRule { width: parent.width; text: "what's new"; dim: root.dimColor }
+                    Repeater {
+                        model: updCard.log
+                        Item {
+                            required property var modelData
+                            width: updCard.width
+                            height: Math.max(subj.implicitHeight, when.implicitHeight)
+                            Text {
+                                id: subj
+                                width: parent.width - when.implicitWidth - 12
+                                text: "- " + parent.modelData.s
+                                wrapMode: Text.Wrap
+                                color: root.fgColor
+                                font.family: root.fontName; font.pixelSize: 15
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                            Text {
+                                id: when
+                                anchors.right: parent.right
+                                text: parent.modelData.t ? root.ago(parent.modelData.t * 1000) : ""
+                                color: root.dimColor
+                                font.family: root.fontName; font.pixelSize: 13
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                        }
+                    }
+                    Text {
+                        visible: root.upd.behind > updCard.log.length
+                        text: "+ " + (root.upd.behind - updCard.log.length) + " more"
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 13
+                    }
+                    Item { width: 1; height: 6 }
+                    Text {
+                        text: "Enter: update and restart the shell" + (root.upd.dirty ? "\nlocal changes in the shell folder may block it" : "")
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 13
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                }
                 Label {
                     anchors.centerIn: parent
                     visible: prevImg.visible && prevImg.status !== Image.Ready
@@ -2083,7 +2150,7 @@ Scope {
                     // текст выделяется мышью, поэтому перетаскивание не листает — листает колесо
                     interactive: false
                     WheelHandler { onWheel: e => root.flickBy(dictFlick, e.angleDelta.y) }
-                    visible: root.dictShown && !root.webSel || (previewPane.r !== null && previewPane.r.kind === "dict")
+                    visible: root.dictShown && !root.webSel && !root.updSel || (previewPane.r !== null && previewPane.r.kind === "dict")
                     contentHeight: dictText.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds

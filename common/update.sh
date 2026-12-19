@@ -1,6 +1,6 @@
 #!/bin/sh
 # Обновления Glyph из git.
-#   update.sh check  — git fetch и одна строка JSON: {"behind":N,"ahead":N,"dirty":bool,"log":["тема коммита",...]}
+#   update.sh check  — git fetch и одна строка JSON: {"behind":N,"ahead":N,"dirty":bool,"log":[{"s":"тема","t":unix},...]}
 #                      (не git-репозиторий или нет upstream — {"behind":0,"none":true})
 #   update.sh apply  — git pull --ff-only и перезапуск оболочки (qs-run поднимет её сам)
 dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,7 +14,8 @@ check)
     behind=$(git rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)
     ahead=$(git rev-list --count '@{u}..HEAD' 2>/dev/null || echo 0)
     dirty=false; [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] && dirty=true
-    log=$(git log --format=%s -n 5 'HEAD..@{u}' 2>/dev/null | jq -R . | jq -sc .)
+    log=$(git log --format='%ct%x09%s' -n 12 'HEAD..@{u}' 2>/dev/null \
+          | jq -R 'split("\t") | {t: (.[0] | tonumber), s: (.[1:] | join("\t"))}' | jq -sc .)
     printf '{"behind":%s,"ahead":%s,"dirty":%s,"log":%s}\n' "$behind" "$ahead" "$dirty" "${log:-[]}"
     ;;
 apply)

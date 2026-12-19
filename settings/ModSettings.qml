@@ -67,6 +67,7 @@ Scope {
     // строки «ord» — места под модули группы (сами строки рисует ordLayer: едут при перестановке)
     function groupRows(g) { return Settings.keysOf(g).map((k, i) => ({ kind: "ord", grp: g, slot: i })); }
     property string lastMoved: ""
+    property string dragKey: ""     // модуль, который тащат мышкой
     function ordKey(r) { return Settings.orderOf(r.grp)[r.slot]; }
     // строка «рассыпается» в шум и собирается обратно: k = 0 шум, 1 текст
     function scr(t, k) {
@@ -79,36 +80,36 @@ Scope {
     }
     // разделы: слева список, справа настройки выбранного
     readonly property var sections: [
-        { label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
-        { label: "Left", hint: "left side of the bar", rows: groupRows("left") },
-        { label: "Layout", hint: "placement and motion", rows: [
-            { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"] },
-            { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1 } ] },
-        { label: "Look", hint: "background opacity", rows: [
-            { kind: "sl", sect: "fx", key: "barOpacity", label: "bar opacity", from: 0, to: 1, step: 0.05 },
-            { kind: "sl", sect: "fx", key: "winOpacity", label: "windows opacity", from: 0, to: 1, step: 0.05 } ] },
-        { label: "Weather", hint: "where to show weather for", rows: [
-            { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
-            { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Tokyo…" } ] },
-        { label: "Empty", hint: "bar on an empty workspace", rows: [
+        { cat: "bar", label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
+        { cat: "bar", label: "Left", hint: "left side of the bar", rows: groupRows("left") },
+        { cat: "bar", label: "Empty", hint: "bar on an empty workspace", rows: [
             { kind: "ch", sect: "empty", key: "mode", label: "mode", opts: ["compact", "hide", "full"] },
             { kind: "ch", sect: "empty", key: "anim", label: "appear animation", opts: ["expand", "slide", "fade"] },
             { kind: "sw", sect: "empty", key: "pillWs", label: "  workspace  2/5", dep: "mode=compact" },
             { kind: "sw", sect: "empty", key: "pillTime", label: "  time", dep: "mode=compact" },
             { kind: "sw", sect: "empty", key: "pillWeather", label: "  weather", dep: "mode=compact" },
             { kind: "sw", sect: "empty", key: "pillDate", label: "  date", dep: "mode=compact" } ] },
-        { label: "Effects", hint: "decorations and their brightness", rows: [
+        { cat: "look", label: "Layout", hint: "placement and motion", rows: [
+            { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"] },
+            { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1 } ] },
+        { cat: "look", label: "Look", hint: "background opacity", rows: [
+            { kind: "sl", sect: "fx", key: "barOpacity", label: "bar opacity", from: 0, to: 1, step: 0.05 },
+            { kind: "sl", sect: "fx", key: "winOpacity", label: "windows opacity", from: 0, to: 1, step: 0.05 } ] },
+        { cat: "look", label: "Effects", hint: "decorations and their brightness", rows: [
             { kind: "sw", sect: "fx", key: "weatherBar", label: "weather in bar" },
             { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
             { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather menu backdrop" },
             { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" } ] },
-        { label: "Launcher", hint: "what search can do", rows: [
+        { cat: "system", label: "Weather", hint: "where to show weather for", rows: [
+            { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
+            { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Tokyo…" } ] },
+        { cat: "apps", label: "Launcher", hint: "what search can do", rows: [
             { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary" },
             { kind: "sw", sect: "launcher", key: "calc", label: "calculator (qalc)" },
             { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols" },
             { kind: "sw", sect: "launcher", key: "halftone", label: "halftone image reveal" } ] },
-        { label: "AI", hint: "Super+I chat and launcher questions", rows: [
+        { cat: "apps", label: "AI", hint: "Super+I chat and launcher questions", rows: [
             { kind: "act", label: "provider…", act: "aiSetup",
               valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");
                                  return (v === "claude" ? "Claude" : v === "local" ? "local" : "not set") + (v && m ? " · " + m : ""); } },
@@ -117,6 +118,11 @@ Scope {
     ]
     property int sect: 0
     readonly property var rows: sections[sect].rows
+    // группы разделов слева: подпись группы над первым разделом
+    readonly property int catH: 30
+    function catsUpTo(i) { let n = 0; for (let k = 0; k <= i; k++) if (k === 0 || sections[k].cat !== sections[k - 1].cat) n++; return n; }
+    function sectY(i) { return i * 40 + catsUpTo(i) * catH; }
+    readonly property int catCount: catsUpTo(sections.length - 1)
     property real sp: 1          // 0..1 смена раздела: строки заезжают заново, заголовок собирается из шума
     NumberAnimation { id: spAnim; target: root; property: "sp"; from: 0; to: 1; duration: Fx.ms(320); easing.type: Easing.OutCubic }
     function goSect(i) {
@@ -212,6 +218,7 @@ Scope {
                 else if (e.key === Qt.Key_Tab || e.key === Qt.Key_PageDown) root.goSect(root.sect + 1);
                 else if (e.key === Qt.Key_Backtab || e.key === Qt.Key_PageUp) root.goSect(root.sect - 1);
                 else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && e.key - Qt.Key_1 < root.sections.length) root.goSect(e.key - Qt.Key_1);
+                else if (e.key === Qt.Key_0 && root.sections.length >= 10) root.goSect(9);
                 else if (e.key === Qt.Key_Down || e.key === Qt.Key_J) root.move(1);
                 else if (e.key === Qt.Key_Up || e.key === Qt.Key_K) root.move(-1);
                 else if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.toggle(r);
@@ -227,7 +234,7 @@ Scope {
             width: 900
             readonly property int sideW: 250
             readonly property int maxRows: Math.max(...root.sections.map(s => s.rows.length))
-            readonly property real fullH: Math.min(win.height - 80, Math.max(540, 124 + maxRows * 30 + 30, 124 + root.sections.length * 40 + 130))   // и все разделы слева над подсказкой
+            readonly property real fullH: Math.min(win.height - 80, Math.max(540, 124 + maxRows * 30 + 30, 124 + root.sections.length * 40 + root.catCount * root.catH + 130))   // и все разделы слева над подсказкой
             height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
             clip: root.roll < 1
             // верх окна стоит на месте — при закрытии оно сворачивается к нему, а не к центру
@@ -298,17 +305,17 @@ Scope {
                     id: sectList
                     y: 124
                     width: parent.width
-                    height: root.sections.length * 40
+                    height: root.sectY(root.sections.length - 1) + 40
                     Rectangle {   // плашка выбранного раздела едет за выбором
                         x: -10
-                        y: root.sect * 40 + 2
+                        y: root.sectY(root.sect) + 2
                         width: parent.width + 2; height: 36
                         color: "#ffffff"; opacity: 0.07
                         Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                     }
                     Rectangle {   // белая черта слева от выбранного
                         x: -10
-                        y: root.sect * 40 + 2
+                        y: root.sectY(root.sect) + 2
                         width: 2; height: 36
                         color: "#ffffff"
                         Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
@@ -321,8 +328,27 @@ Scope {
                             required property int index
                             readonly property bool cur: root.sect === index
                             readonly property real rp: Math.max(0, Math.min(1, root.rv * (1 + 0.06 * root.sections.length) - 0.06 * index))
-                            y: index * 40
+                            y: root.sectY(index)
                             width: sectList.width; height: 40
+                            // подпись группы: «bar ────»
+                            Item {
+                                visible: si.index === 0 || root.sections[si.index - 1].cat !== si.modelData.cat
+                                y: -root.catH + 8
+                                width: parent.width; height: root.catH - 8
+                                Text {
+                                    id: catTag
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: si.modelData.cat
+                                    color: root.dimColor
+                                    font.family: root.fontName; font.pixelSize: 12
+                                }
+                                Rectangle {
+                                    x: catTag.implicitWidth + 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(0, parent.width - x - 4); height: 1
+                                    color: root.dimColor; opacity: 0.35
+                                }
+                            }
                             opacity: rp
                             transform: Translate { x: Math.round(-12 * (1 - si.rp)) }
                             Text {
@@ -339,7 +365,7 @@ Scope {
                             Text {
                                 anchors.right: parent.right; anchors.rightMargin: 4
                                 anchors.verticalCenter: parent.verticalCenter
-                                text: String(si.index + 1)
+                                text: String((si.index + 1) % 10)
                                 color: root.dimColor; opacity: si.cur ? 1 : 0.5
                                 font.family: root.fontName; font.pixelSize: 12
                             }
@@ -355,7 +381,7 @@ Scope {
                 }
                 Text {   // подсказка по клавишам — внизу колонки
                     anchors.bottom: parent.bottom
-                    text: "tab / 1-" + Math.min(9, root.sections.length) + "  section\n↑↓  select\nspace  toggle\n←→  adjust / move\nesc  close"
+                    text: "tab / " + (root.sections.length >= 10 ? "1-0" : "1-" + root.sections.length) + "  section\n↑↓  select\nspace  toggle\n←→  adjust / move\nesc  close"
                     color: root.dimColor; opacity: 0.8
                     lineHeight: 1.25
                     font.family: root.fontName; font.pixelSize: 12
@@ -604,22 +630,25 @@ Scope {
                             readonly property real rp: root.rowP(rowIndex)
                             width: ordLayer.width
                             height: 30
-                            y: pos * 30
-                            z: root.lastMoved === key ? 3 : cur ? 2 : 1
-                            Behavior on y { enabled: root.p >= 1 && root.sp >= 1; NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                            readonly property bool dragging: root.dragKey === key
+                            property real dragY: 0
+                            y: dragging ? dragY : pos * 30
+                            z: dragging ? 4 : root.lastMoved === key ? 3 : cur ? 2 : 1
+                            Behavior on y { enabled: root.p >= 1 && root.sp >= 1 && !od.dragging; NumberAnimation { duration: 380; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
                             opacity: rp
                             transform: Translate { x: Math.round(14 * (1 - od.rp)) }
                             property real g: 0          // 1 → 0: шум и вспышка после перестановки
                             NumberAnimation { id: gAnim; target: od; property: "g"; from: 1; to: 0; duration: 460; easing.type: Easing.OutCubic }
-                            onPosChanged: if (root.p >= 1 && root.sp >= 1) gAnim.restart()
+                            onPosChanged: if (root.p >= 1 && root.sp >= 1 && !dragging) gAnim.restart()
                             onCurChanged: if (cur) flick.ensureY(ordLayer.y + pos * 30, 30)
                             // тот, кого двигают, слегка «приподнят»: ярче и чуть шире
                             scale: 1 + 0.02 * g * (root.lastMoved === key ? 1 : 0)
 
-                            Rectangle {   // подсветка выбранной
+                            Rectangle {   // подсветка выбранной (у перетаскиваемой — ярче)
                                 y: 2; height: parent.height - 4
-                                width: od.cur ? parent.width : 0
-                                color: "#ffffff"; opacity: 0.07
+                                width: od.cur || od.dragging ? parent.width : 0
+                                color: "#ffffff"; opacity: od.dragging ? 0.14 : 0.07
+                                border.width: od.dragging ? 1 : 0; border.color: Qt.rgba(1, 1, 1, 0.5)
                                 Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                             }
                             Rectangle {   // вспышка: пробегает слева направо и гаснет
@@ -642,12 +671,32 @@ Scope {
                                 Behavior on color { ColorAnimation { duration: 160 } }
                                 font.family: root.fontName; font.pixelSize: root.fs
                             }
+                            // клик — вкл/выкл; зажать и тащить — переставить (соседи уступают место)
                             MouseArea {
                                 anchors.fill: parent
                                 hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onEntered: root.sel = od.rowIndex
-                                onClicked: { root.sel = od.rowIndex; root.toggle(od.slotRow); }
+                                preventStealing: true
+                                cursorShape: od.dragging ? Qt.ClosedHandCursor : Qt.PointingHandCursor
+                                property real grabDy: 0
+                                property real pressY: 0
+                                property bool moved: false
+                                onEntered: if (!root.dragKey) root.sel = od.rowIndex
+                                onPressed: m => { pressY = m.y; grabDy = m.y; moved = false; }
+                                onPositionChanged: m => {
+                                    if (!pressed) return;
+                                    if (!moved && Math.abs(m.y - pressY) < 6) return;
+                                    const ly = mapToItem(ordLayer, m.x, m.y).y;
+                                    if (!moved) { moved = true; root.sel = od.rowIndex; root.dragKey = od.key; }
+                                    const n = Settings.orderOf(ordLayer.grp).length;
+                                    od.dragY = Math.max(-6, Math.min((n - 1) * 30 + 6, ly - grabDy));
+                                    const target = Math.max(0, Math.min(n - 1, Math.round(od.dragY / 30)));
+                                    let guard = n;
+                                    while (od.pos !== target && guard-- > 0)
+                                        root.moveOrd(od.slotRow, target > od.pos ? 1 : -1);
+                                }
+                                onReleased: if (moved) { root.dragKey = ""; root.lastMoved = od.key; gAnim.restart(); }
+                                onCanceled: root.dragKey = ""
+                                onClicked: if (!moved) { root.sel = od.rowIndex; root.toggle(od.slotRow); }
                             }
                             Row {
                                 anchors.right: parent.right; anchors.rightMargin: 8
