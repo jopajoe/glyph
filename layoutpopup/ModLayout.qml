@@ -28,6 +28,8 @@ Scope {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
+            // поменяли kb_layout в конфиге и перечитали его — список раскладок плашки обновляется сразу
+            if (event.name === "configreloaded") { layoutsProc.running = false; layoutsProc.running = true; return }
             if (event.name !== "activelayout") return
             const i = event.data.indexOf(",")
             root.pendingKb = event.data.slice(0, i)
@@ -43,12 +45,17 @@ Scope {
         command: ["hyprctl", "devices", "-j"]
         stdout: StdioCollector {
             onStreamFinished: {
-                let kbs
-                try { kbs = JSON.parse(text).keyboards.map(k => k.name) } catch (e) { return }
+                let list
+                try { list = JSON.parse(text).keyboards || [] } catch (e) { return }
+                root.applyLayouts(list)
+                const kbs = list.map(k => k.name)
                 const known = root.knownKbs
                 root.knownKbs = kbs
                 if (!root.pendingKb) return
-                const kb = root.pendingKb, name = root.pendingLayout
+                const kb = root.pendingKb
+                // имя раскладки — по её номеру из того же списка, что и плашка (EN/RU/UA...), а не по длинному названию
+                const dev = list.find(k => k.name === kb)
+                const name = dev && root.layouts[dev.active_layout_index] ? root.layouts[dev.active_layout_index] : root.pendingLayout
                 root.pendingKb = ""
                 if (known.length && !known.includes(kb)) return   // устройство только что подключили
                 if (name === root.layoutName) return               // раскладка не сменилась
@@ -91,16 +98,20 @@ Scope {
     // ---- список раскладок основной клавиатуры (kb_layout = "us,ru") ----
     readonly property var codeShort: ({ "us": "EN", "ru": "RU", "rs": "SR" })
     property var layouts: []
+    // основная клавиатура, а если Hyprland ни одну не пометил main — первая
+    function applyLayouts(list) {
+        const kb = list.find(k => k.main) || list[0]
+        if (!kb || !kb.layout) return
+        const l = kb.layout.split(",").map(c => root.codeShort[c.trim()] || c.trim().toUpperCase()).filter(c => c)
+        if (JSON.stringify(l) !== JSON.stringify(root.layouts)) root.layouts = l
+        if (!root.layoutName) root.layoutName = l[kb.active_layout_index] ?? (root.short[kb.active_keymap] ?? kb.active_keymap)
+    }
     Process {
+        id: layoutsProc
         running: true
         command: ["hyprctl", "devices", "-j"]
         stdout: StdioCollector {
-            onStreamFinished: {
-                const kb = JSON.parse(text).keyboards.find(k => k.main)
-                if (!kb) return
-                root.layouts = kb.layout.split(",").map(c => root.codeShort[c.trim()] || c.trim().toUpperCase())
-                if (!root.layoutName) root.layoutName = root.short[kb.active_keymap] ?? kb.active_keymap
-            }
+            onStreamFinished: { try { root.applyLayouts(JSON.parse(text).keyboards || []) } catch (e) {} }
         }
     }
 
