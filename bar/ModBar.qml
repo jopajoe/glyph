@@ -1785,6 +1785,9 @@ Scope {
                     opener.menu = item.menu;
                 }
                 if (kind === "weather" && !root.wData) root.fetchWeather();
+                // словарь: развёртка ждёт, пока станет ясно, что в нём будет (выделенный текст / ответ, до 250 мс) —
+                // ставим ожидание до появления окна, иначе анимация успевает стартовать раньше
+                if (kind === "dict") { root.dictHold = true; dictHoldMax.restart(); }
                 grabReady = false;   // новое окно попадёт в grab, когда появится его поверхность
                 if (ex) {
                     ex.menuKind = kind;
@@ -2330,6 +2333,15 @@ Scope {
                         numeral: ["num.", "numeral"], prefix: ["pref.", "prefix"], suffix: ["suff.", "suffix"] })
                     function posShort(p) { return (posEn[p] || [p])[0]; }
                     function posLong(p) { return (posEn[p] || [p, p])[1]; }
+                    // шум прямо по размеченному тексту: теги и шрифты остаются, шумят только буквы —
+                    // переносы строк те же, что у готового текста, и в конце проявления ничего не перескакивает
+                    function scrambleRich(h, p) {
+                        if (p >= 1) return h;
+                        return String(h).split(/(<[^>]*>|&[#a-zA-Z0-9]+;)/).map((part, i) => {
+                            if (i % 2 === 1) return part.startsWith("&") && p < 0.5 ? " " : part;
+                            return hesc(menuPopup.scramble(part, p));
+                        }).join("");
+                    }
                     function hesc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
                     // в примере искомое слово — полужирным
                     function markWord(ex, w) {
@@ -2339,12 +2351,12 @@ Scope {
                         return e.replace(re, "<b>$1</b>");   // \w в JS — только латиница, поэтому окончание ниже задано явно
                     }
                     // ответ устарел: печатаешь или ждёшь запрос — прошлая статья остаётся, но приглушается
-                    property string dictHover: ""   // ссылка под мышью — подчёркивается
+                    property string dictHover: ""   // ссылка под мышью — ярче (без подчёркивания)
                     // слово-ссылка; RichText, чтобы убрать стандартное подчёркивание
                     function lk(w, lang, color) {
                         const href = "w:" + (lang || "") + ":" + encodeURIComponent(w);
-                        return "<a href=\"" + href + "\" style=\"color:" + color + "; text-decoration:"
-                             + (dictHover === href ? "underline" : "none") + "\">" + hesc(w) + "</a>";
+                        return "<a href=\"" + href + "\" style=\"color:" + (dictHover === href ? "#ffffff" : color)
+                             + "; text-decoration:none\">" + hesc(w) + "</a>";
                     }
                     readonly property bool dictStale: root.dictState === "loading" || root.dictQuery !== dictInput.text.trim()
                     readonly property var dictBlocks: {
@@ -2904,7 +2916,8 @@ Scope {
                     // поверхности на каждом кадре, иначе Wayland дёргается
                     property real visH: contentH
                     Behavior on visH {
-                        enabled: menuPopup.menuKind === "dict" && menuPopup.borderMorph >= 1
+                        // и во время выезда: ответ пришёл, пока окно едет — высота тянется, а не прыгает
+                        enabled: menuPopup.menuKind === "dict" && (menuPopup.borderMorph >= 1 || dShow.running)
                         NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing }
                     }
                     // рост — сразу, сжатие поверхности — один раз после анимации (common/HeldSize.qml)
@@ -3492,15 +3505,16 @@ Scope {
                                     wrapMode: Text.Wrap
                                     readonly property bool mono: blk.b.f === "mono"
                                     readonly property bool small: dictLayer.small(blk.b)
-                                    // html-блоки во время проявления шумят простым текстом, потом показываются с разметкой
-                                    readonly property bool asHtml: (!!blk.b.html || !mono && !small) && blk.p >= 1
+                                    // html-блоки шумят прямо в разметке (scrambleRich): шрифты и переносы — как у готового текста
+                                    readonly property bool asHtml: !!blk.b.html || !mono && !small
                                     textFormat: asHtml ? Text.RichText : Text.PlainText
                                     onLinkActivated: link => bar.dictFollow(link)
                                     onLinkHovered: link => menuPopup.dictHover = link
                                     HoverHandler { cursorShape: blkText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                     horizontalAlignment: blk.b.justify ? Text.AlignJustify : Text.AlignLeft
                                     font.capitalization: blk.b.caps ? Font.AllUppercase : Font.MixedCase
-                                    text: blk.b.sep ? "" : asHtml ? Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16) : menuPopup.scramble(blk.b.html ? blk.b.plain : (blk.b.t || ""), blk.p)
+                                    text: blk.b.sep ? "" : asHtml ? menuPopup.scrambleRich(Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16), blk.p)
+                                                                 : menuPopup.scramble(blk.b.t || "", blk.p)
                                     color: blk.b.color === "#ffffff" || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : "#c4c4c4")
                                     font.family: mono || small ? root.fontName : dictLayer.serif
                                     font.pixelSize: mono ? root.fontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)

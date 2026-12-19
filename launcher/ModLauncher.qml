@@ -1226,8 +1226,8 @@ Scope {
     }
     function updCheck() { if (!updProc.running) updProc.running = true; }
     function updApply() {
-        Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold",
-                                 'sh "$1" apply', Quickshell.shellDir + "/common/update.sh"]);
+        // в фоне, без терминала: о ходе и ошибках — уведомлениями (update.sh apply --quiet)
+        Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/update.sh", "apply", "--quiet"]);
         hide();
     }
     Timer { interval: 60000; running: true; onTriggered: root.updCheck() }
