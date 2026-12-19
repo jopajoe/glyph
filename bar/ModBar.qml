@@ -48,12 +48,12 @@ Scope {
     readonly property real cavaHeadroom: 0.95   // cava почти во всю свою высоту
 
     // ---- слип мод ----
-    // 5 мин без активности → гасим монитор, любое движение/клавиша → включаем.
+    // N мин без активности → гасим монитор (по умолчанию выключено), любое движение/клавиша → включаем.
     // 15 мин → systemctl suspend. Видео/игры с idle-inhibit (браузер, mpv) не дают сработать.
     // Аварийно вернуть экран: SUPER+ALT+D или из TTY: hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
     // ВАЖНО: у dpms только табличная форма { action = "on"/"off" }; всё другое = toggle.
     // настройки — в меню арча → sleep, хранятся в ~/.local/state/qs-sleep.json (0 = никогда)
-    property int screenOffSec: 300
+    property int screenOffSec: 0         // по умолчанию экран сам не гаснет
     property int suspendSec: 900
     property bool sleepMedia: true       // звук/плеер держат экран
     property bool caffeine: false        // вообще не гасить и не засыпать
@@ -835,6 +835,9 @@ Scope {
     property string dictQuery: ""
     property var dictData: null
     property string dictState: ""        // "" | loading | ok | none | error
+    property bool dictHold: false        // открытие словаря ждёт выделенный текст и ответ на него (до 250 мс)
+    onDictArrived: dictHold = false
+    Timer { id: dictHoldMax; interval: 250; onTriggered: root.dictHold = false }
     property string dictPair: ""         // "EN>RU"
     property string dictNote: ""
     property int dictSeq: 0              // отбрасываем ответы на устаревшие запросы
@@ -1951,8 +1954,8 @@ Scope {
                             dictInput.text = t;
                             root.dictPasted = true;
                             dictDebounce.stop();
-                            root.dictLookup(t);
-                        }
+                            root.dictLookup(t);   // развёртка ждёт ответа (dictHold снимет dictArrived или таймер)
+                        } else root.dictHold = false;
                         dictInput.selectAll();
                     }
                 }
@@ -1964,6 +1967,10 @@ Scope {
                 }
                 dictBack = [];
                 histIdx = -1;
+                // окно разворачивается, когда уже ясно, что в нём будет: иначе статья меняется прямо в развёртке
+                // (старая → выделенный текст → ответ) и рамка прыгает по высоте
+                root.dictHold = true;
+                dictHoldMax.restart();
                 dictInput.forceActiveFocus();
                 dictInput.selectAll();
                 primaryProc.running = true;
@@ -2036,6 +2043,15 @@ Scope {
                 function kbShow(name: string): void { root.setLayout(name); }   // проверка анимации раскладки, саму раскладку не меняет
                 function peek(): void { bar.npPeek = true; npPeekTimer.restart(); }
                 function trayIds(): string { return SystemTray.items.values.map(i => i.id + " / " + i.title).join("\n"); }
+                // где сейчас открытые меню: kind x y w h (для проверки анимаций записью экрана)
+                function menuGeom(): string {
+                    const out = [];
+                    for (let i = 0; i < menuInst.count; i++) {
+                        const m = menuInst.objectAt(i);
+                        if (m && m.visible) out.push(m.menuKind + " " + Math.round(m.menuX) + " " + Math.round(bar.height + root.popupGap + m.pushY) + " " + Math.round(m.implicitWidth) + " " + Math.round(m.implicitHeight));
+                    }
+                    return out.join("\n");
+                }
                 function trayIcons(): string { return SystemTray.items.values.map(i => i.id + " -> " + i.icon).join("\n"); }
                 function dbg(): string {
                     const p = root.player;
@@ -2927,9 +2943,27 @@ Scope {
                     // и развёртка должна дотянуться до актуальной длины меню
                     property bool opening: false
                     readonly property real target: lineCount + scrambleRows
+                    // ---- словарь: анимация как у лаунчера и окна ИИ (launcher/ModLauncher.qml, showAnim):
+                    // окно выезжает целиком (dRoll), строки проявляются одной волной (dRv), под конец — белая рамка
+                    readonly property bool launcherStyle: menuKind === "dict"
+                    property real dRoll: 0
+                    property real dRv: 0
+                    ParallelAnimation {
+                        id: dShow
+                        NumberAnimation { target: menuPopup; property: "dRoll"; from: 0; to: 1; duration: Fx.revealMs }
+                        NumberAnimation { target: menuPopup; property: "dRv"; from: 0; to: 1; duration: Fx.revealMs }
+                        SequentialAnimation {
+                            PauseAnimation { duration: Math.round(Fx.revealMs * 0.8) }
+                            ScriptAction { script: if (menuPopup.lineMode && menuPopup.opening) morphAnim.start() }
+                        }
+                        onFinished: menuPopup.shown = menuPopup.target
+                    }
+                    // ждём, пока станет ясно, что будет в словаре (выделенный текст и ответ на него)
+                    function dStart() { if (launcherStyle && opening && !root.dictHold && !dShow.running && dRv === 0) dShow.start(); }
+                    Connections { target: root; function onDictHoldChanged() { menuPopup.dStart(); } }
                     Timer {
                         interval: 16; repeat: true
-                        running: menuPopup.opening && menuPopup.shown < menuPopup.target
+                        running: menuPopup.opening && menuPopup.shown < menuPopup.target && !menuPopup.launcherStyle
                         onTriggered: menuPopup.shown = Math.min(menuPopup.target,
                             menuPopup.shown + Fx.revealStep(menuPopup.target))
                     }
@@ -2939,10 +2973,12 @@ Scope {
                         ParallelAnimation {
                             NumberAnimation { target: menuPopup; property: "shown"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
                             NumberAnimation { target: menuPopup; property: "borderMorph"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+                            NumberAnimation { target: menuPopup; property: "dRoll"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+                            NumberAnimation { target: menuPopup; property: "dRv"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
                         }
                         ScriptAction { script: { menuPopup.visible = false; const u = menuPopup.uid; Qt.callLater(() => bar.dropMenu(u)); } }
                     }
-                    function play() { hovered = -1; closeAnim.stop(); morphAnim.stop(); borderMorph = 0; shown = 0; opening = true; }
+                    function play() { hovered = -1; closeAnim.stop(); morphAnim.stop(); dShow.stop(); borderMorph = 0; shown = 0; dRoll = 0; dRv = 0; opening = true; dStart(); }
 
                     // ---- ASCII-рамка -> белая линия (для меню из root.lineBorderKinds) ----
                     readonly property bool lineMode: root.lineBorderKinds.includes(menuPopup.menuKind)
@@ -2952,7 +2988,7 @@ Scope {
                     readonly property real asciiFade: lineMode ? Fx.asciiFade(borderMorph) : 0
                     onShownChanged: {
                         // линия стартует под самый конец шума — без паузы между фазами
-                        if (lineMode && opening && shown >= target - Fx.morphLead && borderMorph === 0 && !morphAnim.running) morphAnim.start();
+                        if (!launcherStyle && lineMode && opening && shown >= target - Fx.morphLead && borderMorph === 0 && !morphAnim.running) morphAnim.start();
                     }
                     NumberAnimation {
                         id: morphAnim
@@ -2966,7 +3002,12 @@ Scope {
                         closeAnim.start();
                     }
 
-                    function progress(i) { return Math.max(0, Math.min(1, (shown - i) / scrambleRows)); }
+                    function progress(i) {
+                        if (launcherStyle && (opening || closing)) return Math.max(0, Math.min(1, dRv * 1.8 - Math.min(i, 8) * 0.1));
+                        return Math.max(0, Math.min(1, (shown - i) / scrambleRows));
+                    }
+                    // высота видимой части при выезде (словарь); остальным меню — без ограничения
+                    readonly property real rollH: launcherStyle && (opening || closing) && dRoll < 1 ? dRoll * drawH : 1e9
                     function scramble(str, p) { return Fx.scramble(str, p, "barMenu"); }
 
                     // белая линия по периметру. Пять прямоугольников, а не Shape: Shape иногда оставлял
@@ -3108,7 +3149,7 @@ Scope {
                         y: (frameLine.y0 - 0.5) * m
                         width: parent.width - 2 * x
                         // в раскрытом словаре фон идёт за анимированной высотой, а не за проявлением строк
-                        height: (menuPopup.menuKind === "dict" && menuPopup.borderMorph >= 1 ? menuPopup.drawH
+                        height: (menuPopup.launcherStyle ? Math.min(menuPopup.drawH, menuPopup.rollH)
                                  : Math.min(menuPopup.drawH, menuPopup.lineY(Math.ceil(menuPopup.shown)))) - 2 * y
                         color: root.menuBgColor
                         clip: wxLoader.active
@@ -3145,6 +3186,9 @@ Scope {
                     }
 
                     Column {
+                        // словарь выезжает, как лаунчер: ниже края выезда ничего не видно
+                        height: menuPopup.launcherStyle ? Math.min(implicitHeight, menuPopup.rollH) : implicitHeight
+                        clip: menuPopup.launcherStyle && menuPopup.rollH < implicitHeight
                         // верхняя рамка с заголовком
                         MenuLine {
                             popup: menuPopup
@@ -3308,7 +3352,7 @@ Scope {
                         z: 7
                         visible: menuPopup.menuKind === "dict"
                         width: parent.width
-                        height: Math.max(0, menuPopup.drawH - menuPopup.lh)
+                        height: Math.max(0, Math.min(menuPopup.drawH, menuPopup.rollH) - menuPopup.lh)
                         clip: true
                     Column {
                         id: dictLayer

@@ -17,6 +17,7 @@ import Quickshell.Io
 import Quickshell.Wayland
 import Quickshell.Widgets
 import Quickshell.Hyprland
+import Quickshell.Services.Mpris
 import "../common"
 import "../common/pxtimes.js" as Px
 
@@ -55,7 +56,7 @@ Scope {
         // иначе запись после запуска пересортировала бы список прямо в анимации закрытия
         onLoaded: {
             try { root.usage = JSON.parse(text()) || {}; } catch (e) {}
-            if (!root.usageInit) { root.usageInit = true; root.usageView = root.usage; }
+            if (!root.usageInit && !root.open) { root.usageInit = true; root.usageView = root.usage; }
         }
     }
     function bump(id) {
@@ -104,7 +105,38 @@ Scope {
                 if (String(more[k] || "").toLowerCase().includes(x)) put(3 + k, -1, 0);
             if (x.length > 2 && subseq(name, x)) put(8, -1, 0);
         }
+        // ничего не нашлось — может, опечатка: "telegrem", "spotfy", "дискорд" в чужой раскладке
+        if (!best) for (const x of [q, ruToEn(q)]) if (x && typoMatch(name, x)) { put(9, -1, 0); break; }
         return best;
+    }
+    // расстояние Дамерау–Левенштейна (замена, вставка, удаление, перестановка соседних букв);
+    // больше max — сразу max + 1
+    function editDist(a, b, max) {
+        if (Math.abs(a.length - b.length) > max) return max + 1;
+        let prev2 = null, prev = [];
+        for (let j = 0; j <= b.length; j++) prev.push(j);
+        for (let i = 1; i <= a.length; i++) {
+            const cur = [i];
+            let rowMin = i;
+            for (let j = 1; j <= b.length; j++) {
+                let v = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+                if (prev2 && i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, prev2[j - 2] + 1);
+                cur.push(v);
+                if (v < rowMin) rowMin = v;
+            }
+            if (rowMin > max) return max + 1;
+            prev2 = prev; prev = cur;
+        }
+        return prev[b.length];
+    }
+    // опечатка в начале названия или в одном из слов: до 4-6 букв — одна ошибка, длиннее — две
+    function typoMatch(name, q) {
+        if (q.length < 4) return false;
+        const max = q.length >= 7 ? 2 : 1;
+        const words = [name].concat(name.split(/[^\p{L}\p{N}]+/u).filter(w => w.length >= 3));
+        for (const w of words)
+            if (editDist(q, w.slice(0, q.length), max) <= max || editDist(q, w, max) <= max) return true;
+        return false;
     }
     // ================= калькулятор =================
     // свой разбор выражения (без eval): + - * / ^ mod !, скобки, проценты, функции, константы, ans,
@@ -436,13 +468,16 @@ Scope {
         { ex: ">",       what: "command",     fill: ">" },
         { ex: "> kill",  what: "processes",   fill: "> kill " },
         { ex: "?",       what: "search",      fill: "?" },
-        { ex: "~",       what: "files",       fill: "~" },
+        { ex: "~",       what: "files · recent", fill: "~" },
         { ex: "ai",      what: "AI",          fill: "ai " },
         { ex: "5m",      what: "timer",       fill: "" },
         { ex: "timer",   what: "timers",      fill: "timer " },
         { ex: "2+2",     what: "calculator",  fill: "" },
         { ex: "usd rub", what: "currency",    fill: "" },
         { ex: "update",  what: "update",      fill: "update" },
+        { ex: "#ff8800", what: "color",       fill: "#" },
+        { ex: "time ...", what: "world time", fill: "time " },
+        { ex: "play",    what: "player",      fill: "play" },
     ]
     function guideRows() {
         return guide.map(g => ({ kind: "guide", sign: " ", label: g.ex.padEnd(10) + g.what, desc: "", fill: g.fill, at: -1, len: 0 }));
@@ -597,11 +632,206 @@ Scope {
         return out.join("<br>");
     }
 
+    // ================= действия приложения (из .desktop: [Desktop Action ...]) =================
+    function appActRows(e) {
+        const out = [], al = e.actions || [];
+        for (let i = 0; i < al.length && out.length < 4; i++)
+            if (al[i] && al[i].name) out.push({ kind: "appact", e: e, act: al[i], label: "↳ " + al[i].name, desc: e.name, at: -1, len: 0 });
+        return out;
+    }
+
+    // ================= ~ без запроса: недавние файлы (recently-used.xbel — его пишут почти все приложения) =================
+    property var recent: []
+    FileView {
+        path: (Quickshell.env("XDG_DATA_HOME") || (Quickshell.env("HOME") + "/.local/share")) + "/recently-used.xbel"
+        watchChanges: true; printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.recent = root.parseRecent(text())
+    }
+    function parseRecent(xml) {
+        const out = [], seen = {};
+        const re = /<bookmark\s([^>]*)>([\s\S]*?)<\/bookmark>/g;
+        let m;
+        while ((m = re.exec(xml)) !== null) {
+            const href = (m[1].match(/href="([^"]+)"/) || [])[1] || "";
+            if (!href.startsWith("file://")) continue;
+            let path;
+            try { path = decodeURIComponent(href.slice(7).replace(/&amp;/g, "&")); } catch (e) { continue; }
+            if (seen[path]) continue;
+            seen[path] = true;
+            const t = Date.parse((m[1].match(/(?:visited|modified)="([^"]+)"/) || [])[1] || "") || 0;
+            out.push({ path: path, t: t, dir: /type="inode\/directory"/.test(m[2]) });
+        }
+        return out.sort((a, b) => b.t - a.t).slice(0, 200);
+    }
+    function recentRows(q) {
+        const lq = q.toLowerCase();
+        return recent.filter(f => !lq || f.path.split("/").pop().toLowerCase().includes(lq)).slice(0, 60).map(f => {
+            const base = f.path.split("/").pop(), dir = f.path.slice(0, f.path.lastIndexOf("/")) || "/";
+            return { kind: "file", sign: String.fromCodePoint(f.dir ? 0xF024B : 0xF0214), nerd: true,
+                     label: base + (f.dir ? "/" : ""), desc: dir.replace(root.home, "~") + (f.t ? "  ·  " + ago(f.t) : ""),
+                     full: f.path, dir: f.dir, at: -1, len: 0 };
+        });
+    }
+
+    // ================= цвет: #ff8800, #f80, rgb(255 136 0), hsl(32, 100%, 50%) =================
+    function parseColor(q) {
+        let m = q.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i);
+        if (m) {
+            let h = m[1];
+            if (h.length === 3) h = h.split("").map(c => c + c).join("");
+            return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16),
+                     a: h.length === 8 ? parseInt(h.slice(6, 8), 16) / 255 : 1 };
+        }
+        const num = "\\s*([\\d.]+%?)\\s*";
+        m = q.match(new RegExp("^rgba?\\(" + num + "[,\\s]" + num + "[,\\s]" + num + "(?:[,/]" + num + ")?\\)$", "i"));
+        if (m) {
+            const ch = v => Math.round(v.endsWith("%") ? parseFloat(v) * 2.55 : parseFloat(v));
+            const c = { r: ch(m[1]), g: ch(m[2]), b: ch(m[3]), a: m[4] ? (m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1 };
+            return [c.r, c.g, c.b].every(v => v >= 0 && v <= 255) ? c : null;
+        }
+        m = q.match(new RegExp("^hsla?\\(\\s*([\\d.]+)(?:deg)?\\s*[,\\s]" + num + "[,\\s]" + num + "(?:[,/]" + num + ")?\\)$", "i"));
+        if (m) {
+            const h = parseFloat(m[1]) % 360 / 360, sat = parseFloat(m[2]) / 100, l = parseFloat(m[3]) / 100;
+            const f = n => { const k = (n + h * 12) % 12; return l - sat * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+            return { r: Math.round(f(0) * 255), g: Math.round(f(8) * 255), b: Math.round(f(4) * 255),
+                     a: m[4] ? (m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4])) : 1 };
+        }
+        return null;
+    }
+    function colorRows(q) {
+        const c = parseColor(q.replace(/\s+$/, ""));
+        if (!c) return [];
+        const hx = v => v.toString(16).padStart(2, "0");
+        const hex = "#" + hx(c.r) + hx(c.g) + hx(c.b) + (c.a < 1 ? hx(Math.round(c.a * 255)) : "");
+        const r = c.r / 255, g = c.g / 255, b = c.b / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+        let h = 0, sat = 0;
+        if (mx !== mn) {
+            const d = mx - mn;
+            sat = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+            h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+            h *= 60;
+        }
+        const a = c.a < 1 ? ", " + Math.round(c.a * 100) / 100 : "";
+        const vals = [hex, (a ? "rgba(" : "rgb(") + c.r + ", " + c.g + ", " + c.b + a + ")",
+                      (a ? "hsla(" : "hsl(") + Math.round(h) + ", " + Math.round(sat * 100) + "%, " + Math.round(l * 100) + "%" + a + ")"];
+        const sw = Qt.rgba(r, g, b, c.a);
+        return vals.map(v => ({ kind: "color", sign: "■", swatch: sw, label: v, desc: "copy", copy: v, at: -1, len: 0,
+                                col: { hex: hex, sw: sw, vals: vals, l: l } }));
+    }
+
+    // ================= время в другом городе: "time tokyo", "tokyo time", "время москва" =================
+    property var tzZones: []            // [{ city, zone }] из zone1970.tab
+    FileView {
+        path: "/usr/share/zoneinfo/zone1970.tab"; printErrors: false
+        onLoaded: {
+            const out = [];
+            for (const l of text().split("\n")) {
+                if (!l || l[0] === "#") continue;
+                const z = l.split("\t")[2];
+                if (z) out.push({ city: z.split("/").pop().replace(/_/g, " ").toLowerCase(), zone: z });
+            }
+            root.tzZones = out;
+        }
+    }
+    readonly property var tzAlias: ({
+        "москва": "Europe/Moscow", "питер": "Europe/Moscow", "санкт-петербург": "Europe/Moscow", "spb": "Europe/Moscow",
+        "saint petersburg": "Europe/Moscow", "st petersburg": "Europe/Moscow", "киев": "Europe/Kyiv", "kiev": "Europe/Kyiv",
+        "минск": "Europe/Minsk", "лондон": "Europe/London", "париж": "Europe/Paris", "берлин": "Europe/Berlin",
+        "рим": "Europe/Rome", "мадрид": "Europe/Madrid", "варшава": "Europe/Warsaw", "прага": "Europe/Prague",
+        "амстердам": "Europe/Amsterdam", "стамбул": "Europe/Istanbul", "istanbul": "Europe/Istanbul",
+        "токио": "Asia/Tokyo", "пекин": "Asia/Shanghai", "beijing": "Asia/Shanghai", "шанхай": "Asia/Shanghai",
+        "сеул": "Asia/Seoul", "дубай": "Asia/Dubai", "бангкок": "Asia/Bangkok", "сингапур": "Asia/Singapore",
+        "дели": "Asia/Kolkata", "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata", "mumbai": "Asia/Kolkata",
+        "india": "Asia/Kolkata", "екатеринбург": "Asia/Yekaterinburg", "новосибирск": "Asia/Novosibirsk",
+        "владивосток": "Asia/Vladivostok", "алматы": "Asia/Almaty", "ташкент": "Asia/Tashkent", "тбилиси": "Asia/Tbilisi",
+        "ереван": "Asia/Yerevan", "баку": "Asia/Baku", "нью-йорк": "America/New_York", "нью йорк": "America/New_York",
+        "nyc": "America/New_York", "washington": "America/New_York", "вашингтон": "America/New_York",
+        "лос-анджелес": "America/Los_Angeles", "la": "America/Los_Angeles", "san francisco": "America/Los_Angeles",
+        "sf": "America/Los_Angeles", "seattle": "America/Los_Angeles", "чикаго": "America/Chicago",
+        "торонто": "America/Toronto", "сидней": "Australia/Sydney", "utc": "UTC", "gmt": "UTC"
+    })
+    readonly property string tzCity: {
+        if (mode !== "") return "";
+        const t = query.trim();
+        const m = t.match(/^(?:time|время)\s+(?:in\s+|в\s+)?(.+)$/i) || t.match(/^(.+?)\s+(?:time|время)$/i);
+        return m ? m[1].trim().toLowerCase() : "";
+    }
+    function tzFind(c) {
+        if (!c) return [];
+        if (tzAlias[c]) return [tzAlias[c]];
+        const exact = tzZones.filter(z => z.city === c).map(z => z.zone);
+        if (exact.length) return exact.slice(0, 3);
+        return c.length < 3 ? [] : tzZones.filter(z => z.city.startsWith(c)).map(z => z.zone).slice(0, 4);
+    }
+    property var tzRes: ({ q: "", list: [] })
+    onTzCityChanged: tzDelay.restart()
+    Timer {
+        id: tzDelay; interval: 120
+        onTriggered: {
+            const z = root.tzFind(root.tzCity);
+            if (!z.length) { root.tzRes = { q: root.tzCity, list: [] }; return; }
+            tzProc.q = root.tzCity; tzProc.buf = [];
+            tzProc.command = ["sh", "-c", 'for z; do printf "%s\\t" "$z"; TZ="$z" date "+%H:%M%t%a %d %b%t%z"; done', "tz"].concat(z);
+            tzProc.running = true;
+        }
+    }
+    Process {
+        id: tzProc
+        property string q: ""
+        property var buf: []
+        stdout: SplitParser { onRead: line => { const p = line.split("\t"); if (p.length >= 4) tzProc.buf.push(p); } }
+        onExited: root.tzRes = { q: q, list: buf }
+    }
+    function tzRows() {
+        if (!tzCity) return [];
+        if (tzRes.q !== tzCity) return [];
+        if (!tzRes.list.length) return [{ kind: "hint", sign: "-", label: "unknown city: " + tzCity, desc: "try: time tokyo, berlin time", at: -1, len: 0 }];
+        const here = -new Date().getTimezoneOffset();
+        return tzRes.list.map(p => {
+            const off = (p[3][0] === "-" ? -1 : 1) * (parseInt(p[3].slice(1, 3), 10) * 60 + parseInt(p[3].slice(3, 5), 10));
+            const d = (off - here) / 60;
+            const rel = d === 0 ? "same as you" : (d > 0 ? "+" : "") + (Number.isInteger(d) ? d : d.toFixed(1)) + "h from you";
+            return { kind: "tz", sign: String.fromCodePoint(0xF0954), nerd: true,
+                     label: p[0].split("/").pop().replace(/_/g, " ") + "   " + p[1], desc: p[2] + "  ·  " + rel, copy: p[1], at: -1, len: 0 };
+        });
+    }
+
+    // ================= плеер (MPRIS): play, pause, next, prev, song, music =================
+    readonly property var mediaWords: ["play", "pause", "next", "prev", "previous", "skip", "song", "music", "player", "media", "np",
+                                       "плеер", "музыка", "трек", "пауза", "дальше", "назад", "песня"]
+    readonly property var mediaPlayer: {
+        const ps = Mpris.players.values;
+        return ps.find(p => p.isPlaying) || ps.find(p => p.canControl) || ps[0] || null;
+    }
+    function mediaRows(q) {
+        const w = q.trim().toLowerCase();
+        if (!w || !mediaWords.some(m => m === w || (w.length >= 3 && m.startsWith(w) && m.length > 3))) return [];
+        const p = mediaPlayer;
+        if (!p) return [{ kind: "hint", sign: "-", label: "nothing is playing", desc: "no media player found", at: -1, len: 0 }];
+        const title = p.trackTitle || "unknown track", artist = p.trackArtist || "";
+        const main = { kind: "media", op: "toggle", nerd: true, sign: String.fromCodePoint(p.isPlaying ? 0xF03E4 : 0xF040A),
+                       label: title + (artist ? " — " + artist : ""), desc: (p.isPlaying ? "pause · " : "play · ") + (p.identity || ""), at: -1, len: 0 };
+        const nx = { kind: "media", op: "next", nerd: true, sign: String.fromCodePoint(0xF04AD), label: "next track", desc: p.canGoNext ? "" : "not available", at: -1, len: 0 };
+        const pv = { kind: "media", op: "previous", nerd: true, sign: String.fromCodePoint(0xF04AE), label: "previous track", desc: p.canGoPrevious ? "" : "not available", at: -1, len: 0 };
+        if (/^(next|skip|дальше)/.test(w)) return [nx, main, pv];
+        if (/^(prev|назад)/.test(w)) return [pv, main, nx];
+        return [main, nx, pv];
+    }
+    function mediaDo(op) {
+        const p = mediaPlayer;
+        if (!p) return;
+        if (op === "toggle") p.togglePlaying();
+        else if (op === "next" && p.canGoNext) p.next();
+        else if (op === "previous" && p.canGoPrevious) p.previous();
+    }
+
     // ---- предпросмотр выбранной строки: картинка/полный текст из буфера, значок крупно ----
     readonly property var selRow: results[sel] || null
     readonly property bool previewOn: open && selRow !== null
                                       && ((mode === "clip" || mode === "sym" || mode === "file") && (selRow.kind === "clip" || selRow.kind === "sym" || selRow.kind === "file")
-                                          || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update") || dictShown || aiPane
+                                          || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update" || selRow.kind === "updated"
+                                          || selRow.kind === "color" || selRow.kind === "media") || dictShown || aiPane
     property string previewImg: ""       // file:// картинки из буфера
     property string previewText: ""      // полный текст записи буфера
     property string previewKey: ""       // какая запись сейчас грузится/показана
@@ -745,7 +975,7 @@ Scope {
     }
     property bool shiftLaunch: false
     function fileRows(q) {
-        if (q.length < 2) return hint("type at least 2 letters · searches your home folder");
+        if (q.length < 2) { const r = recentRows(q); return r.length ? r : hint("type at least 2 letters · searches your home folder"); }
         if (q !== fileQ) return hint("searching...");
         const lq = q.toLowerCase();
         const rows = files.map(f => {
@@ -813,7 +1043,9 @@ Scope {
     property string cardKey: ""           // что сейчас грузится/показано
     // карточка той строки, что выбрана сейчас (а не той, что грузилась последней)
     readonly property var card: webSel ? cardCache[selRow.label.toLowerCase()] || null : null
-    readonly property bool updSel: open && selRow !== null && selRow.kind === "update"
+    readonly property bool updSel: open && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated")
+    // выбрана строка со своей карточкой справа — словарная статья её не перекрывает
+    readonly property bool ownCard: open && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "media" || selRow.kind === "color")
     readonly property bool webSel: open && Settings.launcher("wiki") !== false && selRow !== null && selRow.kind === "web"
     onWebSelChanged: cardDelay.restart()
     Timer {
@@ -1000,6 +1232,39 @@ Scope {
     }
     Timer { interval: 60000; running: true; onTriggered: root.updCheck() }
     Timer { interval: 6 * 3600 * 1000; running: true; repeat: true; onTriggered: root.updCheck() }
+    // ================= после обновления: что вошло (common/update.sh apply пишет glyph-updated.json) =================
+    property var updDone: null            // { from, to, t, log: [{ s, t }], notified, seen }
+    property bool updDoneShown: false     // строку «обновлено» уже видели в этом открытии
+    FileView {
+        id: updDoneFile
+        path: root.stateDir + "/glyph-updated.json"
+        watchChanges: true; printErrors: false
+        onFileChanged: reload()
+        onLoaded: {
+            let d = null;
+            try { d = JSON.parse(text()); } catch (e) {}
+            root.updDone = d && d.log && d.log.length && !d.seen ? d : null;
+            if (root.updDone && !root.updDone.notified) {
+                // сразу после перезапуска — уведомление; сам список — в лаунчере, пока его не откроют
+                const n = d.log.length;
+                const body = d.log.slice(0, 5).map(x => "• " + x.s).join("\n") + (n > 5 ? "\n+ " + (n - 5) + " more" : "");
+                Quickshell.execDetached(["notify-send", "-a", "Glyph", "Glyph updated · " + n + (n === 1 ? " change" : " changes"), body]);
+                root.updDoneMark({ notified: true });
+            }
+        }
+    }
+    function updDoneMark(extra) {
+        if (!updDone) return;
+        const d = Object.assign({}, updDone, extra);
+        updDoneFile.setText(JSON.stringify(d) + "\n");
+        updDone = d.seen ? null : d;
+    }
+    function updDoneRows() {
+        if (!updDone) return [];
+        const n = updDone.log.length;
+        return [{ kind: "updated", sign: "*", at: -1, len: 0, label: "Glyph updated: what's new",
+                  desc: n + (n === 1 ? " change" : " changes") + (updDone.t ? "  ·  " + ago(updDone.t * 1000) : "") }];
+    }
     function updRows(raw) {
         const asked = updWord.test(raw);
         if (!raw && !(upd.behind > 0)) return [];
@@ -1162,7 +1427,75 @@ Scope {
         stdout: SplitParser { onRead: line => { try { const d = JSON.parse(line); if (d.t === "status") root.aiStatus = d; } catch (e) {} } }
     }
 
+    // зажатый Shift раскрывает под выбранной строкой её доп. действия (стрелки ходят по ним, Enter — выполнить)
+    property bool shiftHeld: false
+    property bool shiftArmed: false       // Shift зажат один, без других клавиш — ждём, не заглавную ли букву пишут
+    property int shiftAt: -1              // строка, под которой раскрыто
+    Timer {
+        id: shiftHold; interval: 180
+        onTriggered: if (root.shiftArmed && root.baseResults[root.sel] && root.extrasFor(root.baseResults[root.sel]).length) {
+            root.shiftAt = root.sel; root.shiftHeld = true;
+        }
+    }
+    function shiftOff() {
+        shiftArmed = false; shiftHold.stop();
+        if (!shiftHeld || xOut.running) return;
+        if (sel > shiftAt) sel = shiftAt;   // стояли на доп. действии — возвращаемся к его строке
+        if (!open) { xIn.stop(); xReveal = 0; shiftHeld = false; shiftAt = -1; return; }
+        xIn.stop(); xOut.restart();         // сворачиваем: строки сначала съезжают, потом пропадают
+    }
+    // раскрытие: доп. строки проявляются из шума, строки ниже разъезжаются (и обратно)
+    property real xReveal: 0
+    readonly property int xCount: shiftHeld && shiftAt >= 0 ? results.length - baseResults.length : 0
+    onShiftHeldChanged: if (shiftHeld) { xOut.stop(); xIn.restart(); }
+    NumberAnimation { id: xIn; target: root; property: "xReveal"; to: 1; duration: 240; easing.type: Easing.OutCubic }
+    NumberAnimation {
+        id: xOut; target: root; property: "xReveal"; to: 0; duration: 160; easing.type: Easing.InCubic
+        onFinished: { root.shiftHeld = false; root.shiftAt = -1; }
+    }
     readonly property var results: {
+        const b = baseResults;
+        if (!shiftHeld || shiftAt < 0 || !b[shiftAt]) return b;
+        return b.slice(0, shiftAt + 1).concat(extrasFor(b[shiftAt]), b.slice(shiftAt + 1));
+    }
+    function xRow(base, op, label, extra) {
+        return Object.assign({ kind: "x", op: op, base: base, label: "↳ " + label, desc: "", sign: " ", at: -1, len: 0,
+                               e: base.e }, extra || {});
+    }
+    function extrasFor(r) {
+        if (!r) return [];
+        switch (r.kind) {
+        case "app": return appActRows(r.e);   // только то, что объявило само приложение
+        case "file": return [xRow(r, "showfile", "show in folder", { desc: "shift+enter" }), xRow(r, "copypath", "copy path", { desc: r.full.replace(root.home, "~") })]
+                            .concat(r.dir ? [] : [xRow(r, "openfolder", "open containing folder")]);
+        case "web": {
+            const c = cardCache[r.label.toLowerCase()], out = [];
+            if (c && c.wiki && c.wiki.url) out.push(xRow(r, "wiki", "open wikipedia article"));
+            if (c && c.pkg && !c.pkg.installed) out.push(xRow(r, "install", "install " + c.pkg.name, { desc: "in terminal" }));
+            out.push(xRow(r, "copyq", "copy text"));
+            return out;
+        }
+        case "clip": return [xRow(r, "clipdel", "delete from history", { desc: "delete" })];
+        }
+        return [];
+    }
+    function doExtra(r) {
+        const b = r.base;
+        switch (r.op) {
+        case "showfile": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/showfile.sh", b.full]); hide(); return;
+        case "openfolder": Quickshell.execDetached(["xdg-open", b.full.slice(0, b.full.lastIndexOf("/")) || "/"]); hide(); return;
+        case "copypath": Quickshell.execDetached(["wl-copy", b.full]); hide(); return;
+        case "copyq": Quickshell.execDetached(["wl-copy", b.label]); hide(); return;
+        case "wiki": shiftLaunch = true; launchRow(b); shiftLaunch = false; return;
+        case "install": shiftLaunch = true; launchRow(b); shiftLaunch = false; return;
+        case "clipdel": {
+            sh('printf "%s" "$1" | cliphist delete', b.line);
+            clips = clips.filter(l => l !== b.line);
+            shiftOff(); return;
+        }
+        }
+    }
+    readonly property var baseResults: {
         if (aiStep) return aiSetupRows();
         if (aiQuery) return aiRows();
         switch (mode) {
@@ -1176,7 +1509,7 @@ Scope {
         const raw = query.trim();
         const q = raw.toLowerCase();
         const u = usageView;
-        if (!q) return updRows("").concat(apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
+        if (!q) return updDoneRows().concat(updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
                            .sort((a, b) => (u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const out = [];
         for (const e of apps) {
@@ -1189,7 +1522,8 @@ Scope {
         const strong = out.length && out[0].at === 0;   // запрос совпал с началом названия приложения
         // слово без словарной статьи (или ответ ещё не пришёл) — перевод предлагается в самом низу
         const apps2 = !dictShown ? out.concat(dr) : strong ? out.slice(0, 1).concat(dr, out.slice(1)) : dr.concat(out);
-        const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(fxRows(raw), timerRows(raw), updRows(raw));
+        const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(fxRows(raw), timerRows(raw), updRows(raw),
+                                                                                    colorRows(raw), tzRows(), mediaRows(raw));
         // поиск в вебе: приложение явно нашлось — в конце; нет приложений — сверху; иначе после первых двух
         const web = top3.length ? [] : sugRows(raw, 6);
         const at = strong ? apps2.length : !out.length ? 0 : Math.min(2, apps2.length);
@@ -1200,7 +1534,7 @@ Scope {
     onQueryChanged: {
         if (!query) queryAll = false;
         jump = true; sel = 0; top = 0; jump = false;
-        dictWant = mode === "" && !aiQuery && !aiStep && Settings.launcher("wiki") !== false ? dictWord(query) : "";
+        dictWant = mode === "" && !aiQuery && !aiStep && Settings.launcher("wiki") !== false && !parseColor(query.trim()) ? dictWord(query) : "";
         dictDelay.restart();
         sugWant = aiQuery || aiStep ? "" : mode === "" ? query.trim() : mode === "web" ? modeQuery : "";
         sugDelay.restart();
@@ -1235,7 +1569,7 @@ Scope {
 
     function show() {
         if (open) return;
-        usageView = usage;
+        usageView = usage; usageInit = true; updDoneShown = updDone !== null;
         jump = true; query = ""; sel = 0; top = 0; jump = false; hoverPos = null;
         const at = Hyprland.activeToplevel;
         prevApp = at ? ((at.wayland && at.wayland.appId) || (at.lastIpcObject || {}).class || "") : "";
@@ -1243,7 +1577,7 @@ Scope {
         refreshRates();
         if (Date.now() - updAt > 3600 * 1000) updCheck();
     }
-    function hide() { open = false; aiStep = ""; aiDraft = ({}); }
+    function hide() { if (updDoneShown) { updDoneShown = false; updDoneMark({ seen: true }); } shiftOff(); open = false; aiStep = ""; aiDraft = ({}); }
     // бар узнаёт, что лаунчер открыт (отпускает свою клавиатуру), и сообщает, где его окна
     FileView { id: stateOut; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-launcher-state"; printErrors: false }
     // меню бара, окно текста, уведомления: {x, y, w, h} в координатах экрана
@@ -1262,9 +1596,10 @@ Scope {
     property var barAreas: []
     property var notifArea: null
     function toggle() { if (open) hide(); else show(); }
-    function launch(i) {
-        const r = results[i];
+    function launch(i) { launchRow(results[i]); }
+    function launchRow(r) {
         if (!r) return;
+        if (r.kind === "x") { doExtra(r); return; }
         switch (r.kind) {
         case "hint": return;
         case "ai": aiAsk(r.label); return;
@@ -1296,8 +1631,11 @@ Scope {
             else Quickshell.execDetached(["xdg-open", r.full]);
             hide(); return;
         case "timer": startTimer(r); hide(); return;
+        case "appact": bump(r.e.id); hide(); r.act.execute(); return;
+        case "media": mediaDo(r.op); return;   // окно не закрываем: видно, что трек сменился
         case "timerStop": stopTimer(r); hide(); return;
         case "update": updApply(); return;
+        case "updated": updDoneMark({ seen: true }); return;
         case "updCheck": updCheck(); return;
         case "clip": sh('printf "%s" "$1" | cliphist decode | wl-copy', r.line); hide(); pasteLater.restart(); return;
         case "sym": Quickshell.execDetached(["wl-copy", r.copy]); hide(); pasteLater.restart(); return;
@@ -1367,6 +1705,8 @@ Scope {
         function toggle(): void { root.toggle(); }
         function open(): void { root.show(); }
         function close(): void { root.hide(); }
+        // как зажатый / отпущенный Shift (для проверки без клавиатуры)
+        function extras(on: bool): void { if (on) { root.shiftArmed = true; shiftHold.restart(); } else root.shiftOff(); }
         function checkUpdates(): void { root.updCheck(); }   // проверить обновления Glyph сейчас
         // для проверки: открыть с запросом и выбрать строку
         function search(q: string): void { root.show(); root.query = q; }
@@ -1464,8 +1804,12 @@ Scope {
             id: keys
             focus: true
             Component.onCompleted: root.keysItem = keys
+            Keys.onReleased: ev => { if (ev.key === Qt.Key_Shift) root.shiftOff(); }
             Keys.onPressed: ev => {
                 const k = ev.key;
+                if (k === Qt.Key_Shift) { if (!ev.isAutoRepeat && !root.shiftHeld) { root.shiftArmed = true; shiftHold.restart(); } }
+                else if (root.shiftArmed && !root.shiftHeld) { root.shiftArmed = false; shiftHold.stop(); }   // Shift+буква — просто заглавная
+                else if (root.shiftHeld && ev.text && ev.text.length === 1 && ev.text > " ") root.shiftOff();   // начали печатать
                 // Ctrl+A — выделить весь запрос; дальше буква заменяет его, Backspace/Delete — стирают, остальное снимает выделение
                 if (k === Qt.Key_A && (ev.modifiers & Qt.ControlModifier)) { root.queryAll = root.query.length > 0; ev.accepted = true; return; }
                 if ((k === Qt.Key_C || k === Qt.Key_Insert) && (ev.modifiers & Qt.ControlModifier)) { root.doCopy(); ev.accepted = true; return; }
@@ -1643,6 +1987,8 @@ Scope {
             readonly property real extraWant: !root.previewOn ? 0
                 : root.webSel ? Math.max(0, Math.min(win.height * 0.5, cardCol.implicitHeight + 8 - root.visRows * win.lh))
                 : root.updSel ? Math.max(0, Math.min(win.height * 0.5, updCard.implicitHeight + 8 - root.visRows * win.lh))
+                : root.selRow && root.selRow.kind === "media" ? Math.max(0, Math.min(win.height * 0.5, mediaCard.implicitHeight + 8 - root.visRows * win.lh))
+                : root.selRow && root.selRow.kind === "color" ? Math.max(0, Math.min(win.height * 0.5, colorCard.implicitHeight + 8 - root.visRows * win.lh))
                 : (root.dictShown || (root.selRow && root.selRow.kind === "dict"))
                 ? Math.max(0, Math.min(win.height * 0.5, dictText.implicitHeight + 8 - root.visRows * win.lh)) : 0
             property real extraH: extraWant
@@ -1828,10 +2174,17 @@ Scope {
                         readonly property var r: root.results[i] || null
                         readonly property bool cur: i === root.sel
                         // проявление волной сверху вниз (от верха видимой части); задержка ограничена — все строки доходят до 1
-                        readonly property real p: Math.max(0, Math.min(1, root.reveal * 1.8 - Math.max(0, Math.min(index - root.top, 8)) * 0.1))
+                        // доп. действия (Shift): проявляются по очереди сверху вниз
+                        readonly property int xk: root.xCount > 0 && i > root.shiftAt && i <= root.shiftAt + root.xCount ? i - root.shiftAt : 0
+                        readonly property real xp: xk ? Math.max(0, Math.min(1, root.xReveal * (1 + 0.25 * root.xCount) - 0.25 * (xk - 1))) : 1
+                        readonly property real p: xp * Math.max(0, Math.min(1, root.reveal * 1.8 - Math.max(0, Math.min(index - root.top, 8)) * 0.1))
                         width: listArea.width
                         height: win.lh
-                        y: index * win.lh - listArea.scrollY
+                        // ниже раскрытой строки всё разъезжается: доп. строки выезжают из-под неё, остальные съезжают вниз
+                        readonly property real xShift: root.xCount > 0 && i > root.shiftAt
+                                                       ? -(xk ? xk : root.xCount) * win.lh * (1 - root.xReveal) : 0
+                        y: index * win.lh - listArea.scrollY + xShift
+                        z: xk ? 0 : 1
                         visible: r !== null && p > 0 && y > -height && y < listArea.height
 
                         // выбранная строка: плашка заезжает слева, текст чёрный (как пункты меню бара)
@@ -1857,7 +2210,7 @@ Scope {
                                     x: win.cw
                                     anchors.verticalCenter: parent.verticalCenter
                                     implicitSize: 20
-                                    source: row.r && row.r.kind === "app" && row.r.e.icon ? Quickshell.iconPath(row.r.e.icon, true) : ""
+                                    source: row.r && (row.r.kind === "app" || row.r.kind === "appact" || (row.r.kind === "x" && row.r.e)) && row.r.e.icon ? Quickshell.iconPath(row.r.e.icon, true) : ""
                                     opacity: row.p
                                     visible: source != ""
                                     // светлая тема: цветная иконка сохраняет родные цвета (common/ThemeKeep.qml)
@@ -1869,8 +2222,8 @@ Scope {
                                     width: 20
                                     anchors.verticalCenter: parent.verticalCenter
                                     horizontalAlignment: Text.AlignHCenter
-                                    visible: row.r !== null && row.r.kind !== "app"
-                                    color: row.hp > 0.5 ? "#000000" : root.fgColor
+                                    visible: row.r !== null && row.r.kind !== "app" && row.r.kind !== "appact" && !(row.r.kind === "x" && row.r.e)
+                                    color: row.r && row.r.swatch ? row.r.swatch : row.hp > 0.5 ? "#000000" : root.fgColor
                                     // значок из Nerd Font — его шрифтом; эмодзи шрифт найдёт сам (Noto Color Emoji)
                                     font.family: row.r && row.r.nerd ? "JetBrainsMono Nerd Font" : root.fontName
                                     font.bold: !(row.r && row.r.kind === "sym")
@@ -1938,7 +2291,7 @@ Scope {
             // ---- предпросмотр справа (буфер: картинка / полный текст; значки: крупно) ----
             Item {
                 id: previewPane
-                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update")) ? root.dictCols : root.previewCols
+                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update" || r.kind === "updated" || r.kind === "media")) ? root.dictCols : root.previewCols
                 readonly property real room: root.previewOn ? Math.ceil(pcols * win.cw) : 0
                 property real shown: root.previewOn ? 1 : 0
                 Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -1970,16 +2323,141 @@ Scope {
                     layer.effect: ThemeKeep { src: prevImg; winX: 0; screenW: win.width; full: 1 }
                 }
                 ImgFrame { img: prevImg; show: prevImg.visible; placeholder: false; fg: root.fgColor; dim: root.dimColor }
-                // ---- обновление Glyph: заголовок как у словаря, ниже — что нового (коммиты с GitHub) ----
+                // ---- цвет: большой образец, на чёрном и на белом, значения ----
                 Column {
-                    id: updCard
-                    visible: previewPane.r !== null && previewPane.r.kind === "update"
+                    id: colorCard
+                    readonly property var c: previewPane.r && previewPane.r.kind === "color" ? previewPane.r.col : null
+                    visible: c !== null
+                    x: 4; y: 0
+                    width: parent.width - 8
+                    spacing: 8
+                    Rectangle {
+                        width: parent.width; height: 120
+                        color: colorCard.c ? colorCard.c.sw : "transparent"
+                        border.width: 1; border.color: root.dimColor
+                    }
+                    Row {
+                        spacing: 8
+                        Repeater {
+                            model: ["#000000", "#ffffff"]
+                            Rectangle {
+                                required property string modelData
+                                width: (colorCard.width - 8) / 2; height: 34
+                                color: modelData
+                                border.width: 1; border.color: root.dimColor
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: "Aa  text"
+                                    color: colorCard.c ? colorCard.c.sw : "transparent"
+                                    font.family: root.fontName; font.pixelSize: 15
+                                    font.hintingPreference: Font.PreferFullHinting
+                                    renderType: Text.NativeRendering
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: colorCard.c ? colorCard.c.hex : ""
+                        color: "#ffffff"
+                        font.family: "Pixelated Times New Roman"; font.pixelSize: 40
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                    Text {
+                        text: colorCard.c ? colorCard.c.vals.slice(1).join("\n") + "\nlightness " + Math.round(colorCard.c.l * 100) + "%" : ""
+                        color: root.dimColor
+                        lineHeight: 1.2
+                        font.family: root.fontName; font.pixelSize: 14
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                }
+                // ---- плеер: обложка, трек крупно, исполнитель и альбом ----
+                Column {
+                    id: mediaCard
+                    readonly property var pl: previewPane.r && previewPane.r.kind === "media" ? root.mediaPlayer : null
+                    visible: pl !== null
                     x: 4; y: 0
                     width: parent.width - 8
                     spacing: 6
-                    readonly property var log: (root.upd.log || []).map(x => typeof x === "string" ? { s: x, t: 0 } : x)
                     Text {
-                        text: "new update  ·  " + root.upd.behind + (root.upd.behind === 1 ? " commit" : " commits")
+                        text: mediaCard.pl ? (mediaCard.pl.isPlaying ? "playing" : "paused") + "  ·  " + (mediaCard.pl.identity || "") : ""
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 14
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                    Row {
+                        width: parent.width
+                        spacing: 14
+                        Rectangle {
+                            id: artBox
+                            width: 150; height: 150
+                            visible: art.status === Image.Ready
+                            color: "transparent"
+                            border.width: 1; border.color: root.dimColor
+                            Image {
+                                id: art
+                                anchors.fill: parent; anchors.margins: 1
+                                source: mediaCard.pl && mediaCard.pl.trackArtUrl ? mediaCard.pl.trackArtUrl : ""
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true; cache: true
+                                sourceSize.width: 300; sourceSize.height: 300
+                            }
+                        }
+                        Column {
+                            width: parent.width - (artBox.visible ? artBox.width + parent.spacing : 0)
+                            spacing: 6
+                            Text {
+                                width: parent.width
+                                text: mediaCard.pl ? (mediaCard.pl.trackTitle || "unknown track") : ""
+                                color: "#ffffff"
+                                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
+                                font.family: "Pixelated Times New Roman"; font.pixelSize: 32
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                            Text {
+                                width: parent.width
+                                visible: text !== ""
+                                text: mediaCard.pl ? (mediaCard.pl.trackArtist || "") : ""
+                                color: root.fgColor
+                                wrapMode: Text.Wrap
+                                font.family: root.fontName; font.pixelSize: 15
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                            Text {
+                                width: parent.width
+                                visible: text !== ""
+                                text: mediaCard.pl ? (mediaCard.pl.trackAlbum || "") : ""
+                                color: root.dimColor
+                                wrapMode: Text.Wrap
+                                font.family: root.fontName; font.pixelSize: 14
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                        }
+                    }
+                    Item { width: 1; height: 4 }
+                    Text {
+                        text: "Enter: run the selected action, the launcher stays open"
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 13
+                    }
+                }
+                // ---- обновление Glyph: заголовок как у словаря, ниже — что нового (коммиты с GitHub) ----
+                Column {
+                    id: updCard
+                    visible: previewPane.r !== null && (previewPane.r.kind === "update" || previewPane.r.kind === "updated")
+                    readonly property bool done: previewPane.r !== null && previewPane.r.kind === "updated" && root.updDone !== null
+                    readonly property var src: done ? { behind: root.updDone.log.length, log: root.updDone.log, dirty: false } : root.upd
+                    x: 4; y: 0
+                    width: parent.width - 8
+                    spacing: 6
+                    readonly property var log: (src.log || []).map(x => typeof x === "string" ? { s: x, t: 0 } : x)
+                    Text {
+                        text: (updCard.done ? "updated  ·  " : "new update  ·  ") + updCard.src.behind + (updCard.src.behind === 1 ? " commit" : " commits")
                         color: root.dimColor
                         font.family: root.fontName; font.pixelSize: 14
                         font.hintingPreference: Font.PreferFullHinting
@@ -2023,14 +2501,15 @@ Scope {
                         }
                     }
                     Text {
-                        visible: root.upd.behind > updCard.log.length
-                        text: "+ " + (root.upd.behind - updCard.log.length) + " more"
+                        visible: updCard.src.behind > updCard.log.length
+                        text: "+ " + (updCard.src.behind - updCard.log.length) + " more"
                         color: root.dimColor
                         font.family: root.fontName; font.pixelSize: 13
                     }
                     Item { width: 1; height: 6 }
                     Text {
-                        text: "Enter: update and restart the shell" + (root.upd.dirty ? "\nlocal changes in the shell folder may block it" : "")
+                        text: updCard.done ? "Enter: got it (also hides after you close the launcher)"
+                            : "Enter: update and restart the shell" + (root.upd.dirty ? "\nlocal changes in the shell folder may block it" : "")
                         color: root.dimColor
                         font.family: root.fontName; font.pixelSize: 13
                         font.hintingPreference: Font.PreferFullHinting
@@ -2156,7 +2635,7 @@ Scope {
                     // текст выделяется мышью, поэтому перетаскивание не листает — листает колесо
                     interactive: false
                     WheelHandler { onWheel: e => root.flickBy(dictFlick, e.angleDelta.y) }
-                    visible: root.dictShown && !root.webSel && !root.updSel || (previewPane.r !== null && previewPane.r.kind === "dict")
+                    visible: root.dictShown && !root.webSel && !root.ownCard || (previewPane.r !== null && previewPane.r.kind === "dict")
                     contentHeight: dictText.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -2466,7 +2945,17 @@ Scope {
                     id: posText
                     text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0", root.reveal)
                 }
+                Label {   // у выбранной строки есть доп. действия — подсказка про Shift
+                    visible: !root.shiftHeld && root.selRow !== null && root.extrasFor(root.selRow).length > 0
+                    anchors.right: helpText.left
+                    anchors.rightMargin: 3 * win.cw
+                    anchors.verticalCenter: parent.verticalCenter
+                    font.bold: false
+                    color: root.dimColor
+                    text: root.scramble("hold shift: more", root.reveal)
+                }
                 Label {   // напоминание про гайд
+                    id: helpText
                     visible: root.mode !== "help"
                     anchors.right: posText.left
                     anchors.rightMargin: 3 * win.cw

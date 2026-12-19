@@ -76,7 +76,7 @@ It holds autostart, keybinds and blur rules ([hypr/glyph.lua](hypr/glyph.lua)). 
 change it in that file. Log in again, or start right away: `setsid -f ~/.config/quickshell/qs-run`.
 
 **Turn off what the shell replaces:** another bar (waybar etc.), a notification daemon (mako, dunst, swaync)
-and hypridle. The bar has its own sleep mode: screen off after 5 minutes, suspend after 15; change it in the Arch button menu.
+and hypridle. The bar has its own sleep mode: by default the screen never turns off by itself and the PC suspends after 15 minutes idle; change it in the Arch button menu.
 
 ## Keys
 

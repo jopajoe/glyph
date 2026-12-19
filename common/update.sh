@@ -2,7 +2,8 @@
 # Обновления Glyph из git.
 #   update.sh check  — git fetch и одна строка JSON: {"behind":N,"ahead":N,"dirty":bool,"log":[{"s":"тема","t":unix},...]}
 #                      (не git-репозиторий или нет upstream — {"behind":0,"none":true})
-#   update.sh apply  — git pull --ff-only и перезапуск оболочки (qs-run поднимет её сам)
+#   update.sh apply  — git pull --ff-only и перезапуск оболочки (qs-run поднимет её сам);
+#                      что вошло — в $XDG_STATE_HOME/glyph-updated.json (покажет лаунчер)
 dir=$(cd "$(dirname "$0")/.." && pwd)
 cd "$dir" || exit 1
 none() { echo '{"behind":0,"none":true}'; exit 0; }
@@ -21,7 +22,17 @@ check)
 apply)
     echo "== Glyph: update"
     git log --format='  - %s' 'HEAD..@{u}' 2>/dev/null
+    old=$(git rev-parse HEAD 2>/dev/null)
     if git pull --ff-only; then
+        new=$(git rev-parse HEAD 2>/dev/null)
+        # что вошло — для «что нового» после перезапуска (уведомление и карточка в лаунчере)
+        if [ -n "$old" ] && [ "$old" != "$new" ]; then
+            st=${XDG_STATE_HOME:-$HOME/.local/state}
+            mkdir -p "$st"
+            log=$(git log --format='%ct%x09%s' -n 30 "$old..$new" 2>/dev/null \
+                  | jq -R 'split("\t") | {t: (.[0] | tonumber), s: (.[1:] | join("\t"))}' | jq -sc .)
+            printf '{"from":"%s","to":"%s","t":%s,"log":%s}\n' "$old" "$new" "$(date +%s)" "${log:-[]}" > "$st/glyph-updated.json"
+        fi
         echo; echo "done, restarting the shell"
         pkill -x qs
     else
