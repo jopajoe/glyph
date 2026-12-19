@@ -43,11 +43,14 @@ Scope {
 
     // ---- сколько раз запускали (порядок без запроса) ----
     property var usage: ({})
+    // сортировка берёт снимок счётчиков на момент открытия: иначе запуск приложения тут же
+    // пересортировывал список, и пока окно закрывается, подсветка прыгала на соседнюю строку
+    property var usageView: ({})
     FileView {
         id: usageFile
         path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-launcher.json"
         printErrors: false
-        onLoaded: { try { root.usage = JSON.parse(text()) || {}; } catch (e) {} }
+        onLoaded: { try { root.usage = JSON.parse(text()) || {}; } catch (e) {} if (!root.open) root.usageView = root.usage; }
     }
     function bump(id) {
         const u = Object.assign({}, usage);
@@ -1167,7 +1170,7 @@ Scope {
         }
         const raw = query.trim();
         const q = raw.toLowerCase();
-        const u = usage;
+        const u = usageView;
         if (!q) return updRows("").concat(apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
                            .sort((a, b) => (u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const out = [];
@@ -1227,6 +1230,7 @@ Scope {
 
     function show() {
         if (open) return;
+        usageView = usage;
         jump = true; query = ""; sel = 0; top = 0; jump = false; hoverPos = null;
         const at = Hyprland.activeToplevel;
         prevApp = at ? ((at.wayland && at.wayland.appId) || (at.lastIpcObject || {}).class || "") : "";
