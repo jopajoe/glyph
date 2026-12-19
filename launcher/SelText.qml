@@ -24,5 +24,6 @@ TextEdit {
     property string src: ""
     property string _last: ""
     Component.onCompleted: { _last = src; text = src; }
+    onSrcChanged: if (src !== _last) { _last = src; text = src; }
     onVisibleChanged: if (!visible) { deselect(); if (activeFocus && owner && owner.keysItem) owner.keysItem.forceActiveFocus(); }
 }
