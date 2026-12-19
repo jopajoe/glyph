@@ -3,7 +3,7 @@
 ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary, AI chat,
 window overview, notifications, screenshots, screen-share picker, settings window.
 
-**Quick start (Arch):** `git clone https://github.com/jopajoe/glyph ~/.config/quickshell && ~/.config/quickshell/install.sh`,
+**Quick start (Arch):** `git clone https://github.com/jopajoe/glyph ~/.config/quickshell && bash ~/.config/quickshell/install.sh` (no sudo),
 then add one line to `~/.config/hypr/hyprland.lua` (the installer prints it) and log in again.
 Needs Hyprland 0.57+ with a Lua config.
 
@@ -50,8 +50,10 @@ sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire
 
 ```sh
 git clone https://github.com/jopajoe/glyph ~/.config/quickshell
-~/.config/quickshell/install.sh
+bash ~/.config/quickshell/install.sh
 ```
+
+Запускай **без sudo**: пароль скрипт спросит сам, когда дойдёт до установки пакетов.
 
 Скрипт:
 1. проверяет зависимости и, если согласишься, ставит недостающие через `pacman`;

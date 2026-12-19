@@ -4,6 +4,12 @@
 # Ничего не ставит и не перезаписывает без вопроса.
 set -euo pipefail
 
+if [ "$(id -u)" -eq 0 ]; then
+  echo "Не запускай через sudo: оболочка ставится в твою домашнюю папку."
+  echo "Запусти просто:  ./install.sh   (пароль спросит сам, когда будет ставить пакеты)"
+  exit 1
+fi
+
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dst="${XDG_CONFIG_HOME:-$HOME/.config}/quickshell"
 hypr="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
