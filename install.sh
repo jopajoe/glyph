@@ -24,9 +24,9 @@ opt=(
   grim:grim magick:imagemagick wf-recorder:wf-recorder   # скриншоты и запись экрана
   cava:cava                                              # визуализатор звука в баре
   wtype:wtype cliphist:cliphist                          # вставка эмодзи и история буфера в лаунчере
-  bluetoothctl:bluez-utils                               # блютуз в баре
+  bluetoothctl:bluez-utils                               # блютуз в баре (сам демон — пакет bluez)
 )
-fonts=("Terminus (TTF):terminus-font-ttf" "JetBrainsMono Nerd Font:ttf-jetbrains-mono-nerd")
+fonts=("JetBrainsMono Nerd Font:ttf-jetbrains-mono-nerd")   # Terminus (TTF) лежит в fonts/ и ставится ниже
 
 miss_req=() miss_opt=()
 for p in "${req[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_req+=("${p#*:}"); done
@@ -78,6 +78,13 @@ else
   echo "скопировано в $dst"
 fi
 chmod +x "$dst"/qs-run "$dst"/install.sh "$dst"/*/*.sh 2>/dev/null || true
+
+# шрифт интерфейса Terminus (TTF) — свободный (SIL OFL), едет вместе с оболочкой
+if ! fc-list : family | grep -qiF "Terminus (TTF)"; then
+  fdir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/glyph"
+  mkdir -p "$fdir" && cp "$dst"/fonts/terminus-ttf/* "$fdir"/ && fc-cache -f "$fdir" >/dev/null 2>&1
+  echo "шрифт Terminus (TTF) поставлен в $fdir"
+fi
 
 # пункт «Glyph settings» в лаунчере
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"

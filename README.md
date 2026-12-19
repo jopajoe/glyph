@@ -17,7 +17,15 @@ Needs Hyprland 0.57+ with a Lua config.
 - Arch Linux или производный. На другом дистрибутиве тоже заведётся, но пакеты ставишь сам,
   а поиск пакетов в лаунчере (pacman/AUR) работать не будет.
 
-Остальные пакеты `install.sh` проверит сам и предложит поставить:
+### Все зависимости одной командой (Arch)
+
+```sh
+sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils
+```
+
+Всё из официальных репозиториев, AUR не нужен. `install.sh` тоже проверит пакеты и предложит поставить недостающие.
+
+Что зачем:
 
 | Обязательно | Для чего |
 |---|---|
@@ -25,17 +33,18 @@ Needs Hyprland 0.57+ with a Lua config.
 | pipewire, wireplumber, libpulse | звук, микрофон, индикаторы приватности |
 | networkmanager | сеть в баре |
 | jq, wl-clipboard, libnotify, python, psmisc | скрипты, буфер обмена, уведомления |
-| terminus-font-ttf, ttf-jetbrains-mono-nerd | шрифт интерфейса и иконки |
+| ttf-jetbrains-mono-nerd | иконки (шрифт интерфейса Terminus TTF едет с оболочкой, `fonts/`) |
 
 | Желательно | Без него пропадёт |
 |---|---|
 | grim, imagemagick, wf-recorder | скриншоты и запись экрана (Print) |
 | cava | визуализатор звука в баре |
 | wtype, cliphist | вставка символов и история буфера в лаунчере |
-| bluez-utils | блютуз в баре |
+| bluez, bluez-utils | блютуз в баре |
 
 **Шрифт заголовков** «Pixelated Times New Roman» в комплект не входит, у него своя лицензия.
 Без него заголовки будут обычным serif. Хочешь как на скриншотах — поставь его сам в `~/.local/share/fonts`.
+Шрифт Terminus (TTF) лежит в `fonts/terminus-ttf` под лицензией SIL OFL 1.1 (`OFL.txt`), установщик ставит его сам.
 
 ## Установка
 
@@ -47,9 +56,10 @@ git clone https://github.com/jopajoe/glyph ~/.config/quickshell
 Скрипт:
 1. проверяет зависимости и, если согласишься, ставит недостающие через `pacman`;
 2. если клонировал в другую папку, переносит в `~/.config/quickshell`, а старый конфиг кладёт рядом в `.bak-<дата>`;
-3. настраивает выбор окна для стрима (`~/.config/hypr/xdph.conf`);
-4. по желанию ставит Python SDK для ИИ-чата с Claude;
-5. подсказывает строку для Hyprland.
+3. ставит шрифт Terminus (TTF) и пункт «Glyph settings» в лаунчер;
+4. настраивает выбор окна для стрима (`~/.config/hypr/xdph.conf`);
+5. по желанию ставит Python SDK для ИИ-чата с Claude;
+6. подсказывает строку для Hyprland.
 
 Потом добавь в конец `~/.config/hypr/hyprland.lua`:
 

@@ -982,6 +982,11 @@ Scope {
         }
     }
     function updCheck() { if (!updProc.running) updProc.running = true; }
+    function updApply() {
+        Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold",
+                                 'sh "$1" apply', Quickshell.shellDir + "/common/update.sh"]);
+        hide();
+    }
     Timer { interval: 60000; running: true; onTriggered: root.updCheck() }
     Timer { interval: 6 * 3600 * 1000; running: true; repeat: true; onTriggered: root.updCheck() }
     function updRows(raw) {
@@ -1282,8 +1287,7 @@ Scope {
             hide(); return;
         case "timer": startTimer(r); hide(); return;
         case "timerStop": stopTimer(r); hide(); return;
-        case "update": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold",
-                           'sh "$1" apply', Quickshell.shellDir + "/common/update.sh"]); hide(); return;
+        case "update": updApply(); return;
         case "updCheck": updCheck(); return;
         case "clip": sh('printf "%s" "$1" | cliphist decode | wl-copy', r.line); hide(); pasteLater.restart(); return;
         case "sym": Quickshell.execDetached(["wl-copy", r.copy]); hide(); pasteLater.restart(); return;
@@ -1353,6 +1357,7 @@ Scope {
         function toggle(): void { root.toggle(); }
         function open(): void { root.show(); }
         function close(): void { root.hide(); }
+        function checkUpdates(): void { root.updCheck(); }   // проверить обновления Glyph сейчас
         // для проверки: открыть с запросом и выбрать строку
         function search(q: string): void { root.show(); root.query = q; }
         function aiSetup(): void { root.show(); root.aiSetup(); }
@@ -1752,6 +1757,22 @@ Scope {
                     x: prompt.implicitWidth
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.queryShown
+                }
+                // есть обновление Glyph — подпись справа в строке поиска (Enter на строке «обновление» / клик — обновить)
+                Label {
+                    id: updNote
+                    readonly property bool want: root.upd.behind > 0 && !root.aiPane
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: want && prompt.implicitWidth + qMeasure.implicitWidth + 24 < x
+                    color: root.dimColor
+                    font.bold: false
+                    text: root.scramble("^ update available · " + root.upd.behind, root.reveal)
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.updApply()
+                    }
                 }
                 Rectangle {   // блочный курсор
                     visible: root.blinkOn && root.open
