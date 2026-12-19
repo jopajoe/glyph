@@ -2355,7 +2355,10 @@ Scope {
                     // слово-ссылка; RichText, чтобы убрать стандартное подчёркивание
                     function lk(w, lang, color) {
                         const href = "w:" + (lang || "") + ":" + encodeURIComponent(w);
-                        return "<a href=\"" + href + "\" style=\"color:" + (dictHover === href ? "#ffffff" : color)
+                        // слова-ссылки тусклее обычного текста; под мышью — белые
+                        const c = color, d = root.dimColor;   // оба — color (fgColor/dimColor)
+                        const mid = Qt.rgba((c.r + d.r) / 2, (c.g + d.g) / 2, (c.b + d.b) / 2, 1).toString();
+                        return "<a href=\"" + href + "\" style=\"color:" + (dictHover === href ? "#ffffff" : mid)
                              + "; text-decoration:none\">" + hesc(w) + "</a>";
                     }
                     readonly property bool dictStale: root.dictState === "loading" || root.dictQuery !== dictInput.text.trim()
@@ -4120,9 +4123,10 @@ Scope {
                 MouseArea {
                     anchors.fill: parent
                     acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                    cursorShape: root.hasTrack ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: mouse => {
-                        if (!root.player) return;
+                        // без плеера ЛКМ всё равно открывает меню («nothing is playing»)
+                        if (!root.player) { if (mouse.button === Qt.LeftButton) bar.popupAt("player", null, cavaBox); return; }
                         if (mouse.button === Qt.RightButton) root.player.togglePlaying();
                         else if (mouse.button === Qt.MiddleButton) root.lyricsOpen = !root.lyricsOpen;
                         else bar.popupAt("player", null, cavaBox);
