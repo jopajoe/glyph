@@ -1554,18 +1554,12 @@ Scope {
         // при равном совпадении — что запускают чаще
         out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const dr = dictRows(raw);
-        const strong = out.length && out[0].at === 0;   // запрос совпал с началом названия приложения
-        // перевод никогда не перебивает приложение: встаёт после всех, чьё название начинается с запроса
-        // (и уж точно не первым), и не переезжает, когда ответ словаря приходит из сети
-        let lead = out.length ? 1 : 0;
-        out.forEach((x, i) => { if (x.at === 0) lead = Math.max(lead, i + 1); });
-        const apps2 = out.slice(0, lead).concat(dr, out.slice(lead));
         const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(fxRows(raw), timerRows(raw), updRows(raw),
                                                                                     colorRows(raw), tzRows(), mediaRows(raw));
-        // поиск в вебе: приложение явно нашлось — в конце; нет приложений — сверху; иначе после первых двух
+        // порядок жёсткий: все совпадения по приложениям (с начала, с середины, по второму слову) → перевод → поиск в вебе.
+        // Перевод и подсказки приходят из сети позже — встают только под приложения, список сверху не прыгает
         const web = top3.length ? [] : sugRows(raw, 6);
-        const at = strong ? apps2.length : !out.length ? 0 : Math.min(2, apps2.length);
-        return top3.concat(apps2.slice(0, at), web, apps2.slice(at));
+        return top3.concat(out, dr, web);
     }
     // новый запрос/открытие — список встаёт в начало сразу, без проезда строк
     property bool jump: false
