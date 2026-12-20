@@ -165,20 +165,28 @@ fi
 say "== Hyprland"
 hl="$hypr/hyprland.lua"
 snip="$dst/hypr/glyph.lua"          # autostart, Super+R/A/D/I/X/W, Print, blur and animation rules
-if grep -qs '>>> Glyph >>>\|quickshell/qs-run\|hypr/glyph.lua' "$hl"; then
-  echo "hyprland.lua already loads the shell"
+if grep -qs '>>> Glyph >>>\|hypr/glyph.lua\|qs:launcher' "$hl"; then
+  echo "hyprland.lua already has the shell's keybinds"
 elif [ ! -e "$hl" ]; then
   warn "$hl not found: Glyph needs Hyprland 0.57+ with a Lua config (hyprland.lua)"
   echo "then add the contents of $snip to it"
 else
-  add=("$snip")
+  part=$(mktemp)
+  if grep -qs 'quickshell/qs-run' "$hl"; then
+    # autostart is already there (an older manual setup): add only the keybinds and rules
+    awk '/^-- autostart/ {skip=1; next} skip && /^end\)/ {skip=0; next} !skip' "$snip" > "$part"
+    echo "autostart (qs-run) is already in your config: adding only the keybinds and rules"
+  else
+    cp "$snip" "$part"
+  fi
+  add=("$part")
   # keys that may already be taken in your config
   taken=()
   for k in R A D I X W; do
     grep -nE 'bind\(.*\+ *'"$k"'"' "$hl" | grep -vqE '(SHIFT|CTRL|ALT)' && taken+=("Super+$k")
   done
   grep -qE 'bind\(.*"[^"]*Print"' "$hl" && taken+=("Print")
-  echo "This will be added (from $snip):"
+  echo "This will be added:"
   echo "----------------------------------------"
   cat "${add[@]}" | grep -v '^--' | sed '/^$/d'
   echo "----------------------------------------"
