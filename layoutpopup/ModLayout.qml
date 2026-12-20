@@ -204,7 +204,7 @@ Scope {
         property bool mapped: false
         visible: mapped
 
-        Text { id: probe; visible: false; text: "M".repeat(100); font.family: "Terminus (TTF)"; font.pixelSize: 16; font.bold: true; renderType: Text.NativeRendering }
+        Text { id: probe; visible: false; text: "M".repeat(100); font.family: Settings.mono; font.pixelSize: 16; font.bold: true; renderType: Text.NativeRendering }
         readonly property real cw: probe.implicitWidth / 100
         readonly property int lh: probe.implicitHeight + 10
 
@@ -335,7 +335,7 @@ Scope {
                             text: osd.scramble(index === 1 ? full.replace(/[A-Z]/g, " ") : full, p)
                             opacity: 1 - Fx.asciiFade(osd.morph)
                             color: "#e6e6e6"
-                            font.family: "Terminus (TTF)"; font.pixelSize: 16; font.bold: true
+                            font.family: Settings.mono; font.pixelSize: 16; font.bold: true
                             renderType: Text.NativeRendering
                         }
                         // буквы раскладок: активная чёрная на плашке
@@ -350,7 +350,7 @@ Scope {
                                 color: index === osd.activeIdx && parent.p >= 1 ? "#000000"
                                      : index === osd.hoverIdx && parent.p >= 1 ? "#e6e6e6" : "#8a8a8a"
                                 Behavior on color { ColorAnimation { duration: 120 } }
-                                font.family: "Terminus (TTF)"; font.pixelSize: 16; font.bold: true
+                                font.family: Settings.mono; font.pixelSize: 16; font.bold: true
                                 renderType: Text.NativeRendering
                             }
                         }
@@ -395,7 +395,7 @@ Scope {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.osdTitle
                     color: "#e6e6e6"
-                    font.family: "Terminus (TTF)"; font.pixelSize: 16; font.bold: true
+                    font.family: Settings.mono; font.pixelSize: 16; font.bold: true
                     renderType: Text.NativeRendering
                 }
             }
@@ -554,7 +554,7 @@ Scope {
                     visible: switchAnim.running
                     opacity: 1 - popup.t
                     color: "#8a8a8a"
-                    font.family: "Terminus (TTF)"
+                    font.family: Settings.mono
                     font.pixelSize: 16
                     font.bold: true
                     renderType: Text.NativeRendering
@@ -565,7 +565,7 @@ Scope {
                     y: (parent.height - height) / 2 + (switchAnim.running ? (1 - popup.t) * 14 : 0)
                     text: popup.scramble(popup.shownName, popup.t)
                     color: "#e6e6e6"
-                    font.family: "Terminus (TTF)"
+                    font.family: Settings.mono
                     font.pixelSize: 16
                     font.bold: true
                     font.hintingPreference: Font.PreferFullHinting

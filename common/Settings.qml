@@ -16,6 +16,8 @@ Singleton {
             tray: true, weather: true, clock: true, bell: true,
             cavaPos: "group"      // group — в правой группе, center — по центру бара
         },
+        // шрифты всей оболочки: моноширинный (сетка ASCII) и крупный (заголовки, словарь)
+        look: { mono: "Terminus (TTF)", serif: "Pixelated Times New Roman" },
         // левая часть бара: что видно (порядок — left.order)
         left: {
             arch: true, dict: true, ai: true, pomo: true, screen: true, theme: true, ws: true, title: true
@@ -28,7 +30,6 @@ Singleton {
             wiki: true,       // Википедия и словарь в карточке
             calc: true,       // калькулятор (qalc)
             symbols: true,    // эмодзи и символы
-            halftone: true,   // картинки проявляются халфтоном
             ai: true,         // вопрос ИИ: префикс «ai » или «?»
             aiProvider: "",   // "claude" | "local" ("" — ещё не настроен)
             aiModel: ""
@@ -45,6 +46,7 @@ Singleton {
             weatherBar: true, weatherBarGain: 0.7,     // анимация погоды в баре у часов
             weatherMenu: true, weatherMenuGain: 1.55,  // фон в меню погоды
             micLine: true,                             // линия уровня микрофона в баре
+            glitch: true,                              // шум из символов при открытии/закрытии окон и при наборе
             animSpeed: 1                               // скорость анимаций окон (2 — вдвое быстрее)
         }
     })
@@ -55,6 +57,8 @@ Singleton {
         if (s && s[key] !== undefined) return s[key];
         return defaults[sect] ? defaults[sect][key] : undefined;
     }
+    readonly property string mono: get("look", "mono") || "Terminus (TTF)"
+    readonly property string serif: get("look", "serif") || "Pixelated Times New Roman"
     function bar(key) { return get("bar", key) !== false; }
     // порядок модулей в правой части бара (слева направо)
     readonly property var barKeys: ["cpu", "gpu", "ram", "layout", "net", "bluetooth", "mic", "volume", "cava", "tray", "weather", "clock", "bell"]

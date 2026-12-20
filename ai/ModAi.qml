@@ -12,8 +12,8 @@ import "../common"
 // Клавиши: Enter отправить, Ctrl+V вставить, Ctrl+L новый диалог, Ctrl+P провайдер, Esc закрыть / назад.
 Scope {
     id: root
-    readonly property string fontName: "Terminus (TTF)"
-    readonly property string serif: "Pixelated Times New Roman"
+    readonly property string fontName: Settings.mono
+    readonly property string serif: Settings.serif
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#6e6e6e"
     readonly property int panelW: 660

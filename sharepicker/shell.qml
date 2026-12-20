@@ -5,6 +5,7 @@
 // Клавиши: стрелки — выбор, Tab — экраны/окна, Enter — поделиться, R — запомнить выбор, Esc — отмена.
 
 import QtQuick
+import "../common"
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
@@ -23,7 +24,7 @@ ShellRoot {
 
 
     // ---- стиль ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
     readonly property color bgColor: "#cc000000"

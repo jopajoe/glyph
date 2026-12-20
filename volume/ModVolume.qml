@@ -17,7 +17,7 @@ Scope {
     id: root
 
     // ---- настройки ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property int fontSize: 16
     readonly property int hideAfter: 1300           // мс до скрытия после последнего изменения
     readonly property color fgColor: "#e6e6e6"

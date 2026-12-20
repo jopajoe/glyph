@@ -12,8 +12,8 @@ import "../common"
 // Слева разделы, справа их настройки. Клавиши: Tab/1-9 раздел, ↑↓ выбор, Space/Enter вкл/выкл, ←→ значение, Esc закрыть.
 Scope {
     id: root
-    readonly property string fontName: "Terminus (TTF)"
-    readonly property string serif: "Pixelated Times New Roman"
+    readonly property string fontName: Settings.mono
+    readonly property string serif: Settings.serif
     readonly property int fs: 16
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#6e6e6e"
@@ -71,7 +71,7 @@ Scope {
     function ordKey(r) { return Settings.orderOf(r.grp)[r.slot]; }
     // строка «рассыпается» в шум и собирается обратно: k = 0 шум, 1 текст
     function scr(t, k) {
-        if (k >= 1) return t;
+        if (k >= 1 || !Fx.glitchOn) return t;
         const g = "#%&@$*+=/<>01";
         let o = "";
         for (let i = 0; i < t.length; i++)
@@ -79,6 +79,23 @@ Scope {
         return o;
     }
     // разделы: слева список, справа настройки выбранного
+    // шрифты для выбора: моноширинные (сетка ASCII держится только на них) и все установленные
+    property var monoFonts: [Settings.mono]
+    property var allFonts: [Settings.serif]
+    Process {
+        running: true
+        command: ["sh", "-c", "fc-list :spacing=mono family | cut -d, -f1 | sort -u; echo '#'; fc-list : family | cut -d, -f1 | sort -u"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const parts = text.split("\n#\n");
+                const clean = t => (t || "").split("\n").map(s => s.trim()).filter(s => s && !s.startsWith("."));
+                const m = clean(parts[0]), a = clean(parts[1]);
+                if (!m.includes(Settings.mono)) m.unshift(Settings.mono);
+                if (!a.includes(Settings.serif)) a.unshift(Settings.serif);
+                root.monoFonts = m; root.allFonts = a;
+            }
+        }
+    }
     readonly property var sections: [
         { cat: "bar", label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
         { cat: "bar", label: "Left", hint: "left side of the bar", rows: groupRows("left") },
@@ -100,7 +117,11 @@ Scope {
             { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
             { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather menu backdrop" },
             { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
-            { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" } ] },
+            { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" },
+            { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation" } ] },
+        { cat: "look", label: "Fonts", hint: "fonts of the whole shell", rows: [
+            { kind: "ch", sect: "look", key: "mono", label: "main (monospace)", opts: root.monoFonts },
+            { kind: "ch", sect: "look", key: "serif", label: "headings & dictionary", opts: root.allFonts } ] },
         { cat: "system", label: "Network", hint: "ping in the network menu", rows: [
             { kind: "ch", sect: "net", key: "ping", label: "ping", opts: ["1.1.1.1", "8.8.8.8", "gateway", "custom"] },
             { kind: "txt", sect: "net", key: "pingCustom", label: "  host", dep: "ping=custom", placeholder: "example.com, 192.168.1.1…" } ] },
@@ -110,8 +131,7 @@ Scope {
         { cat: "apps", label: "Launcher", hint: "what search can do", rows: [
             { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary" },
             { kind: "sw", sect: "launcher", key: "calc", label: "calculator (qalc)" },
-            { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols" },
-            { kind: "sw", sect: "launcher", key: "halftone", label: "halftone image reveal" } ] },
+            { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols" } ] },
         { cat: "apps", label: "AI", hint: "Super+I chat and launcher questions", rows: [
             { kind: "act", label: "provider…", act: "aiSetup",
               valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");

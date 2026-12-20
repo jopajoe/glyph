@@ -28,11 +28,13 @@ QtObject {
     })
     function styleFor(win) { return (win && styles[win]) || style; }
 
+    readonly property bool glitchOn: Settings.fx("glitch") !== false
     readonly property string glitchChars: "#%&@$*+=/\\<>01"
     readonly property real spread: 0.6           // насколько "рваный" край волны (0 — ровный)
 
     // win — имя окна из styles (можно не передавать — будет style по умолчанию)
     function scramble(str, p, win) {
+        if (!glitchOn) return p > 0 ? String(str) : "";   // глитч выключен в настройках: текст сразу целиком
         switch (styleFor(win)) {
         case "blocks": return ramped(str, p, " ░▒▓█", 0);
         case "mix":    return ramped(str, p, " .:-=+*#%", 0.35);

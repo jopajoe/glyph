@@ -27,7 +27,7 @@ Scope {
     id: root
 
     // ---- стиль ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
     readonly property color bgColor: "#cc000000"
@@ -225,7 +225,7 @@ Scope {
         const shot = shots[c.addr];
         delete shots[c.addr];
         scheduleRebuild();
-        if (!open || c.slot < 0 || !c.onScreen) return;
+        if (!open || c.slot < 0 || !c.onScreen || !Fx.glitchOn) return;   // глитч выключен — без призрака
         ghostComp.createObject(gridArea, {
             x: c.x, y: c.y, keep: shot || null, shot: shot ? shot.url : "",
             icon: c.it.icon || "", label: (c.it.name || "") + "  " + (c.it.title || "")

@@ -1,13 +1,14 @@
 // ASCII-загрузка: по эллипсу из точек бегает «голова» с длинным угасающим шлейфом (@ % # * + = - : ·),
 // под кольцом — подпись с бегущими точками. Размер кольца — cols × rows клеток.
 import QtQuick
+import "../common"
 
 Column {
     id: sp
     property string label: "loading"
     property color fg: "#e6e6e6"
     property color dim: "#8a8a8a"
-    property string fontName: "Terminus (TTF)"
+    property string fontName: Settings.mono
     property int pixelSize: 20
     property int cols: 15
     property int rows: 7

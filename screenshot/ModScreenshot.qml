@@ -137,7 +137,7 @@ Scope {
                     text: "[ " + (recTag.sec % 2 ? " " : "●") + " REC " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
                           + (shell.recAudio ? "  + audio" : "") + " ]   print: stop"
                     color: "#e6e6e6"
-                    font.family: "Terminus (TTF)"; font.pixelSize: 12; font.bold: true
+                    font.family: Settings.mono; font.pixelSize: 12; font.bold: true
                     renderType: Text.NativeRendering
                 }
             }
@@ -158,7 +158,7 @@ Scope {
 
 
     // ---- настройки ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
     readonly property color shade: "#8c000000"     // затемнение вне рамки

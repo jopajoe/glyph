@@ -24,7 +24,7 @@ Scope {
     id: root
 
     // ---- настройки ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property string iconFont: "JetBrainsMono Nerd Font"
     readonly property int fontSize: 12   // Terminus чёткий только на 12/14/16
     readonly property int barHeight: 28
@@ -295,7 +295,7 @@ Scope {
             const g = Math.round(70 + b * 185);
             const hex = g.toString(16).padStart(2, "0");
             let ch = big ? "Z" : "z";
-            if (notifP < 1 && i / word.length >= notifP) ch = glitchChar();
+            if (notifP < 1 && Fx.glitchOn && i / word.length >= notifP) ch = glitchChar();
             out += "<font color=\"#" + hex + hex + hex + "\">" + ch + "</font>";
         }
         if (notifCount > 0) out += "<font color=\"#8a8a8a\"> " + notifCount + "</font>";
@@ -340,7 +340,7 @@ Scope {
         if (!a || !(a.h > 0) || x + w <= a.x || x >= a.x + a.w) return 0;
         return Math.max(0, a.y + a.h + popupGap - top);
     }
-    function glitchChar() { const g = "#%&@$*+=/<>01"; return g[Math.floor(Math.random() * g.length)]; }
+    function glitchChar() { if (!Fx.glitchOn) return ""; const g = "#%&@$*+=/<>01"; return g[Math.floor(Math.random() * g.length)]; }
     FileView {
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-notif-state"
         watchChanges: true
@@ -1189,7 +1189,7 @@ Scope {
         function onPairedChanged() {
             const d = root.btPairTarget;
             if (!d || !d.paired) return;
-            d.trusted = true;
+            if (!d.trusted) d.trusted = true;
             d.connect();
             root.btPairTarget = null;
         }
@@ -2868,7 +2868,7 @@ Scope {
                             for (const d of found) {
                                 const dev = d;
                                 out.push({ kind: "entry", mark: "+ ", label: root.btLabel(dev), keep: true, enabled: !dev.pairing,
-                                           act: () => { root.btPairTarget = dev; dev.pair(); } });
+                                           act: () => { root.btPairTarget = dev; dev.trusted = true; dev.pair(); } });   // сначала trust, потом pair
                             }
                         }
                         return out;
@@ -3658,7 +3658,7 @@ Scope {
                         y: Math.round(menuPopup.lh + 2)
                         width: Math.round((menuPopup.cols - 4) * menuPopup.cw - 8)
                         spacing: 0
-                        readonly property string serif: "Pixelated Times New Roman"
+                        readonly property string serif: Settings.serif
                         // пиксельный шрифт чёткий только на кратных 32 px
                         function px(sz) { return sz >= 20 ? 64 : 32; }   // переведённое слово (заголовок) — 64, остальное 32
                         // подписи (размер до 14: «СУЩЕСТВИТЕЛЬНОЕ», «RU → EN», «Недавние») — Terminus, как интерфейс
@@ -4308,7 +4308,7 @@ Scope {
                         const nb = Math.max(0, Math.min(4, Math.round(b * 8) - r * 4));
                         let bits = leftDots[na] | rightDots[nb];
                         if (r === 0) bits |= (na ? 0 : 0x40) | (nb ? 0 : 0x80);   // тишина: нижняя точка
-                        if (root.pauseNoise > 0 && Math.random() < root.pauseNoise) bits = Math.floor(Math.random() * 256);   // шум паузы
+                        if (root.pauseNoise > 0 && Fx.glitchOn && Math.random() < root.pauseNoise) bits = Math.floor(Math.random() * 256);   // шум паузы
                         const v = 0x90 + (0xff - 0x90) * Math.min(1, Math.max(a, b) * 1.8);   // ярче: тихие точки уже светло-серые
                         // пауза: серый -> красный (как warnColor), тишину подсвечиваем ярче, чтобы красный читался
                         const k = root.pauseK, rv = Math.max(v, 0xc0);

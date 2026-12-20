@@ -26,7 +26,7 @@ Scope {
     id: root
 
     // ---- стиль (как в остальных окнах) ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
     readonly property int cols: 100         // ширина окна в символах
@@ -2029,17 +2029,20 @@ Scope {
             id: box
             readonly property int pad: Math.round(win.cw * 2)
             width: Math.ceil(root.cols * win.cw) + 2 * pad
-            readonly property real fullH: header.height + root.visRows * win.lh + extraH + footer.height + 2 * pad
+            readonly property real baseH: header.height + root.visRows * win.lh + footer.height + 2 * pad
+            readonly property real fullH: baseH + extraH
+            // карточка растёт только вниз и только до края экрана: окно не прыгает под курсором
+            readonly property real extraCap: Math.max(0, Math.min(win.height * 0.5, parent.height - 12 - wantY - baseH))
             height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
             clip: root.roll < 1
             // доп. высота под словарную статью: вниз, плавно; что не влезло — листается колесом
             readonly property real extraWant: !root.previewOn ? 0
-                : root.webSel ? Math.max(0, Math.min(win.height * 0.5, cardCol.implicitHeight + 8 - root.visRows * win.lh))
-                : root.updSel ? Math.max(0, Math.min(win.height * 0.5, updCard.implicitHeight + 8 - root.visRows * win.lh))
-                : root.selRow && root.selRow.kind === "media" ? Math.max(0, Math.min(win.height * 0.5, mediaCard.implicitHeight + 8 - root.visRows * win.lh))
-                : root.selRow && root.selRow.kind === "color" ? Math.max(0, Math.min(win.height * 0.5, colorCard.implicitHeight + 8 - root.visRows * win.lh))
+                : root.webSel ? Math.max(0, Math.min(box.extraCap, cardCol.implicitHeight + 8 - root.visRows * win.lh))
+                : root.updSel ? Math.max(0, Math.min(box.extraCap, updCard.implicitHeight + 8 - root.visRows * win.lh))
+                : root.selRow && root.selRow.kind === "media" ? Math.max(0, Math.min(box.extraCap, mediaCard.implicitHeight + 8 - root.visRows * win.lh))
+                : root.selRow && root.selRow.kind === "color" ? Math.max(0, Math.min(box.extraCap, colorCard.implicitHeight + 8 - root.visRows * win.lh))
                 : (root.dictShown || (root.selRow && root.selRow.kind === "dict"))
-                ? Math.max(0, Math.min(win.height * 0.5, dictText.implicitHeight + 8 - root.visRows * win.lh)) : 0
+                ? Math.max(0, Math.min(box.extraCap, dictText.implicitHeight + 8 - root.visRows * win.lh)) : 0
             property real extraH: extraWant
             Behavior on extraH { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             x: Math.round((parent.width - width) / 2)
@@ -2050,9 +2053,9 @@ Scope {
                 if (win.screen !== Quickshell.screens[0]) return y;
                 const areas = root.barAreas.concat(root.notifArea ? [root.notifArea] : []).sort((p, q) => p.y - q.y);
                 for (const a of areas)
-                    if (a && a.h > 0 && x < a.x + a.w && x + width > a.x && a.y < y + height)
+                    if (a && a.h > 0 && x < a.x + a.w && x + width > a.x && a.y < y + baseH)
                         y = Math.max(y, a.y + a.h + 12);
-                return Math.round(Math.max(0, Math.min(y, parent.height - height - 12)));
+                return Math.round(Math.max(0, Math.min(y, parent.height - baseH - 12)));
             }
             y: wantY
             Behavior on y { enabled: root.open; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
@@ -2416,7 +2419,7 @@ Scope {
                     Text {
                         text: colorCard.c ? colorCard.c.hex : ""
                         color: "#ffffff"
-                        font.family: "Pixelated Times New Roman"; font.pixelSize: 40
+                        font.family: Settings.serif; font.pixelSize: 40
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
                     }
@@ -2470,7 +2473,7 @@ Scope {
                                 text: mediaCard.pl ? (mediaCard.pl.trackTitle || "unknown track") : ""
                                 color: "#ffffff"
                                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                                font.family: "Pixelated Times New Roman"; font.pixelSize: 32
+                                font.family: Settings.serif; font.pixelSize: 32
                                 font.hintingPreference: Font.PreferFullHinting
                                 renderType: Text.NativeRendering
                             }
@@ -2523,7 +2526,7 @@ Scope {
                     Text {
                         text: "Glyph"
                         color: "#ffffff"
-                        font.family: "Pixelated Times New Roman"; font.pixelSize: 64
+                        font.family: Settings.serif; font.pixelSize: 64
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
                         lineHeightMode: Text.FixedHeight; lineHeight: 50
@@ -2639,7 +2642,7 @@ Scope {
                         Text {   // заголовок: пиксельный Times, как у словаря
                             text: root.aiStep ? "AI setup" : "Ask"
                             color: "#ffffff"
-                            font.family: "Pixelated Times New Roman"; font.pixelSize: 64
+                            font.family: Settings.serif; font.pixelSize: 64
                             font.hintingPreference: Font.PreferFullHinting
                             renderType: Text.NativeRendering
                         }
@@ -2714,7 +2717,7 @@ Scope {
                         HoverHandler { cursorShape: dictText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                         wrapMode: Text.WordWrap
                         color: root.fgColor
-                        font.family: "Pixelated Times New Roman"   // пиксельный: чёткий только на 32 px
+                        font.family: Settings.serif   // пиксельный: чёткий только на 32 px
                         font.pixelSize: 32
                         renderType: Text.NativeRendering
                         font.hintingPreference: Font.PreferFullHinting
@@ -2728,12 +2731,8 @@ Scope {
                         property var pic: null        // { p, big }
                         property bool crop: false     // плитки галереи — ровно обрезаны
                         property bool framed: true    // иконке программы рамка не нужна
-                        // проявление: точки халфтона растут и сливаются в картинку (common/halftone.frag)
-                        property real ht: 0
-                        NumberAnimation { id: ciHt; target: cic; property: "ht"; from: 0; to: 1; duration: 750; easing.type: Easing.InOutCubic }
                         Image {
                             id: ci
-                            onStatusChanged: if (status === Image.Ready && cic.framed) ciHt.restart(); else if (status !== Image.Ready) cic.ht = 0
                             anchors.fill: parent
                             anchors.margins: cic.framed ? 6 : 0
                             source: root.fileUrl(cic.pic ? cic.pic.p : "")
@@ -2747,21 +2746,11 @@ Scope {
                             opacity: status === Image.Ready ? 1 : 0
                             scale: ciHover.hovered ? 1.015 : 1
                             Behavior on scale { NumberAnimation { duration: 170; easing.type: Easing.OutCubic } }
-                            // светлая тема — ThemeKeep (родные цвета); иначе, пока проявляется, — халфтон
-                            layer.enabled: Theme.fxActive || (Settings.launcher("halftone") !== false && cic.framed && cic.ht < 1)
-                            layer.effect: Theme.fxActive ? themeKeepC : halftoneC
+                            // светлая тема — ThemeKeep (родные цвета)
+                            layer.enabled: Theme.fxActive
+                            layer.effect: themeKeepC
                         }
                         Component { id: themeKeepC; ThemeKeep { src: ci; winX: 0; screenW: win.width; full: 1 } }
-                        Component {
-                            id: halftoneC
-                            ShaderEffect {
-                                property real progress: cic.ht
-                                property real w: width
-                                property real h: height
-                                property real cell: 7
-                                fragmentShader: Qt.resolvedUrl("../common/halftone.frag.qsb")
-                            }
-                        }
                         ImgFrame { img: ci; show: cic.framed; hot: ciHover.hovered; fg: root.fgColor; dim: root.dimColor }
                         HoverHandler { id: ciHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.lightbox = cic.pic }   // клик — посмотреть крупно
@@ -2882,7 +2871,7 @@ Scope {
                             width: parent.width
                             wrapMode: Text.WordWrap
                             color: "#ffffff"
-                            font.family: "Pixelated Times New Roman"
+                            font.family: Settings.serif
                             font.pixelSize: 64
                             font.bold: false
                             font.hintingPreference: Font.PreferFullHinting
@@ -2917,7 +2906,7 @@ Scope {
                             // line-height в px — строки на целых пикселях (21 × 1.12 = 23.52 мылило каждую вторую)
                             src: cardFlick.w ? "<div style='line-height:24px'>" + Px.wrap(Px.esc(cardFlick.w.extract), root.fontName, 16) + "</div>" : ""
                             textFormat: TextEdit.RichText
-                            font.family: "Pixelated Times New Roman"
+                            font.family: Settings.serif
                             font.pixelSize: 32
                         }
                         Row {   // ещё фото из статьи

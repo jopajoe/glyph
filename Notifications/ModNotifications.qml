@@ -20,7 +20,7 @@ Scope {
     id: root
 
     // ---- настройки ----
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property int fontSize: 16            // Terminus чёткий на 12/14/16
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"

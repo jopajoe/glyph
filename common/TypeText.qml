@@ -78,7 +78,7 @@ Row {
             color: tt.color
             renderType: tt.renderType
             width: c.g ? implicitWidth * p : implicitWidth
-            layer.enabled: p < 1
+            layer.enabled: p < 1 && Fx.glitchOn
             layer.effect: ShaderEffect {
                 property real progress: cell.p
                 fragmentShader: Qt.resolvedUrl("typedither.frag.qsb")

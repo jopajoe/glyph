@@ -1,4 +1,5 @@
 import QtQuick
+import "../common"
 
 // Ползунок в ASCII: [#########-------] 0.70 — заливка едет плавно, тянется мышью.
 Item {
@@ -10,7 +11,7 @@ Item {
     property bool hot: false
     property color fg: "#e6e6e6"
     property color dim: "#5a5a5a"
-    property string fontName: "Terminus (TTF)"
+    property string fontName: Settings.mono
     property int fontSize: 16
     property int cells: 20
     signal moved(real v)

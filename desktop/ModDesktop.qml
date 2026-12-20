@@ -16,7 +16,7 @@ import "../common"
 Scope {
     id: root
 
-    readonly property string fontName: "Terminus (TTF)"
+    readonly property string fontName: Settings.mono
     readonly property color fg: "#e6e6e6"
     readonly property color dim: "#8a8a8a"
     readonly property color warn: "#ff7a7a"
