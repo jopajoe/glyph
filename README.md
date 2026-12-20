@@ -3,13 +3,14 @@
 ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary, AI chat,
 window overview, notifications, screenshots, screen-share picker and a settings window.
 
-**Quick start (Arch):**
+**Install (Arch), one command inside Hyprland:**
 
 ```sh
-git clone https://github.com/jopajoe/glyph ~/.config/quickshell && bash ~/.config/quickshell/install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/jopajoe/glyph/main/install.sh)
 ```
 
-Run it without sudo, then add one line to `~/.config/hypr/hyprland.lua` (the installer prints it) and log in again.
+Run it without sudo. It downloads the shell, installs missing packages, adds the shell's keybinds to Hyprland
+(it shows them and asks first) and starts the shell right away. Details: [Install](#install).
 
 ## Requirements
 
@@ -22,10 +23,10 @@ Run it without sudo, then add one line to `~/.config/hypr/hyprland.lua` (the ins
 ### All dependencies in one command (Arch)
 
 ```sh
-sudo pacman -S --needed quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme
+sudo pacman -S --needed git quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme
 ```
 
-Everything is in the official repositories, no AUR needed. `install.sh` also checks the packages and offers to install missing ones.
+Everything is in the official repositories, no AUR needed. You can skip this: the installer checks the packages and offers to install missing ones.
 
 What each is for:
 
@@ -34,6 +35,7 @@ What each is for:
 | quickshell, hyprland, xdg-desktop-portal-hyprland | the shell itself, screen sharing |
 | pipewire, wireplumber, libpulse | sound, microphone, privacy indicators |
 | networkmanager | network in the bar |
+| git | download and updates |
 | jq, wl-clipboard, libnotify, python, psmisc | scripts, clipboard, notifications |
 | ttf-jetbrains-mono-nerd | icons (the UI font Terminus TTF ships with the shell in `fonts/`) |
 
