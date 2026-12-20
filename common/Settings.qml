@@ -22,6 +22,8 @@ Singleton {
         },
         // погода: mode auto — город по IP, manual — city (пример: "Berlin", "Москва")
         weather: { mode: "auto", city: "" },
+        // меню сети: куда пинговать — 1.1.1.1 / 8.8.8.8 / gateway (роутер) / custom (pingCustom: адрес или домен)
+        net: { ping: "1.1.1.1", pingCustom: "" },
         launcher: {
             wiki: true,       // Википедия и словарь в карточке
             calc: true,       // калькулятор (qalc)
@@ -55,11 +57,16 @@ Singleton {
     }
     function bar(key) { return get("bar", key) !== false; }
     // порядок модулей в правой части бара (слева направо)
-    readonly property var barKeys: ["cpu", "gpu", "ram", "layout", "bluetooth", "mic", "volume", "cava", "tray", "weather", "clock", "bell"]
+    readonly property var barKeys: ["cpu", "gpu", "ram", "layout", "net", "bluetooth", "mic", "volume", "cava", "tray", "weather", "clock", "bell"]
     readonly property var order: {
         const o = (data.bar && Array.isArray(data.bar.order) ? data.bar.order : []).filter(k => barKeys.includes(k));
         const out = o.filter((k, i) => o.indexOf(k) === i);
-        for (const k of barKeys) if (!out.includes(k)) out.push(k);
+        // новый ключ встаёт сразу за своим соседом из списка по умолчанию, а не в конец
+        barKeys.forEach((k, i) => {
+            if (out.includes(k)) return;
+            const prev = i > 0 ? out.indexOf(barKeys[i - 1]) : -1;
+            out.splice(prev + 1, 0, k);
+        });
         return out;
     }
     function move(key, d) {

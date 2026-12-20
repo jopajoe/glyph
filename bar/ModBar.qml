@@ -1,9 +1,9 @@
 // Quickshell: верхний бар.
 // Часть общей оболочки (shell.qml, запуск qs-run)
 // Слева: лого, воркспейсы Hyprland (клик переключает, колесо листает), активное окно.
-// По центру: cava. Справа: CPU, GPU, RAM, сеть, bluetooth, микрофон, громкость, трей, погода, дата и время.
+// По центру: cava. Справа: CPU, GPU, RAM, раскладка, сеть (nmcli: Wi-Fi, VPN), bluetooth, микрофон, громкость, трей, погода, дата и время.
 // Звук, трей, погода и календарь открывают ASCII-меню с анимацией.
-// IPC: qs ipc call bar open audio|calendar|weather|bluetooth   /   qs ipc call bar dict   /   qs ipc call bar trayMenu N
+// IPC: qs ipc call bar open audio|calendar|weather|bluetooth|net   /   qs ipc call bar dict   /   qs ipc call bar trayMenu N
 
 import QtQuick
 import QtQuick.Layouts
@@ -44,7 +44,7 @@ Scope {
     // меню, у которых после развёртки ASCII-рамка превращается в белую линию (пусто = выключено)
     // трей: эти значки видны всегда (id или его часть, без учёта регистра), остальные — в выдвижном ящике
     readonly property var trayPinned: ["telegram", "vesktop"]
-    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "dict", "pomo", "mixer", "theme", "screen", "sleep"]
+    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "sleep"]
     readonly property real cavaHeadroom: 0.95   // cava почти во всю свою высоту
 
     // ---- слип мод ----
@@ -431,7 +431,7 @@ Scope {
     function lcol(k) { return 2 * leftOrder.indexOf(k); }
     function col(k) { return 2 + 2 * barOrder.indexOf(k); }
     // группы: между соседями из одной группы разделителя нет (звук — одним блоком, погода с часами — тоже)
-    readonly property var barGroup: ({ bluetooth: "snd", mic: "snd", volume: "snd", cava: "snd", weather: "time", clock: "time", bell: "time" })
+    readonly property var barGroup: ({ net: "snd", bluetooth: "snd", mic: "snd", volume: "snd", cava: "snd", weather: "time", clock: "time", bell: "time" })
     function unitShown(k) {
         if (!Settings.bar(k)) return false;
         if (k === "bluetooth") return root.btAdapter !== null;
@@ -971,6 +971,195 @@ Scope {
         if (line) out.push((out.length ? ind : "") + line);
         return out;
     }
+
+    // ---- сеть (NetworkManager через nmcli): провод, Wi-Fi, VPN ----
+    property var netDevs: []          // [{ dev, type, state, conn }]
+    property var wifiList: []         // [{ ssid, signal, secure, inUse }], одна строка на сеть
+    property var netCons: []          // сохранённые подключения [{ name, type, active, dev }]
+    property bool wifiRadio: true
+    property string netIp: ""
+    property string netBusy: ""       // что сейчас делается: «connecting Home...»
+    property string netErr: ""
+    property string netPwFor: ""      // сеть, для которой вводится пароль
+    property bool wifiScanning: false
+    property real netRx: 0            // байт/с для активного устройства
+    property real netTx: 0
+    property var netPrev: null
+    readonly property var wifiDev: netDevs.find(d => d.type === "wifi") || null
+    readonly property var netMain: netDevs.find(d => d.type === "ethernet" && d.state === "connected")
+                                   || netDevs.find(d => d.type === "wifi" && d.state === "connected") || null
+    readonly property var wifiCur: wifiList.find(w => w.inUse) || null
+    // nmcli -t: поля через «:», внутри значения «:» и «\» экранированы обратной чертой
+    function nmSplit(line) {
+        const out = [];
+        let cur = "";
+        for (let i = 0; i < line.length; i++) {
+            const c = line[i];
+            if (c === "\\" && i + 1 < line.length) { cur += line[++i]; continue; }
+            if (c === ":") { out.push(cur); cur = ""; continue; }
+            cur += c;
+        }
+        out.push(cur);
+        return out;
+    }
+    Process {
+        id: nmProc
+        command: ["sh", "-c", 'echo "#dev"; nmcli -t -f DEVICE,TYPE,STATE,CONNECTION device; echo "#radio"; nmcli radio wifi; '
+            + 'echo "#wifi"; nmcli -t -f IN-USE,SSID,SIGNAL,SECURITY device wifi list --rescan no; '
+            + 'echo "#con"; nmcli -t -f NAME,TYPE,ACTIVE,DEVICE connection show; '
+            + 'echo "#ip"; ip -4 route get 1.1.1.1 2>/dev/null | sed -n "s/.* src \\([0-9.]*\\).*/\\1/p"']
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let sect = "";
+                const devs = [], wifi = {}, cons = [];
+                for (const l of this.text.split("\n")) {
+                    if (l.startsWith("#")) { sect = l.slice(1); continue; }
+                    if (!l.trim()) continue;
+                    if (sect === "dev") { const f = root.nmSplit(l); devs.push({ dev: f[0], type: f[1], state: f[2], conn: f[3] || "" }); }
+                    else if (sect === "radio") root.wifiRadio = l.trim() === "enabled";
+                    else if (sect === "wifi") {
+                        const f = root.nmSplit(l), ssid = f[1];
+                        if (!ssid) continue;
+                        const w = { ssid: ssid, signal: +f[2] || 0, secure: !!f[3] && f[3] !== "--", inUse: f[0] === "*" };
+                        const o = wifi[ssid];
+                        if (!o || w.inUse || (!o.inUse && w.signal > o.signal)) wifi[ssid] = w;
+                    }
+                    else if (sect === "con") { const f = root.nmSplit(l); cons.push({ name: f[0], type: f[1], active: f[2] === "yes", dev: f[3] || "" }); }
+                    else if (sect === "ip") root.netIp = l.trim();
+                }
+                root.netDevs = devs.filter(d => d.type !== "loopback");
+                root.wifiList = Object.values(wifi).sort((a, b) => (b.inUse - a.inUse) || (b.signal - a.signal));
+                root.netCons = cons;
+            }
+        }
+    }
+    function netRefresh() { if (nmProc.running) netAgain.restart(); else nmProc.running = true; }
+    Timer { id: netAgain; interval: 400; onTriggered: root.netRefresh() }
+    // события NetworkManager (подключилось, отвалилось, радио) — пересчёт с небольшой паузой
+    Process {
+        id: nmMonitor
+        running: true
+        command: ["nmcli", "monitor"]
+        stdout: SplitParser { onRead: _ => netDebounce.restart() }
+        onExited: nmMonitorRestart.restart()
+    }
+    Timer { id: nmMonitorRestart; interval: 5000; onTriggered: nmMonitor.running = true }
+    Timer { id: netDebounce; interval: 500; onTriggered: root.netRefresh() }
+    Component.onCompleted: netRefresh()
+    // действие nmcli: пока идёт — подпись в меню, ошибка — тоже в меню
+    Process {
+        id: nmAct
+        property string ssid: ""
+        stderr: StdioCollector { id: nmActErr }
+        onExited: code => {
+            const err = nmActErr.text.trim().split("\n").pop().replace(/^Error:\s*/, "");
+            root.netBusy = "";
+            if (code !== 0) {
+                // защищённая сеть без сохранённого пароля — спрашиваем его
+                if (ssid && /secrets were required|password|802-11-wireless-security/i.test(err)) root.netPwFor = ssid;
+                else root.netErr = err || "failed";
+            }
+            root.netRefresh();
+        }
+    }
+    function netRun(args, busy, ssid) {
+        if (nmAct.running) return;
+        netErr = ""; netBusy = busy || ""; nmAct.ssid = ssid || "";
+        nmAct.command = ["nmcli"].concat(args);
+        nmAct.running = true;
+    }
+    function wifiToggle() { netRun(["radio", "wifi", wifiRadio ? "off" : "on"], ""); }
+    function wifiRescan() {
+        wifiScanning = true;
+        Quickshell.execDetached(["nmcli", "device", "wifi", "rescan"]);
+        wifiScanDone.restart();
+    }
+    Timer { id: wifiScanDone; interval: 4000; onTriggered: { root.wifiScanning = false; root.netRefresh(); } }
+    function wifiConnect(w) {
+        netPwFor = "";
+        if (w.inUse) { if (wifiDev) netRun(["device", "disconnect", wifiDev.dev], "disconnecting..."); return; }
+        const saved = netCons.find(c => c.type === "802-11-wireless" && c.name === w.ssid);
+        if (saved) netRun(["connection", "up", "id", saved.name], "connecting " + w.ssid + "...", w.ssid);
+        // открытая сеть или уже знакомая NetworkManager — без пароля; не вышло — nmAct спросит пароль
+        else if (!w.secure) netRun(["device", "wifi", "connect", w.ssid], "connecting " + w.ssid + "...", w.ssid);
+        else netPwFor = w.ssid;
+    }
+    function wifiConnectPw(ssid, pw) {
+        netPwFor = "";
+        netRun(["device", "wifi", "connect", ssid, "password", pw], "connecting " + ssid + "...", "");
+    }
+    function netSettings() {
+        Quickshell.execDetached(["sh", "-c", 'command -v nm-connection-editor >/dev/null && exec nm-connection-editor; '
+            + 'exec sh "$1" nmtui', "sh", Quickshell.shellDir + "/common/term.sh"]);
+    }
+    // скорость: раз в 2 с (заодно история для графика)
+    Process {
+        id: netDevStat
+        command: ["cat", "/proc/net/dev"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const d = root.netMain;
+                if (!d) { root.netRx = 0; root.netTx = 0; root.netPrev = null; return; }
+                const l = this.text.split("\n").find(x => x.trim().startsWith(d.dev + ":"));
+                if (!l) return;
+                const f = l.split(":")[1].trim().split(/\s+/), now = Date.now(), rx = +f[0], tx = +f[8];
+                const p = root.netPrev;
+                if (p && p.dev === d.dev && now > p.t) {
+                    root.netRx = Math.max(0, (rx - p.rx) * 1000 / (now - p.t));
+                    root.netTx = Math.max(0, (tx - p.tx) * 1000 / (now - p.t));
+                    root.netRxHist = root.pushHist(root.netRxHist, root.netRx);
+                    root.netTxHist = root.pushHist(root.netTxHist, root.netTx);
+                }
+                root.netPrev = { dev: d.dev, t: now, rx: rx, tx: tx };
+            }
+        }
+    }
+    property var netRxHist: []        // байт/с, раз в 2 с (2 мин — как у CPU)
+    property var netTxHist: []
+    Timer {
+        interval: 2000; repeat: true; triggeredOnStart: true
+        running: Settings.bar("net")
+        onTriggered: netDevStat.running = true
+    }
+    // пинг — пока открыто меню сети. Куда: Settings net.ping (1.1.1.1 / 8.8.8.8 / gateway — роутер / custom)
+    property int netPing: -1          // мс; -1 — нет ответа / ещё не мерили
+    readonly property var pingOpts: ["1.1.1.1", "8.8.8.8", "gateway", "custom"]
+    readonly property string pingMode: Settings.get("net", "ping") || "1.1.1.1"
+    readonly property string pingHost: pingMode === "custom" ? (Settings.get("net", "pingCustom") || "").trim() : pingMode
+    readonly property string pingLabel: pingMode === "gateway" ? "router" : pingHost || "custom (not set)"
+    onPingHostChanged: netPing = -1
+    function pingNext() {   // клик в меню: следующий адрес по кругу (custom — только если задан)
+        let i = pingOpts.indexOf(pingMode);
+        do i = (i + 1) % pingOpts.length;
+        while (pingOpts[i] === "custom" && !(Settings.get("net", "pingCustom") || "").trim());
+        Settings.set("net", "ping", pingOpts[i]);
+    }
+    Process {
+        id: pingProc
+        command: ["sh", "-c", 'h=$1; [ "$h" = gateway ] && h=$(ip -4 route show default | awk "{print \\$3; exit}"); '
+            + '[ -n "$h" ] && exec ping -n -c 1 -W 1 -- "$h"', "sh", root.pingHost]
+        stdout: StdioCollector {
+            onStreamFinished: { const m = this.text.match(/time[=<]([\d.]+)/); root.netPing = m ? Math.round(+m[1]) : -1; }
+        }
+    }
+    // внешний IP и страна: видно, включён ли VPN. Спрашиваем при открытии меню и при смене подключения
+    property var netPub: null         // { ip, country }
+    property string netPubKey: ""
+    property real netPubAt: 0
+    readonly property string netKey: (netMain ? netMain.conn : "") + "|" + netCons.filter(c => c.active && (c.type === "vpn" || c.type === "wireguard")).map(c => c.name).join(",")
+    function netPubFetch() {
+        if (!netMain) { netPub = null; return; }
+        if (netPub && netPubKey === netKey && Date.now() - netPubAt < 300000) return;
+        const key = netKey;
+        netPubKey = key; netPubAt = Date.now();
+        getJson("https://ipwho.is/", d => { root.netPub = d.success ? { ip: d.ip, country: d.country } : null; },
+            () => getJson("https://get.geojs.io/v1/ip/geo.json", d => { root.netPub = { ip: d.ip, country: d.country || "" }; },
+                          () => { root.netPub = null; root.netPubAt = 0; }));
+    }
+    function fmtRate(b) {
+        return b >= 1048576 ? (b / 1048576).toFixed(1) + " MB/s" : b >= 1024 ? Math.round(b / 1024) + " KB/s" : Math.round(b) + " B/s";
+    }
+    function wifiBars(sig) { const n = Math.max(1, Math.ceil(sig / 25)); return "▂▄▆█".slice(0, n) + "·".repeat(4 - n); }
 
     // ---- bluetooth (BlueZ) ----
     readonly property var btAdapter: Bluetooth.defaultAdapter
@@ -1609,11 +1798,12 @@ Scope {
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
             Binding { target: bar.contentItem.layer; property: "enabled"; value: Theme.fxActive }
             // клавиатуру бар берёт только пока открыт словарь
-            WlrLayershell.keyboardFocus: dictOpen && !root.launcherOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: (dictOpen || netPwActive) && !root.launcherOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             // что сейчас открыто — пересчитывает refreshMenus()
             property bool menuOpen: false
             property bool dictOpen: false
             property bool btMenuOpen: false
+            property bool netMenuOpen: false
             property bool procOpen: false
             property bool pomoOpen: false
             property bool screenOpen: false
@@ -1807,6 +1997,7 @@ Scope {
                 menuOpen = vis.length > 0;
                 dictOpen = has("dict");
                 btMenuOpen = has("bluetooth");
+                netMenuOpen = has("net");
                 procOpen = has("cpu") || has("ram");
                 pomoOpen = has("pomo");
                 screenOpen = has("screen");
@@ -1998,6 +2189,29 @@ Scope {
 
             // поиск, включённый из меню, гасим при его закрытии
             onBtMenuOpenChanged: if (!btMenuOpen && root.btScanOwned) root.btScan(false)
+            // меню сети: при открытии — свежее состояние, скорость раз в секунду; закрыли — пароль забываем
+            onNetMenuOpenChanged: {
+                if (netMenuOpen) { root.netErr = ""; root.netPing = -1; root.netRefresh(); root.netPubFetch(); }
+                else root.netPwFor = "";
+            }
+            Timer { interval: 2000; repeat: true; triggeredOnStart: true; running: bar.netMenuOpen; onTriggered: pingProc.running = true }
+            Connections { target: root; function onNetKeyChanged() { if (bar.netMenuOpen) root.netPubFetch(); } }
+            // пароль Wi-Fi: невидимое поле, как у словаря; в меню — точками
+            readonly property bool netPwActive: netMenuOpen && root.netPwFor !== ""
+            property int netPwLen: 0
+            onNetPwActiveChanged: { netPwInput.text = ""; if (netPwActive) netPwInput.forceActiveFocus(); }
+            function netPwSubmit() { const pw = netPwInput.text; netPwInput.text = ""; if (pw) root.wifiConnectPw(root.netPwFor, pw); }
+            TextInput {
+                id: netPwInput
+                width: 1; height: 1
+                opacity: 0
+                activeFocusOnTab: false
+                echoMode: TextInput.Password
+                onTextChanged: bar.netPwLen = text.length
+                Keys.onReturnPressed: bar.netPwSubmit()
+                Keys.onEnterPressed: bar.netPwSubmit()
+                Keys.onEscapePressed: root.netPwFor = ""
+            }
 
             GlobalShortcut { appid: "qs"; name: "dict"; onPressed: bar.popupAt("dict", null, dictBtn) }
 
@@ -2203,6 +2417,7 @@ Scope {
                         case "sleep": return "SLEEP";
                         case "player": return root.player ? (root.player.identity || "PLAYER").toUpperCase() : "PLAYER";
                         case "bluetooth": return "BLUETOOTH";
+                        case "net": return "NETWORK";
                         case "pomo": return "POMODORO";
                         case "screen": return "SCREEN TIME";
                         case "privacy": return "PRIVACY";
@@ -2228,6 +2443,7 @@ Scope {
                         case "sleep": return sleepRows();
                         case "player": return playerRows();
                         case "bluetooth": return btRows();
+                        case "net": return netRows();
                         case "pomo": return pomoRows();
                         case "screen": return screenRows();
                         case "privacy": return privacyRows();
@@ -2558,6 +2774,72 @@ Scope {
                             ? "now " + (Theme.day ? "light" : "dark") + ", " + (Theme.day ? "dark" : "light") + " at " + Theme.fmtHour(Theme.day ? t : f)
                             : "schedule works in auto mode" });
                         out.push({ kind: "text", dim: true, label: "< > or wheel: 30 min" });
+                        return out;
+                    }
+
+                    // история скорости: 3 строки точек, масштаб — «круглый» пик: 1, 2, 5, 10… KB/s, потом MB/s
+                    function netHistory(vals, what) {
+                        const w = 34, rows = 3;
+                        const peak = Math.max(1024, ...vals.slice(-2 * w));
+                        const steps = [];
+                        for (const u of [1024, 1048576]) for (const k of [1, 2, 5, 10, 20, 50, 100, 200, 500]) steps.push(k * u);
+                        const scale = steps.find(x => x >= peak) || peak;
+                        const v = vals.map(x => Math.min(1, x / scale));
+                        const out = [{ kind: "head", label: what + " · 2 min · max " + root.fmtRate(scale) }];
+                        for (let r = rows - 1; r >= 0; r--) out.push(rich(root.graph(v, w, r, rows)));
+                        return out;
+                    }
+                    function netRows() {
+                        const out = [];
+                        const m = root.netMain;
+                        if (m) {
+                            const name = m.type === "wifi" ? m.conn : "ethernet";
+                            out.push({ kind: "text", label: name + (root.netIp ? "  " + root.netIp : "") });
+                            out.push({ kind: "text", label: root.netPub ? "public  " + root.netPub.ip + (root.netPub.country ? "  " + root.netPub.country : "")
+                                                                         : "public  ...", dim: true });
+                            out.push({ kind: "text", label: "↓ " + root.fmtRate(root.netRx).padEnd(11) + "↑ " + root.fmtRate(root.netTx) });
+                            // клик — следующий адрес для пинга (выбор и свой адрес — в настройках, раздел Network)
+                            out.push({ kind: "entry", label: "ping " + (root.netPing >= 0 ? root.netPing + " ms" : "-").padEnd(8) + root.pingLabel,
+                                       keep: true, act: () => root.pingNext() });
+                            for (const x of netHistory(root.netRxHist, "download")) out.push(x);
+                            for (const x of netHistory(root.netTxHist, "upload")) out.push(x);
+                        } else out.push({ kind: "text", label: "not connected", dim: true });
+                        if (root.netBusy) out.push({ kind: "text", label: root.netBusy, dim: true });
+                        if (root.netErr) out.push({ kind: "text", label: "! " + root.netErr });
+                        if (root.wifiDev) {
+                            out.push({ kind: "head", label: "wi-fi" });
+                            out.push({ kind: "entry", mark: root.wifiRadio ? "[x] " : "[ ] ", label: "power", keep: true, act: () => root.wifiToggle() });
+                            if (root.wifiRadio) {
+                                out.push({ kind: "entry", mark: root.wifiScanning ? "[x] " : "[ ] ", label: root.wifiScanning ? "scan  searching..." : "scan",
+                                           keep: true, enabled: !root.wifiScanning, act: () => root.wifiRescan() });
+                                if (root.netPwFor) {
+                                    out.push({ kind: "text", label: "password for " + root.netPwFor + ":" });
+                                    out.push({ kind: "text", label: "> " + "•".repeat(bar.netPwLen) + "_" });
+                                    out.push({ kind: "entry", label: "connect", keep: true, enabled: bar.netPwLen > 0, act: () => bar.netPwSubmit() });
+                                    out.push({ kind: "entry", label: "cancel", keep: true, act: () => root.netPwFor = "" });
+                                }
+                                if (!root.wifiList.length) out.push({ kind: "text", label: "no networks found", dim: true });
+                                for (const w0 of root.wifiList.slice(0, 12)) {
+                                    const w = w0;
+                                    let s = w.ssid.length > 22 ? w.ssid.slice(0, 21) + "…" : w.ssid;
+                                    out.push({ kind: "entry", mark: w.inUse ? "(*) " : "( ) ",
+                                               label: s.padEnd(23) + root.wifiBars(w.signal) + (w.secure ? "" : "  open"),
+                                               keep: true, enabled: !root.netBusy, act: () => root.wifiConnect(w) });
+                                }
+                            }
+                        }
+                        const vpns = root.netCons.filter(c => c.type === "vpn" || c.type === "wireguard");
+                        if (vpns.length) {
+                            out.push({ kind: "head", label: "vpn" });
+                            for (const c0 of vpns) {
+                                const c = c0;
+                                out.push({ kind: "entry", mark: c.active ? "(*) " : "( ) ", label: c.name, keep: true, enabled: !root.netBusy,
+                                           act: () => root.netRun(["connection", c.active ? "down" : "up", "id", c.name],
+                                                                  (c.active ? "disconnecting " : "connecting ") + c.name + "...") });
+                            }
+                        }
+                        out.push({ kind: "sep" });
+                        out.push({ kind: "entry", label: "network settings...", act: () => root.netSettings() });
                         return out;
                     }
 
@@ -4380,6 +4662,41 @@ Scope {
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: if (root.mainKb) Quickshell.execDetached(["hyprctl", "switchxkblayout", root.mainKb, "next"])
+                    }
+                }
+
+                // сеть: ЛКМ меню, ПКМ Wi-Fi вкл/выкл. Значок — провод, сила сигнала Wi-Fi или «нет сети» (серый)
+                Item {
+                    id: netBtn
+                    HoverHandler { id: netBtn_hv }
+                    opacity: netBtn_hv.hovered ? 1 : root.restOp
+                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                    Layout.row: 0; Layout.column: root.col("net")
+                    visible: Settings.bar("net")
+                    implicitWidth: 14
+                    implicitHeight: 22
+                    Glyph {
+                        readonly property var m: root.netMain
+                        readonly property int sig: root.wifiCur ? root.wifiCur.signal : 0
+                        readonly property int cp: m && m.type === "ethernet" ? 0xF0200
+                            : m ? (sig > 75 ? 0xF0928 : sig > 50 ? 0xF0925 : sig > 25 ? 0xF0922 : 0xF091F)
+                            : root.wifiDev && !root.wifiRadio ? 0xF05AA : 0xF092E
+                        anchors.centerIn: parent
+                        font.pixelSize: 14
+                        text: String.fromCodePoint(cp)
+                        color: !m ? root.dimColor : netMouse.containsMouse ? "#ffffff" : root.fgColor
+                        Behavior on color { ColorAnimation { duration: 200 } }
+                    }
+                    MouseArea {
+                        id: netMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) { if (root.wifiDev) root.wifiToggle(); }
+                            else bar.popupAt("net", null, netBtn);
+                        }
                     }
                 }
 

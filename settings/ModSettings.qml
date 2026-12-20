@@ -59,7 +59,7 @@ Scope {
     }
 
     // строки: заголовки разделов, переключатели и ползунки
-    readonly property var names: ({ cpu: "CPU", gpu: "GPU", ram: "RAM", layout: "keyboard layout", bluetooth: "bluetooth",
+    readonly property var names: ({ cpu: "CPU", gpu: "GPU", ram: "RAM", layout: "keyboard layout", net: "network", bluetooth: "bluetooth",
         mic: "microphone", volume: "volume", cava: "visualizer (cava)", tray: "tray", weather: "weather",
         clock: "date & time", bell: "notifications",
         arch: "arch menu", dict: "dictionary", ai: "AI chat", pomo: "pomodoro", screen: "screen time", theme: "theme",
@@ -101,6 +101,9 @@ Scope {
             { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather menu backdrop" },
             { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" } ] },
+        { cat: "system", label: "Network", hint: "ping in the network menu", rows: [
+            { kind: "ch", sect: "net", key: "ping", label: "ping", opts: ["1.1.1.1", "8.8.8.8", "gateway", "custom"] },
+            { kind: "txt", sect: "net", key: "pingCustom", label: "  host", dep: "ping=custom", placeholder: "example.com, 192.168.1.1…" } ] },
         { cat: "system", label: "Weather", hint: "where to show weather for", rows: [
             { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
             { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Tokyo…" } ] },
