@@ -33,7 +33,7 @@ Singleton {
             ai: true,         // вопрос ИИ: префикс «ai » или «?»
             aiProvider: "",   // "claude" | "local" ("" — ещё не настроен)
             aiModel: "",
-            pos: "center",    // center — по центру экрана, custom — по x/y (px)
+            pos: "center",    // center / top / bottom — по центру по горизонтали; custom — по x/y (px)
             x: 0, y: 0
         },
         // бар на пустом воркспейсе: compact — плашка по центру (раздвигается при наведении),

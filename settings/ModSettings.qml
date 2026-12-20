@@ -129,7 +129,7 @@ Scope {
             { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
             { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Tokyo…" } ] },
         { cat: "apps", label: "Launcher", hint: "what search can do and where it opens", rows: [
-            { kind: "ch", sect: "launcher", key: "pos", label: "position", opts: ["center", "custom"] },
+            { kind: "ch", sect: "launcher", key: "pos", label: "position", opts: ["center", "top", "bottom", "custom"] },
             { kind: "txt", sect: "launcher", key: "x", label: "  x, px", dep: "pos=custom", placeholder: "from the left edge", num: true },
             { kind: "txt", sect: "launcher", key: "y", label: "  y, px", dep: "pos=custom", placeholder: "from the top edge", num: true },
             { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary" },

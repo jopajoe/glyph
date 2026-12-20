@@ -2045,13 +2045,17 @@ Scope {
                 ? Math.max(0, Math.min(box.extraCap, dictText.implicitHeight + 8 - root.visRows * win.lh)) : 0
             property real extraH: extraWant
             Behavior on extraH { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-            // место из настроек: center — по центру экрана, custom — x/y в пикселях от левого верхнего угла
-            readonly property bool customPos: Settings.launcher("pos") === "custom"
+            // место из настроек: center / top (на 22% высоты) / bottom — по центру по горизонтали,
+            // custom — x/y в пикселях от левого верхнего угла
+            readonly property string posMode: String(Settings.launcher("pos") || "center")
+            readonly property bool customPos: posMode === "custom"
             x: customPos ? Math.round(Math.max(0, Math.min(parent.width - width, Number(Settings.launcher("x")) || 0)))
                          : Math.round((parent.width - width) / 2)
             // если там окна бара/уведомления — встаёт под ними (но не ниже края экрана)
             readonly property real baseY: customPos ? Math.round(Number(Settings.launcher("y")) || 0)
-                                                    : Math.round((parent.height - baseH) / 2)
+                : posMode === "top" ? Math.round(parent.height * 0.22)
+                : posMode === "bottom" ? Math.round(parent.height * 0.92 - baseH)
+                : Math.round((parent.height - baseH) / 2)
             readonly property real wantY: {
                 let y = baseY;
                 if (win.screen !== Quickshell.screens[0]) return y;
