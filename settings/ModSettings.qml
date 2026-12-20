@@ -96,6 +96,12 @@ Scope {
             }
         }
     }
+    // выбор картинки для бара (zenity; если его нет — путь можно вписать строкой ниже)
+    Process {
+        id: imgPick
+        command: ["zenity", "--file-selection", "--title=Bar image", "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.gif *.bmp"]
+        stdout: StdioCollector { onStreamFinished: { const p = text.trim(); if (p) Settings.set("barImg", "path", p); } }
+    }
     readonly property var sections: [
         { cat: "bar", label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
         { cat: "bar", label: "Left", hint: "left side of the bar", rows: groupRows("left") },
@@ -119,6 +125,15 @@ Scope {
             { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line" },
             { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation" } ] },
+        { cat: "look", label: "Bar image", hint: "picture in the middle of the bar", rows: [
+            { kind: "act", label: "choose image…", act: "barImgPick", valueText: () => { const p = String(Settings.get("barImg", "path") || ""); return p ? p.split("/").pop() : "none"; } },
+            { kind: "txt", sect: "barImg", key: "path", label: "  path", placeholder: "/path/to/image.png" },
+            { kind: "sl", sect: "barImg", key: "width", label: "width", from: 100, to: 2560, step: 20 },
+            { kind: "sl", sect: "barImg", key: "x", label: "position x", from: -1, to: 1, step: 0.02 },
+            { kind: "sl", sect: "barImg", key: "y", label: "visible part (top → bottom)", from: 0, to: 1, step: 0.02 },
+            { kind: "sl", sect: "barImg", key: "fade", label: "side fade", from: 0, to: 0.5, step: 0.02 },
+            { kind: "sl", sect: "barImg", key: "opacity", label: "opacity", from: 0, to: 1, step: 0.05 },
+            { kind: "act", label: "remove image", act: "barImgClear" } ] },
         { cat: "look", label: "Fonts", hint: "fonts of the whole shell", rows: [
             { kind: "ch", sect: "look", key: "mono", label: "main (monospace)", opts: root.monoFonts },
             { kind: "ch", sect: "look", key: "serif", label: "headings & dictionary", opts: root.allFonts } ] },
@@ -167,6 +182,8 @@ Scope {
     function valueOf(r) { return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key); }
     function runAct(r) {
         if (r.act === "aiSetup") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "setup"]); }
+        else if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — иначе диалог под ним
+        else if (r.act === "barImgClear") Settings.set("barImg", "path", "");
         else if (r.act === "aiOpen") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "open"]); }
     }
     function on(r) { return valueOf(r) !== false; }

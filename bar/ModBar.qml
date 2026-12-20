@@ -1793,6 +1793,35 @@ Scope {
             WlrLayershell.namespace: "qs-bar"
             // фон внутри contentItem — чтобы его тоже перекрашивала тема
             Rectangle { anchors.fill: parent; z: -100; color: root.bgColor }
+            // картинка по центру бара (Settings > Bar image): ширина, сдвиг по x, какая часть по высоте, фейд по бокам, прозрачность
+            Item {
+                id: barImg
+                z: -99
+                readonly property string src: String(Settings.get("barImg", "path") || "").trim()
+                visible: src !== "" && bi.status === Image.Ready
+                width: Math.round(Math.min(parent.width, Number(Settings.get("barImg", "width")) || 600))
+                height: parent.height
+                x: Math.round((parent.width - width) / 2 + (Number(Settings.get("barImg", "x")) || 0) * (parent.width - width) / 2)
+                clip: true
+                opacity: Number(Settings.get("barImg", "opacity") ?? 0.6)
+                Image {
+                    id: bi
+                    source: barImg.src === "" ? "" : "file://" + barImg.src.replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
+                    asynchronous: true
+                    sourceSize.width: Math.min(2560, barImg.width * 2)
+                    smooth: true
+                    mipmap: true
+                    width: barImg.width
+                    height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : parent.height
+                    // 0 — верх картинки, 1 — низ: какую полосу видно в баре
+                    y: -Math.round(Math.max(0, height - barImg.height) * Math.max(0, Math.min(1, Number(Settings.get("barImg", "y") ?? 0.5))))
+                }
+                layer.enabled: true
+                layer.effect: ShaderEffect {
+                    property real fade: Math.max(0, Math.min(0.5, Number(Settings.get("barImg", "fade") ?? 0.3)))
+                    fragmentShader: Qt.resolvedUrl("../common/edgefade.frag.qsb")
+                }
+            }
             // светлая тема / переход: шейдер на всё содержимое окна (common/Theme.qml)
             Component { id: barFx; ThemeFx { itemX: 0; screenW: bar.width } }
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
