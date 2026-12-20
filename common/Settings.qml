@@ -27,7 +27,7 @@ Singleton {
         // меню сети: куда пинговать — 1.1.1.1 / 8.8.8.8 / gateway (роутер) / custom (pingCustom: адрес или домен)
         net: { ping: "1.1.1.1", pingCustom: "" },
         // картинка по центру бара
-        barImg: { path: "", width: 600, zoom: 1, x: 0, y: 0.5, fade: 0.3, opacity: 0.6 },
+        barImg: { path: "", zoom: 1, x: 0, y: 0.5, fade: 0.3, opacity: 0.6 },
         launcher: {
             wiki: true,       // Википедия и словарь в карточке
             calc: true,       // калькулятор (qalc)

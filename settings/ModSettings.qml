@@ -129,8 +129,7 @@ Scope {
         { cat: "look", label: "Bar image", hint: "picture in the middle of the bar", rows: [
             { kind: "act", label: "choose image…", act: "barImgPick", valueText: () => { const p = String(Settings.get("barImg", "path") || ""); return p ? p.split("/").pop() : "none"; } },
             { kind: "txt", sect: "barImg", key: "path", label: "  path", placeholder: "/path/to/image.png" },
-            { kind: "sl", sect: "barImg", key: "width", label: "width", from: 100, to: 2560, step: 20 },
-            { kind: "sl", sect: "barImg", key: "zoom", label: "size (zoom)", from: 0.2, to: 5, step: 0.05 },
+            { kind: "sl", sect: "barImg", key: "zoom", label: "size", from: 0.2, to: 4.25, step: 0.05 },
             { kind: "sl", sect: "barImg", key: "x", label: "position x", from: -1, to: 1, step: 0.02 },
             { kind: "sl", sect: "barImg", key: "y", label: "visible part (top → bottom)", from: 0, to: 1, step: 0.02 },
             { kind: "sl", sect: "barImg", key: "fade", label: "side fade", from: 0, to: 0.5, step: 0.02 },
@@ -562,7 +561,9 @@ Scope {
                                     Text {
                                         required property int modelData
                                         anchors.verticalCenter: parent.verticalCenter
-                                        width: modelData === 0 ? 9 * 9 : implicitWidth
+                                        // длинные значения (названия шрифтов) — шире, но не больше 30 символов, дальше «…»
+                                        width: modelData === 0 ? Math.min(30 * 9, Math.max(9 * 9, implicitWidth)) : implicitWidth
+                                        elide: modelData === 0 ? Text.ElideRight : Text.ElideNone
                                         horizontalAlignment: Text.AlignHCenter
                                         text: modelData < 0 ? "‹" : modelData > 0 ? "›" : root.scr(chRow.val, chRow.g)
                                         color: modelData === 0 ? (row.cur ? "#ffffff" : root.fgColor) : chMa.containsMouse ? "#ffffff" : row.cur ? root.fgColor : root.dimColor

@@ -1799,7 +1799,9 @@ Scope {
                 z: -99
                 readonly property string src: String(Settings.get("barImg", "path") || "").trim()
                 visible: src !== "" && bi.status === Image.Ready
-                width: Math.round(Math.min(parent.width, Number(Settings.get("barImg", "width")) || 600))
+                // размер (zoom) — ширина картинки; полоса в баре ровно по картинке
+                readonly property real zoom: Math.max(0.2, Math.min(8, Number(Settings.get("barImg", "zoom")) || 1))
+                width: Math.round(Math.min(parent.width, 600 * zoom))
                 height: parent.height
                 x: Math.round((parent.width - width) / 2 + (Number(Settings.get("barImg", "x")) || 0) * (parent.width - width) / 2)
                 clip: true
@@ -1808,12 +1810,10 @@ Scope {
                     id: bi
                     source: barImg.src === "" ? "" : "file://" + barImg.src.replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
                     asynchronous: true
-                    readonly property real zoom: Math.max(0.2, Math.min(8, Number(Settings.get("barImg", "zoom")) || 1))
-                    sourceSize.width: Math.min(4096, Math.round(barImg.width * zoom * 2))
+                    sourceSize.width: Math.min(4096, Math.round(barImg.width * 2))
                     smooth: true
                     mipmap: true
-                    width: Math.round(barImg.width * zoom)
-                    x: Math.round((barImg.width - width) / 2)
+                    width: barImg.width
                     height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : parent.height
                     // 0 — верх картинки, 1 — низ: какую полосу видно в баре
                     y: -Math.round(Math.max(0, height - barImg.height) * Math.max(0, Math.min(1, Number(Settings.get("barImg", "y") ?? 0.5))))
@@ -2589,6 +2589,21 @@ Scope {
                             return hesc(menuPopup.scramble(part, p));
                         }).join("");
                     }
+                    // жадный перенос слов по ширине (шрифт словаря, 32 px): [[слово, ...], ...]
+                    FontMetrics { id: dictFm; font.family: Settings.serif; font.pixelSize: 32 }
+                    function wrapWords(words, w) {
+                        const sep = dictFm.advanceWidth(" · ");
+                        const lines = [];
+                        let cur = [], cw = 0;
+                        for (const x of words) {
+                            const ww = dictFm.advanceWidth(x);
+                            if (cur.length && cw + sep + ww > w) { lines.push(cur); cur = []; cw = 0; }
+                            cw += (cur.length ? sep : 0) + ww;
+                            cur.push(x);
+                        }
+                        if (cur.length) lines.push(cur);
+                        return lines;
+                    }
                     function hesc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
                     // в примере искомое слово — полужирным
                     function markWord(ex, w) {
@@ -2635,8 +2650,11 @@ Scope {
                             const h = root.dictHistory.slice(0, 12);
                             if (h.length) {
                                 out.push({ t: "Recent", caps: true, size: 12, color: dim, top: 2, gap: 2 });
-                                out.push({ html: h.map(w => lk(w, "", fg)).join("<font color='" + dim + "'>&nbsp;· </font>"),
-                                           plain: h.join(" · "), size: 16, color: fg, gap: 6 });
+                                // строки разбиты заранее по ширине окна: при проявлении шум уже другой ширины
+                                // и при обычном переносе слова перескакивали бы со строки на строку
+                                const sepH = "<font color='" + dim + "'>&nbsp;· </font>";
+                                out.push({ html: wrapWords(h, dictLayer.width - 6).map(l => l.map(w => lk(w, "", fg)).join(sepH)).join("<br>"),
+                                           plain: h.join(" · "), size: 16, color: fg, gap: 6, nowrap: true });
                                 out.push({ sep: true });
                             }
                             out.push({ t: "tab/shift+tab: language   alt+s: ↔ direction   ↑↓: history   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true });
@@ -3803,7 +3821,7 @@ Scope {
                                     id: blkFinal
                                     visible: false
                                     width: blkText.width
-                                    wrapMode: Text.Wrap
+                                    wrapMode: blk.b.nowrap ? Text.NoWrap : Text.Wrap
                                     textFormat: (!!blk.b.html || !blkText.mono && !blkText.small) ? Text.RichText : Text.PlainText
                                     text: blk.b.sep ? "" : textFormat === Text.RichText ? Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16) : (blk.b.t || "")
                                     font: blkText.font
@@ -3818,7 +3836,7 @@ Scope {
                                     x: Math.round((blk.b.indent || 0) + (blk.b.num ? 28 : 0))
                                     y: blk.b.top || 0
                                     width: parent.width - x
-                                    wrapMode: Text.Wrap
+                                    wrapMode: blk.b.nowrap ? Text.NoWrap : Text.Wrap
                                     readonly property bool mono: blk.b.f === "mono"
                                     readonly property bool small: dictLayer.small(blk.b)
                                     // html-блоки шумят прямо в разметке (scrambleRich): шрифты и переносы — как у готового текста
