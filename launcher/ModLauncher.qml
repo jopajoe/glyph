@@ -6,7 +6,8 @@
 // первые буквы слов («vsc» = Visual Studio Code) и пропущенные буквы. Без запроса — сначала самые запускаемые.
 // Калькулятор: "2+2*3", "sqrt 2", "15% * 200", "=pi" — ответ первой строкой, Enter копирует.
 // Валюты: "100 usd", "100 usd rub", "100$ в рублях", "€20 to rsd" — курсы open.er-api.com (кэш 6 ч).
-// Клавиши: стрелки / Tab — выбор, Enter — запустить, Backspace — стереть (Ctrl — всё),
+// Клавиши: ↑/↓ / Tab — выбор, Enter — запустить, Backspace — стереть (Ctrl — всё),
+// ←/→ — курсор (Ctrl — по словам, Shift — выделение), Home/End, Ctrl+A/C/X/V — выделить/копировать/вырезать/вставить,
 // Esc — очистить запрос, потом закрыть. Мышь: наведение выбирает, клик запускает, колесо листает.
 
 import QtQuick
@@ -1106,7 +1107,27 @@ Scope {
         }
     }
     // ---- просмотр картинки: по центру экрана, фон затемнён и размыт; клик в любом месте / Esc — закрыть ----
-    property bool queryAll: false         // Ctrl+A: весь запрос выделен
+    // ---- редактирование запроса: курсор, выделение (Shift+стрелки, Ctrl+A) ----
+    property int cur: 0                   // позиция курсора в query
+    property int anc: -1                  // второй конец выделения; -1 — ничего не выделено
+    property bool editing: false          // query меняется клавишами — курсор не прыгает в конец
+    readonly property bool hasSel: anc >= 0 && anc !== cur
+    readonly property int selA: Math.min(anc, cur)
+    readonly property int selB: Math.max(anc, cur)
+    readonly property bool queryAll: hasSel && selA === 0 && selB === query.length   // Ctrl+A: весь запрос выделен
+    function edit(t, c) { editing = true; query = t; editing = false; cur = Math.max(0, Math.min(t.length, c)); anc = -1; }
+    function insertText(t) {
+        if (hasSel) edit(query.slice(0, selA) + t + query.slice(selB), selA + t.length);
+        else edit(query.slice(0, cur) + t + query.slice(cur), cur + t.length);
+    }
+    function cutSel() { if (hasSel) edit(query.slice(0, selA) + query.slice(selB), selA); }
+    function wordLeft(i) { while (i > 0 && query[i - 1] === " ") i--; while (i > 0 && query[i - 1] !== " ") i--; return i; }
+    function wordRight(i) { const n = query.length; while (i < n && query[i] === " ") i++; while (i < n && query[i] !== " ") i++; return i; }
+    function moveCur(to, extend) {
+        if (extend) { if (anc < 0) anc = cur; }
+        else anc = -1;
+        cur = Math.max(0, Math.min(query.length, to));
+    }
     // Ctrl+C / Ctrl+V. Ctrl+C копирует: выделенный запрос → ответ ИИ → значение строки (калькулятор, символ) → запрос.
     // Ключ API (шаг мастера ИИ) не копируется никогда.
     property string flash: ""             // «copied» / «pasted» на месте заголовка рамки
@@ -1119,7 +1140,7 @@ Scope {
     property Item keysItem: null           // обработчик клавиш лаунчера — сюда SelText пересылает нажатия            // текст, выделенный мышью в карточке (статья, словарь, ответ ИИ)
     function copyText() {
         if (aiStep === "key") return "";
-        if (queryAll && query) return query;
+        if (hasSel) return query.slice(selA, selB);
         if (cardSel) return cardSel;
         if (aiPane && aiText) return aiText;
         const r = results[sel];
@@ -1139,8 +1160,7 @@ Scope {
             onStreamFinished: {
                 const t = this.text.replace(/\r?\n/g, " ").slice(0, 4000);
                 if (!t) return;
-                root.query = root.queryAll ? t : root.query + t;
-                root.queryAll = false;
+                root.insertText(t);
                 root.flash = "pasted"; flashOff.restart();
             }
         }
@@ -1535,7 +1555,7 @@ Scope {
     // новый запрос/открытие — список встаёт в начало сразу, без проезда строк
     property bool jump: false
     onQueryChanged: {
-        if (!query) queryAll = false;
+        if (!editing) { cur = query.length; anc = -1; }   // запрос сменился не с клавиатуры — курсор в конец
         jump = true; sel = 0; top = 0; jump = false;
         dictWant = mode === "" && !aiQuery && !aiStep && Settings.launcher("wiki") !== false && !parseColor(query.trim()) ? dictWord(query) : "";
         dictDelay.restart();
@@ -1763,7 +1783,7 @@ Scope {
         }
     }
     onOpenChanged: {
-        queryAll = false;
+        anc = -1; cur = query.length;
         if (open) aiRefreshStatus();
         if (open) dropTimer.stop(); else dropTimer.restart();
         if (!open) lightbox = null;
@@ -1817,19 +1837,25 @@ Scope {
                 if (k === Qt.Key_Shift) { if (!ev.isAutoRepeat && !root.shiftHeld) { root.shiftArmed = true; shiftHold.restart(); } }
                 else if (root.shiftArmed && !root.shiftHeld) { root.shiftArmed = false; shiftHold.stop(); }   // Shift+буква — просто заглавная
                 else if (root.shiftHeld && ev.text && ev.text.length === 1 && ev.text > " ") root.shiftOff();   // начали печатать
-                // Ctrl+A — выделить весь запрос; дальше буква заменяет его, Backspace/Delete — стирают, остальное снимает выделение
-                if (k === Qt.Key_A && (ev.modifiers & Qt.ControlModifier)) { root.queryAll = root.query.length > 0; ev.accepted = true; return; }
-                if ((k === Qt.Key_C || k === Qt.Key_Insert) && (ev.modifiers & Qt.ControlModifier)) { root.doCopy(); ev.accepted = true; return; }
-                if ((k === Qt.Key_V && (ev.modifiers & Qt.ControlModifier)) || (k === Qt.Key_Insert && (ev.modifiers & Qt.ShiftModifier))) {
+                const ctrl = (ev.modifiers & Qt.ControlModifier) !== 0, shift = (ev.modifiers & Qt.ShiftModifier) !== 0;
+                // строка ввода: Ctrl+A — выделить всё, Shift+←/→/Home/End — выделение, Ctrl+←/→ — по словам;
+                // Ctrl+C копирует выделенное (без выделения — результат строки), Ctrl+X вырезает; буква/вставка заменяют выделенное
+                if (k === Qt.Key_A && ctrl) { if (root.query.length) { root.anc = 0; root.cur = root.query.length; } ev.accepted = true; return; }
+                if ((k === Qt.Key_C || k === Qt.Key_Insert) && ctrl) { root.doCopy(); ev.accepted = true; return; }
+                if (k === Qt.Key_X && ctrl) { if (root.hasSel && root.aiStep !== "key") { root.doCopy(); root.cutSel(); } root.blinkOn = true; ev.accepted = true; return; }
+                if ((k === Qt.Key_V && ctrl) || (k === Qt.Key_Insert && shift)) {
                     pasteProc.running = true; root.blinkOn = true; ev.accepted = true; return;
                 }
-                if (root.queryAll && k !== Qt.Key_Shift && k !== Qt.Key_Control && k !== Qt.Key_Alt && k !== Qt.Key_Meta) {
-                    root.queryAll = false;
-                    if (k === Qt.Key_Backspace || k === Qt.Key_Delete) { root.query = ""; root.blinkOn = true; ev.accepted = true; return; }
-                    if (ev.text && ev.text.length === 1 && ev.text >= " " && !(ev.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
-                        root.query = ev.text; root.blinkOn = true; ev.accepted = true; return;
-                    }
+                if (!root.lightbox && (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Home || k === Qt.Key_End)) {
+                    const c = root.cur;
+                    if (!shift && root.hasSel && (k === Qt.Key_Left || k === Qt.Key_Right)) root.moveCur(k === Qt.Key_Left ? root.selA : root.selB, false);
+                    else root.moveCur(k === Qt.Key_Home ? 0 : k === Qt.Key_End ? root.query.length
+                                      : k === Qt.Key_Left ? (ctrl ? root.wordLeft(c) : c - 1) : (ctrl ? root.wordRight(c) : c + 1), shift);
+                    root.blinkOn = true; ev.accepted = true; return;
                 }
+                // прочие клавиши (стрелки по списку, Enter, Esc…) снимают выделение
+                if (root.hasSel && k !== Qt.Key_Shift && k !== Qt.Key_Control && k !== Qt.Key_Alt && k !== Qt.Key_Meta
+                    && k !== Qt.Key_Backspace && k !== Qt.Key_Delete && !(ev.text && ev.text >= " " && !ctrl)) root.anc = -1;
                 if (root.lightbox && (k === Qt.Key_Plus || k === Qt.Key_Equal)) { lb.zoomAt(lb.zoom * 1.5, lb.width / 2, lb.height / 2); ev.accepted = true; return; }
                 if (root.lightbox && k === Qt.Key_Minus) { lb.zoomAt(lb.zoom / 1.5, lb.width / 2, lb.height / 2); ev.accepted = true; return; }
                 if (root.lightbox && k === Qt.Key_0) { lb.resetZoom(true); ev.accepted = true; return; }
@@ -1843,11 +1869,18 @@ Scope {
                 else if (k === Qt.Key_Down || k === Qt.Key_Tab) root.moveSel(1);
                 else if (k === Qt.Key_PageUp) root.moveSel(-root.visRows, false);
                 else if (k === Qt.Key_PageDown) root.moveSel(root.visRows, false);
-                else if (k === Qt.Key_Delete) root.deleteSel();
-                else if (k === Qt.Key_Backspace)
-                    root.query = (ev.modifiers & Qt.ControlModifier) ? "" : root.query.slice(0, -1);
+                else if (k === Qt.Key_Delete) {   // в конце строки — как раньше: удалить выбранную строку списка (буфер и т.п.)
+                    if (root.hasSel) root.cutSel();
+                    else if (root.cur < root.query.length) root.edit(root.query.slice(0, root.cur) + root.query.slice(root.cur + 1), root.cur);
+                    else root.deleteSel();
+                }
+                else if (k === Qt.Key_Backspace) {
+                    if (ctrl) root.edit("", 0);
+                    else if (root.hasSel) root.cutSel();
+                    else if (root.cur > 0) root.edit(root.query.slice(0, root.cur - 1) + root.query.slice(root.cur), root.cur - 1);
+                }
                 else if (ev.text && ev.text.length === 1 && ev.text >= " " && !(ev.modifiers & (Qt.ControlModifier | Qt.AltModifier)))
-                    root.query += ev.text;
+                    root.insertText(ev.text);
                 else return;
                 root.blinkOn = true;
                 ev.accepted = true;
@@ -2107,12 +2140,15 @@ Scope {
                     color: root.dimColor
                 }
                 Label { id: qMeasure; visible: false; text: root.queryShown }
-                Rectangle {   // выделение всего запроса (Ctrl+A): растекается слева направо, снимается — сжимается
+                Label { id: curMeasure; visible: false; text: root.queryShown.slice(0, root.cur) }
+                Label { id: selAMeasure; visible: false; text: root.queryShown.slice(0, root.hasSel ? root.selA : root.cur) }
+                Label { id: selBMeasure; visible: false; text: root.queryShown.slice(0, root.hasSel ? root.selB : root.cur) }
+                Rectangle {   // выделение (Ctrl+A / Shift+стрелки): растекается, снимается — сжимается
                     visible: width > 0.5
-                    x: prompt.implicitWidth - 1
+                    x: prompt.implicitWidth - 1 + selAMeasure.implicitWidth
                     anchors.verticalCenter: parent.verticalCenter
-                    width: root.queryAll ? qMeasure.implicitWidth + 2 : 0
-                    Behavior on width { NumberAnimation { duration: root.queryAll ? 180 : 120; easing.type: Easing.OutCubic } }
+                    width: root.hasSel ? selBMeasure.implicitWidth - selAMeasure.implicitWidth + 2 : 0
+                    Behavior on width { NumberAnimation { duration: root.hasSel ? 180 : 120; easing.type: Easing.OutCubic } }
                     height: probe.implicitHeight
                     color: "#55ffffff"
                 }
@@ -2138,14 +2174,19 @@ Scope {
                         onClicked: root.updApply()
                     }
                 }
-                Rectangle {   // блочный курсор
+                Rectangle {   // блочный курсор; буква под ним рисуется поверх, цветом фона
                     visible: root.blinkOn && root.open
-                    x: prompt.implicitWidth + qMeasure.implicitWidth
+                    x: prompt.implicitWidth + curMeasure.implicitWidth
                     Behavior on x { NumberAnimation { duration: 70; easing.type: Easing.OutCubic } }   // курсор доезжает, а не прыгает
                     anchors.verticalCenter: parent.verticalCenter
                     width: win.cw
                     height: probe.implicitHeight
                     color: root.fgColor
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: root.queryShown.charAt(root.cur)
+                        color: "#000000"
+                    }
                 }
                 Rectangle {   // линия под поиском
                     anchors.bottom: parent.bottom
