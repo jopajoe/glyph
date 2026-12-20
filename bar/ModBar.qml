@@ -1808,10 +1808,12 @@ Scope {
                     id: bi
                     source: barImg.src === "" ? "" : "file://" + barImg.src.replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
                     asynchronous: true
-                    sourceSize.width: Math.min(2560, barImg.width * 2)
+                    readonly property real zoom: Math.max(0.2, Math.min(8, Number(Settings.get("barImg", "zoom")) || 1))
+                    sourceSize.width: Math.min(4096, Math.round(barImg.width * zoom * 2))
                     smooth: true
                     mipmap: true
-                    width: barImg.width
+                    width: Math.round(barImg.width * zoom)
+                    x: Math.round((barImg.width - width) / 2)
                     height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : parent.height
                     // 0 — верх картинки, 1 — низ: какую полосу видно в баре
                     y: -Math.round(Math.max(0, height - barImg.height) * Math.max(0, Math.min(1, Number(Settings.get("barImg", "y") ?? 0.5))))

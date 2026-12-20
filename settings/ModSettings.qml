@@ -101,6 +101,7 @@ Scope {
         id: imgPick
         command: ["zenity", "--file-selection", "--title=Bar image", "--file-filter=Images | *.png *.jpg *.jpeg *.webp *.gif *.bmp"]
         stdout: StdioCollector { onStreamFinished: { const p = text.trim(); if (p) Settings.set("barImg", "path", p); } }
+        onExited: root.show()   // файл выбран или отменён — настройки сразу открываются обратно, на том же разделе
     }
     readonly property var sections: [
         { cat: "bar", label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
@@ -129,6 +130,7 @@ Scope {
             { kind: "act", label: "choose image…", act: "barImgPick", valueText: () => { const p = String(Settings.get("barImg", "path") || ""); return p ? p.split("/").pop() : "none"; } },
             { kind: "txt", sect: "barImg", key: "path", label: "  path", placeholder: "/path/to/image.png" },
             { kind: "sl", sect: "barImg", key: "width", label: "width", from: 100, to: 2560, step: 20 },
+            { kind: "sl", sect: "barImg", key: "zoom", label: "size (zoom)", from: 0.2, to: 5, step: 0.05 },
             { kind: "sl", sect: "barImg", key: "x", label: "position x", from: -1, to: 1, step: 0.02 },
             { kind: "sl", sect: "barImg", key: "y", label: "visible part (top → bottom)", from: 0, to: 1, step: 0.02 },
             { kind: "sl", sect: "barImg", key: "fade", label: "side fade", from: 0, to: 0.5, step: 0.02 },
@@ -182,7 +184,7 @@ Scope {
     function valueOf(r) { return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key); }
     function runAct(r) {
         if (r.act === "aiSetup") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "setup"]); }
-        else if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — иначе диалог под ним
+        else if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — прячем на время диалога
         else if (r.act === "barImgClear") Settings.set("barImg", "path", "");
         else if (r.act === "aiOpen") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "open"]); }
     }
