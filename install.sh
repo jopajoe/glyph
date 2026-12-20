@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Glyph — shell installer (Quickshell + Hyprland).
-# Run from the cloned folder:  bash install.sh
-# Installs or overwrites nothing without asking.
+# One command (downloads the shell itself):
+#   bash <(curl -fsSL https://raw.githubusercontent.com/jopajoe/glyph/main/install.sh)
+# or from a cloned folder:  bash install.sh
+# Overwrites nothing without asking; -y answers "yes" to every question.
 set -euo pipefail
+
+yes_all=0
+for a in "$@"; do case $a in -y|--yes) yes_all=1 ;; esac; done
+repo="${GLYPH_REPO:-https://github.com/jopajoe/glyph}"
 
 if [ "$(id -u)" -eq 0 ]; then
   echo "Do not run with sudo: the shell installs into your home folder."
@@ -16,14 +22,43 @@ hypr="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
 
 say()  { printf '\033[1m%s\033[0m\n' "$*"; }
 warn() { printf '\033[33m! %s\033[0m\n' "$*"; }
-ask()  { local a; read -r -p "$1 [y/N] " a; [[ $a == [yY]* ]]; }
+# questions come from the terminal even when the script itself arrives through curl
+readin() { if [ -r /dev/tty ]; then read -r -p "$1" REPLY </dev/tty || REPLY=""; else read -r -p "$1" REPLY || REPLY=""; fi; }
+ask()  { if ((yes_all)); then echo "$1 [y/N] y"; return 0; fi; readin "$1 [y/N] "; [[ $REPLY == [yY]* ]]; }
+
+# ---------- 0. no clone yet (run through curl): download the shell, then continue from it ----------
+if [ ! -e "$src/shell.qml" ]; then
+  say "== Glyph"
+  if ! command -v git >/dev/null 2>&1; then
+    if command -v pacman >/dev/null 2>&1 && ask "git is needed to download the shell. Install it with pacman?"; then
+      sudo pacman -S --needed git
+    else
+      echo "install git and run this command again"; exit 1
+    fi
+  fi
+  origin=$(git -C "$dst" remote get-url origin 2>/dev/null || true)
+  if [ -d "$dst/.git" ] && { [ "$origin" = "$repo" ] || [[ ${origin,,} == *glyph* ]]; }; then
+    echo "already installed in $dst: updating"
+    git -C "$dst" pull --ff-only
+    exec bash "$dst/install.sh" "$@"
+  fi
+  if [ -e "$dst" ]; then
+    # another config is there: download next to it, the files step offers to move the old one aside
+    tmp=$(mktemp -d)
+    git clone "$repo" "$tmp/glyph"
+    exec bash "$tmp/glyph/install.sh" "$@"
+  fi
+  mkdir -p "$(dirname "$dst")"
+  git clone "$repo" "$dst"
+  exec bash "$dst/install.sh" "$@"
+fi
 
 # ---------- 1. dependencies ----------
 # command:package (Arch). Required: without them part of the shell does not work.
 req=(
   qs:quickshell hyprctl:hyprland wpctl:wireplumber pw-play:pipewire pw-dump:pipewire pactl:libpulse
   jq:jq wl-copy:wl-clipboard notify-send:libnotify python3:python flock:util-linux busctl:systemd
-  fuser:psmisc nmcli:networkmanager
+  fuser:psmisc nmcli:networkmanager git:git
 )
 # optional: without them one feature is missing
 opt=(
@@ -63,7 +98,7 @@ fi
 
 # versions
 if command -v hyprctl >/dev/null 2>&1; then
-  hv=$(hyprctl version 2>/dev/null | sed -n 's/^Hyprland \([0-9.]*\).*/\1/p' | head -n1)
+  hv=$(hyprctl version 2>/dev/null | sed -n 's/^Hyprland \([0-9.]*\).*/\1/p' | head -n1 || true)
   if [ -n "$hv" ] && [ "$(printf '%s\n0.57\n' "$hv" | sort -V | head -n1)" != "0.57" ]; then
     warn "Hyprland $hv: 0.57+ with a Lua config (hyprland.lua) is required: the shell sends Lua commands via hyprctl"
   fi
@@ -107,13 +142,13 @@ mkdir -p "$hypr"
 if [ ! -e "$xdph" ]; then
   printf 'screencopy {\n    %s\n}\n' "$line" > "$xdph"
   echo "created $xdph"
+  systemctl --user try-restart xdg-desktop-portal-hyprland.service 2>/dev/null || true   # only when changed
 elif grep -q 'custom_picker_binary' "$xdph"; then
   grep -qF "$line" "$xdph" && echo "already set up" \
     || warn "$xdph already has its own custom_picker_binary; replace it with: $line"
 else
   warn "$xdph has no custom_picker_binary; add to the screencopy { } block: $line"
 fi
-systemctl --user try-restart xdg-desktop-portal-hyprland.service 2>/dev/null || true
 
 # ---------- 4. AI (optional) ----------
 say "== AI chat (Super+I)"
@@ -126,27 +161,69 @@ else
   echo "skipped: local models work without it, Claude can be added later by running this script again"
 fi
 
-# ---------- 5. Hyprland ----------
+# ---------- 5. Hyprland: autostart, keybinds, blur rules ----------
 say "== Hyprland"
-if grep -qs 'quickshell/qs-run\|quickshell/hypr/glyph.lua' "$hypr/hyprland.lua"; then
+hl="$hypr/hyprland.lua"
+snip="$dst/hypr/glyph.lua"          # autostart, Super+R/A/D/I/X/W, Print, blur and animation rules
+if grep -qs '>>> Glyph >>>\|quickshell/qs-run\|hypr/glyph.lua' "$hl"; then
   echo "hyprland.lua already loads the shell"
+elif [ ! -e "$hl" ]; then
+  warn "$hl not found: Glyph needs Hyprland 0.57+ with a Lua config (hyprland.lua)"
+  echo "then add the contents of $snip to it"
 else
-  cat <<EOF
-Add one line to the end of $hypr/hyprland.lua:
+  add=("$snip")
+  # keys that may already be taken in your config
+  taken=()
+  for k in R A D I X W; do
+    grep -nE 'bind\(.*\+ *'"$k"'"' "$hl" | grep -vqE '(SHIFT|CTRL|ALT)' && taken+=("Super+$k")
+  done
+  grep -qE 'bind\(.*"[^"]*Print"' "$hl" && taken+=("Print")
+  echo "This will be added (from $snip):"
+  echo "----------------------------------------"
+  cat "${add[@]}" | grep -v '^--' | sed '/^$/d'
+  echo "----------------------------------------"
+  ((${#taken[@]})) && warn "possibly already taken in your config: ${taken[*]} (change the key in the Glyph part if so)"
+  echo "  1) paste it into $hl"
+  echo "  2) put it in its own file $hypr/glyph.lua and load it from $hl with one dofile line"
+  echo "  3) skip, I will add it myself"
+  if ((yes_all)); then REPLY=2; echo "choice: 2"; else readin "choice [1/2/3]: "; fi
+  case $REPLY in
+    1|2)
+      cp -a "$hl" "$hl.bak-$(date +%F_%H-%M-%S)"
+      if [ "$REPLY" = 1 ]; then
+        { printf '\n-- >>> Glyph >>>\n'; cat "${add[@]}"; printf -- '-- <<< Glyph <<<\n'; } >> "$hl"
+        echo "pasted into $hl (backup next to it)"
+      else
+        [ -e "$hypr/glyph.lua" ] && cp -a "$hypr/glyph.lua" "$hypr/glyph.lua.bak-$(date +%F_%H-%M-%S)"
+        cat "${add[@]}" > "$hypr/glyph.lua"
+        printf '\n-- >>> Glyph >>>\ndofile("%s")\n-- <<< Glyph <<<\n' "$hypr/glyph.lua" >> "$hl"
+        echo "created $hypr/glyph.lua and loaded it from $hl (backup next to it)"
+      fi ;;
+    *) echo "skipped: add the contents of $snip to $hl yourself" ;;
+  esac
+fi
+echo "If another bar, notification daemon (mako, dunst, swaync) or hypridle is running, turn it off: the shell does that itself."
 
-    dofile(os.getenv("HOME") .. "/.config/quickshell/hypr/glyph.lua")
-
-(or copy only what you need from it): autostart, keybinds and blur rules.
-If another bar, notification daemon (mako, dunst, swaync) or hypridle is running,
-turn it off: the shell does that itself.
-EOF
+# ---------- 6. start the shell right away ----------
+say "== Start"
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+  if pgrep -f 'quickshell/qs-run' >/dev/null 2>&1; then
+    pkill -x qs 2>/dev/null || true          # the supervisor brings it back up with the new files
+    echo "restarted"
+  else
+    pkill -x qs 2>/dev/null || true          # another Quickshell config: Glyph replaces it
+    setsid -f "$dst/qs-run" >/dev/null 2>&1 </dev/null
+    echo "started"
+  fi
+else
+  echo "not inside Hyprland now: the shell starts by itself when you log in"
 fi
 
 say "== Done"
 cat <<EOF
-Start without re-login:   setsid -f $dst/qs-run
-Settings:                 Super+R → "glyph settings", or the file $dst/settings.json
-Logs:                     ${XDG_CACHE_HOME:-$HOME/.cache}/glyph/qs.log
+Settings:   Super+R → "glyph settings", or the file $dst/settings.json
+Logs:       ${XDG_CACHE_HOME:-$HOME/.cache}/glyph/qs.log
+Update:     Super+R → "update", or run this installer again
 EOF
 fc-list : family | grep -qi 'Pixelated Times New Roman' \
   || echo "Heading font \"Pixelated Times New Roman\" not found: a regular serif is used. It is not bundled; install it yourself for the look in the screenshots."

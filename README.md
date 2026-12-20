@@ -51,32 +51,28 @@ The Terminus (TTF) font is in `fonts/terminus-ttf` under the SIL Open Font Licen
 
 ## Install
 
+One command, inside Hyprland (run it **without sudo**: the script asks for the password itself when it installs packages):
+
 ```sh
-git clone https://github.com/jopajoe/glyph ~/.config/quickshell
-bash ~/.config/quickshell/install.sh
+bash <(curl -fsSL https://raw.githubusercontent.com/jopajoe/glyph/main/install.sh)
 ```
 
-Run it **without sudo**: the script asks for the password itself when it installs packages.
+Or from a clone: `git clone https://github.com/jopajoe/glyph ~/.config/quickshell && bash ~/.config/quickshell/install.sh`.
+Add `-y` to answer "yes" to every question.
 
 The script:
-1. checks dependencies and, if you agree, installs the missing ones with `pacman`;
-2. if you cloned somewhere else, moves the shell to `~/.config/quickshell` and keeps an old config next to it as `.bak-<date>`;
+1. downloads the shell into `~/.config/quickshell` (an existing Glyph is updated; any other config there is kept as `.bak-<date>`);
+2. checks dependencies and, if you agree, installs the missing ones with `pacman`;
 3. installs the Terminus (TTF) font and the "Glyph settings" launcher entry;
 4. sets up the screen-share window picker (`~/.config/hypr/xdph.conf`);
 5. optionally installs the Python SDK for the Claude AI chat;
-6. prints the line to add to Hyprland.
+6. shows what it adds to Hyprland ([hypr/glyph.lua](hypr/glyph.lua): autostart, Super+R/A/D/I/X/W and Print, blur and animation rules),
+   warns about keys already taken in your config, and lets you choose: paste it into `hyprland.lua`,
+   put it in its own `~/.config/hypr/glyph.lua` loaded with one `dofile` line, or skip. `hyprland.lua` is backed up first;
+7. starts the shell right away.
 
-Then add to the end of `~/.config/hypr/hyprland.lua`:
-
-```lua
-dofile(os.getenv("HOME") .. "/.config/quickshell/hypr/glyph.lua")
-```
-
-It holds autostart, keybinds and blur rules ([hypr/glyph.lua](hypr/glyph.lua)). If a key is already taken,
-change it in that file. Log in again, or start right away: `setsid -f ~/.config/quickshell/qs-run`.
-
-**Turn off what the shell replaces:** another bar (waybar etc.), a notification daemon (mako, dunst, swaync)
-and hypridle. The bar has its own sleep mode: by default the screen never turns off by itself and the PC suspends after 15 minutes idle; change it in the Arch button menu.
+Volume keys are not added: Hyprland's default config already has them (`wpctl`), the shell only draws the OSD.
+If a key is taken, change it in the Glyph part of your config.
 
 ## Keys
 
@@ -89,7 +85,6 @@ and hypridle. The bar has its own sleep mode: by default the screen never turns 
 | Super+W | tiling dwindle ↔ scrolling |
 | Super+X | hide / show the bar |
 | Print | screenshot, screen recording |
-| Super+Alt+D | turn the screen back on |
 
 Type `/` in the launcher for the list of prefixes.
 

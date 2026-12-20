@@ -562,7 +562,7 @@ Scope {
             x.send();
         }
     }
-    readonly property bool dictShown: open && mode === "" && !aiQuery && !aiStep && dictRes !== null && dictRes.d !== null
+    readonly property bool dictShown: live && mode === "" && !aiQuery && !aiStep && dictRes !== null && dictRes.d !== null
         && dictRes.q === dictWord(query)
         && !!((dictRes.d[1] && dictRes.d[1].length > 0) || (dictRes.d[12] && dictRes.d[12].length > 0))   // !! — иначе undefined вместо false
     function dictMain(d) { return (d[0] || []).map(x => x[0] || "").join("").trim(); }
@@ -828,7 +828,7 @@ Scope {
 
     // ---- предпросмотр выбранной строки: картинка/полный текст из буфера, значок крупно ----
     readonly property var selRow: results[sel] || null
-    readonly property bool previewOn: open && selRow !== null
+    readonly property bool previewOn: live && selRow !== null
                                       && ((mode === "clip" || mode === "sym" || mode === "file") && (selRow.kind === "clip" || selRow.kind === "sym" || selRow.kind === "file")
                                           || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update" || selRow.kind === "updated"
                                           || selRow.kind === "color" || selRow.kind === "media") || dictShown || aiPane
@@ -1043,10 +1043,10 @@ Scope {
     property string cardKey: ""           // что сейчас грузится/показано
     // карточка той строки, что выбрана сейчас (а не той, что грузилась последней)
     readonly property var card: webSel ? cardCache[selRow.label.toLowerCase()] || null : null
-    readonly property bool updSel: open && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated")
+    readonly property bool updSel: live && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated")
     // выбрана строка со своей карточкой справа — словарная статья её не перекрывает
-    readonly property bool ownCard: open && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "media" || selRow.kind === "color")
-    readonly property bool webSel: open && Settings.launcher("wiki") !== false && selRow !== null && selRow.kind === "web"
+    readonly property bool ownCard: live && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "media" || selRow.kind === "color")
+    readonly property bool webSel: live && Settings.launcher("wiki") !== false && selRow !== null && selRow.kind === "web"
     onWebSelChanged: cardDelay.restart()
     Timer {
         id: cardDelay
@@ -1294,7 +1294,7 @@ Scope {
     // ================= ИИ: «ai вопрос» — ответ справа; мастер выбора провайдера =================
     // бэкенд launcher/ai.py (Claude через официальный SDK или локальный сервер), ключ — в secrets/ai.json
     readonly property bool aiQuery: Settings.launcher("ai") !== false && /^ai(\s|$)/i.test(query)
-    readonly property bool aiPane: open && (aiQuery || aiStep !== "")
+    readonly property bool aiPane: live && (aiQuery || aiStep !== "")
     readonly property string queryShown: aiStep === "key" ? "•".repeat(query.length) : query
     property string aiQ: ""            // последний вопрос
     property string aiText: ""         // ответ (растёт по мере стрима)
@@ -1520,8 +1520,11 @@ Scope {
         out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const dr = dictRows(raw);
         const strong = out.length && out[0].at === 0;   // запрос совпал с началом названия приложения
-        // слово без словарной статьи (или ответ ещё не пришёл) — перевод предлагается в самом низу
-        const apps2 = !dictShown ? out.concat(dr) : strong ? out.slice(0, 1).concat(dr, out.slice(1)) : dr.concat(out);
+        // перевод никогда не перебивает приложение: встаёт после всех, чьё название начинается с запроса
+        // (и уж точно не первым), и не переезжает, когда ответ словаря приходит из сети
+        let lead = out.length ? 1 : 0;
+        out.forEach((x, i) => { if (x.at === 0) lead = Math.max(lead, i + 1); });
+        const apps2 = out.slice(0, lead).concat(dr, out.slice(lead));
         const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(fxRows(raw), timerRows(raw), updRows(raw),
                                                                                     colorRows(raw), tzRows(), mediaRows(raw));
         // поиск в вебе: приложение явно нашлось — в конце; нет приложений — сверху; иначе после первых двух
@@ -1573,6 +1576,7 @@ Scope {
         jump = true; query = ""; sel = 0; top = 0; jump = false; hoverPos = null;
         const at = Hyprland.activeToplevel;
         prevApp = at ? ((at.wayland && at.wayland.appId) || (at.lastIpcObject || {}).class || "") : "";
+        live = true;
         open = true;
         refreshRates();
         if (Date.now() - updAt > 3600 * 1000) updCheck();
@@ -1721,6 +1725,9 @@ Scope {
     property real roll: 1       // высота окна 0..1
     property real reveal: 0     // строки из шума
     property real intro: 0      // белая рамка
+    // открыт или ещё доигрывает закрытие: карточки справа держатся до конца анимации, иначе на Enter
+    // они пропадали сразу и список под ними съезжал
+    property bool live: false
     ParallelAnimation {
         id: showAnim
         NumberAnimation { target: root; property: "roll"; from: 0; to: 1; duration: Fx.revealMs }
@@ -1737,7 +1744,7 @@ Scope {
             NumberAnimation { target: root; property: "reveal"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
             NumberAnimation { target: root; property: "intro"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
         }
-        ScriptAction { script: { root.roll = 1; } }
+        ScriptAction { script: { root.roll = 1; if (!root.open) root.live = false; } }
     }
     // после закрытия (когда доиграла анимация) выкидываем всё временное: эмодзи, карточки, подсказки,
     // скачанные картинки (лежат в tmpfs — это тоже оперативка) — и просим JS-движок собрать мусор
