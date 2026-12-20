@@ -1264,13 +1264,28 @@ Scope {
             let d = null;
             try { d = JSON.parse(text()); } catch (e) {}
             root.updDone = d && d.log && d.log.length && !d.seen ? d : null;
-            if (root.updDone && !root.updDone.notified) {
-                // сразу после перезапуска — уведомление; сам список — в лаунчере, пока его не откроют
-                const n = d.log.length;
-                const body = d.log.slice(0, 5).map(x => "• " + x.s).join("\n") + (n > 5 ? "\n+ " + (n - 5) + " more" : "");
-                Quickshell.execDetached(["notify-send", "-a", "Glyph", "Glyph updated · " + n + (n === 1 ? " change" : " changes"), body]);
-                root.updDoneMark({ notified: true });
-            }
+            // уведомление шлёт только оболочка, запущенная уже после обновления (первая загрузка файла)
+            const first = root.updFirstLoad;
+            root.updFirstLoad = false;
+            if (first && root.updDone && !root.updDone.notified) updNotify.restart();
+        }
+    }
+    property bool updFirstLoad: true
+    // «обновлено» — только когда оболочка запустилась: ждём, пока имя уведомлений держит она сама (qs),
+    // иначе notify-send разбудил бы установленный dunst/mako, и тот забрал бы уведомления себе
+    Timer {
+        id: updNotify
+        interval: 1000
+        onTriggered: {
+            const d = root.updDone;
+            if (!d || d.notified) return;
+            const n = d.log.length;
+            const body = d.log.slice(0, 5).map(x => "• " + x.s).join("\n") + (n > 5 ? "\n+ " + (n - 5) + " more" : "");
+            Quickshell.execDetached(["sh", "-c",
+                'for i in $(seq 30); do busctl --user status org.freedesktop.Notifications 2>/dev/null | grep -qx "Comm=qs" '
+                + '&& exec notify-send -a Glyph "$1" "$2"; sleep 1; done', "sh",
+                "Glyph updated · " + n + (n === 1 ? " change" : " changes"), body]);
+            root.updDoneMark({ notified: true });
         }
     }
     function updDoneMark(extra) {
