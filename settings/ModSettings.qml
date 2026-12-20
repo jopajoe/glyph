@@ -128,7 +128,10 @@ Scope {
         { cat: "system", label: "Weather", hint: "where to show weather for", rows: [
             { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"] },
             { kind: "txt", sect: "weather", key: "city", label: "  city", dep: "mode=manual", placeholder: "Berlin, Tokyo…" } ] },
-        { cat: "apps", label: "Launcher", hint: "what search can do", rows: [
+        { cat: "apps", label: "Launcher", hint: "what search can do and where it opens", rows: [
+            { kind: "ch", sect: "launcher", key: "pos", label: "position", opts: ["center", "custom"] },
+            { kind: "txt", sect: "launcher", key: "x", label: "  x, px", dep: "pos=custom", placeholder: "from the left edge", num: true },
+            { kind: "txt", sect: "launcher", key: "y", label: "  y, px", dep: "pos=custom", placeholder: "from the top edge", num: true },
             { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary" },
             { kind: "sw", sect: "launcher", key: "calc", label: "calculator (qalc)" },
             { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols" } ] },
@@ -178,7 +181,10 @@ Scope {
     function endEdit(save) {
         if (!editing) return;
         const r = rows[sel];
-        if (save && r && r.kind === "txt") Settings.set(r.sect, r.key, draft.trim());
+        if (save && r && r.kind === "txt") {
+            if (!r.num) Settings.set(r.sect, r.key, draft.trim());
+            else if (/^-?\d+$/.test(draft.trim())) Settings.set(r.sect, r.key, parseInt(draft.trim(), 10));   // только целые пиксели
+        }
         editing = false;
     }
     onSelChanged: endEdit(false)
