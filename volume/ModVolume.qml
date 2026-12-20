@@ -256,6 +256,7 @@ Scope {
         // белая линия по периметру с разрывом под заголовок; при mute — красная
         Shape {
             id: frame
+            opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
             anchors.fill: parent
             visible: win.morph > 0
             preferredRendererType: Shape.CurveRenderer

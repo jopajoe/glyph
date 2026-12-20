@@ -2086,6 +2086,7 @@ Scope {
             // белая линия по периметру прорисовывается (dash-трюк), разрыв под заголовок
             Shape {
                 id: frame
+                opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
                 readonly property real x0: 0.5
@@ -2126,8 +2127,8 @@ Scope {
                         x: r ? box.width - 12 : -2; y: b ? box.height - 12 : -2
                         width: 14; height: 14
                         opacity: Math.min(1, root.intro * 1.6)
-                        Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff" }
-                        Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff" }
+                        Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
+                        Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
                     }
                 }
                 // заголовок висит на линии рамки: над рамкой фона нет — даём ему свою подложку

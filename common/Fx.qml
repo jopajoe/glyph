@@ -28,6 +28,7 @@ QtObject {
     })
     function styleFor(win) { return (win && styles[win]) || style; }
 
+    readonly property real frameOpacity: Math.max(0, Math.min(1, Number(Settings.fx("frameOpacity") ?? 1)))
     readonly property bool glitchOn: Settings.fx("glitch") !== false
     readonly property string glitchChars: "#%&@$*+=/\\<>01"
     readonly property real spread: 0.6           // насколько "рваный" край волны (0 — ровный)

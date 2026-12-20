@@ -505,6 +505,7 @@ Scope {
                     // ---- белая линия по периметру с разрывами под приложение и время ----
                     Shape {
                         id: frame
+                        opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                         width: card.width
                         height: card.lineCount * win.lh
                         visible: card.morph > 0
@@ -858,6 +859,7 @@ Scope {
             // белая линия по периметру, разрыв под заголовок
             Shape {
                 id: frame
+                opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 width: parent.width
                 height: center.drawH
                 visible: center.morph > 0

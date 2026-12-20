@@ -14,6 +14,7 @@ Singleton {
             cpu: true, gpu: true, ram: true, layout: true,
             bluetooth: true, mic: true, volume: true, cava: true,
             tray: true, weather: true, clock: true, bell: true,
+            fontSize: 12,
             cavaPos: "group"      // group — в правой группе, center — по центру бара
         },
         // шрифты всей оболочки: моноширинный (сетка ASCII) и крупный (заголовки, словарь)
@@ -26,6 +27,8 @@ Singleton {
         weather: { mode: "auto", city: "" },
         // меню сети: куда пинговать — 1.1.1.1 / 8.8.8.8 / gateway (роутер) / custom (pingCustom: адрес или домен)
         net: { ping: "1.1.1.1", pingCustom: "" },
+        // визуализатор: bars — сколько столбиков (ширина в баре), height — доля высоты
+        cava: { bars: 72, framerate: 60, autosens: true, sensitivity: 100, noise: 85, monstercat: false, lowCut: 50, highCut: 10000, height: 0.95 },
         // картинка по центру бара
         barImg: { path: "", zoom: 1, x: 0, y: 0.5, fade: 0.3, opacity: 0.6 },
         launcher: {
@@ -46,7 +49,8 @@ Singleton {
         },
         fx: {
             barOpacity: 0.6,   // плотность фона бара (0 — прозрачный, 1 — сплошной)
-            winOpacity: 0.6,   // плотность фона окон: меню бара, лаунчер, словарь, ИИ, настройки, уведомления, OSD
+            winOpacity: 0.6,
+            frameOpacity: 1,   // рамки и уголки больших окон (лаунчер, словарь, ИИ, настройки...)   // плотность фона окон: меню бара, лаунчер, словарь, ИИ, настройки, уведомления, OSD
             weatherBar: true, weatherBarGain: 0.7,     // анимация погоды в баре у часов
             weatherMenu: true, weatherMenuGain: 1.55,  // фон в меню погоды
             micLine: true,                             // линия уровня микрофона в баре
@@ -63,6 +67,13 @@ Singleton {
     }
     readonly property string mono: get("look", "mono") || "Terminus (TTF)"
     readonly property string serif: get("look", "serif") || "Pixelated Times New Roman"
+    // предел шрифта бара по самому низкому экрану: 1080p — 14, 1440p — 20, 4K — 24
+    readonly property int maxBarFont: {
+        const hs = Quickshell.screens.map(s => s.height);
+        const h = hs.length ? Math.min(...hs) : 1080;
+        return Math.max(12, Math.min(24, 2 * Math.floor(h / 1440 * 20 / 2)));
+    }
+    function reset() { data = ({}); file.setText("{}\n"); }   // всё по умолчанию
     function bar(key) { return get("bar", key) !== false; }
     // порядок модулей в правой части бара (слева направо)
     readonly property var barKeys: ["cpu", "gpu", "ram", "layout", "net", "bluetooth", "mic", "volume", "cava", "tray", "weather", "clock", "bell"]

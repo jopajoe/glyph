@@ -271,6 +271,7 @@ Scope {
             Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6) }
             Shape {
                 id: frame
+                opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
                 // разрыв в верхней линии под заголовок — как у словаря
@@ -298,8 +299,8 @@ Scope {
                     readonly property bool b: index > 1
                     x: r ? panel.width - 12 : -2; y: b ? panel.height - 12 : -2
                     width: 14; height: 14
-                    Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff" }
-                    Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff" }
+                    Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
+                    Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
                 }
             }
 

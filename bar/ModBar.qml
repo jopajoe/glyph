@@ -26,8 +26,10 @@ Scope {
     // ---- настройки ----
     readonly property string fontName: Settings.mono
     readonly property string iconFont: "JetBrainsMono Nerd Font"
-    readonly property int fontSize: 12   // Terminus чёткий только на 12/14/16
-    readonly property int barHeight: 28
+    // размер шрифта бара (Settings > Bar look): чётные 12..предел по экрану (Settings.maxBarFont); бар растёт вместе с ним
+    readonly property int fontSize: Math.max(12, Math.min(Settings.maxBarFont, Math.round((Number(Settings.get("bar", "fontSize")) || 12) / 2) * 2))
+    readonly property int barHeight: fontSize + 16
+    readonly property int iconSize: Math.round(15 * fontSize / 12)
     readonly property int popupGap: 12   // отступ всех всплывающих окон от бара
     // фон ~60% чёрного; в светлой теме плотнее — шейдер темы делает его белым (common/Theme.qml)
     readonly property color bgColor: Theme.bgBar(0.6)
@@ -45,7 +47,7 @@ Scope {
     // трей: эти значки видны всегда (id или его часть, без учёта регистра), остальные — в выдвижном ящике
     readonly property var trayPinned: ["telegram", "vesktop"]
     readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "sleep"]
-    readonly property real cavaHeadroom: 0.95   // cava почти во всю свою высоту
+    readonly property real cavaHeadroom: Math.max(0.2, Math.min(1, Number(Settings.get("cava", "height")) || 0.95))
 
     // ---- слип мод ----
     // N мин без активности → гасим монитор (по умолчанию выключено), любое движение/клавиша → включаем.
@@ -618,10 +620,31 @@ Scope {
     // умерла — гасим столбики и перезапускаем через 2 с; молчит дольше 5 с (кадры идут даже в тишине) — убиваем
     property real cavaLast: 0
     property string cavaRaw: ""
+    // конфиг cava собирается из настроек (Settings > Visualizer) в $XDG_RUNTIME_DIR; поменял — cava перезапускается
+    function cavaNum(k, lo, hi) { return Math.round(Math.max(lo, Math.min(hi, Number(Settings.get("cava", k))))); }
+    readonly property string cavaConf: {
+        const bars = cavaNum("bars", 8, 200) & ~1;   // чётное: два столбика на одну брайль-клетку
+        const lo = cavaNum("lowCut", 20, 1000), hi = Math.max(lo + 100, cavaNum("highCut", 1000, 20000));
+        return "[general]\nbars = " + bars + "\nframerate = " + cavaNum("framerate", 10, 144)
+             + "\nautosens = " + (Settings.get("cava", "autosens") !== false ? 1 : 0)
+             + "\nsensitivity = " + cavaNum("sensitivity", 10, 400)
+             + "\nlower_cutoff_freq = " + lo + "\nhigher_cutoff_freq = " + hi
+             + "\n[input]\nmethod = pipewire\nsource = auto"
+             + "\n[output]\nmethod = raw\nraw_target = /dev/stdout\ndata_format = ascii\nascii_max_range = 100\nbar_delimiter = 59\nframe_delimiter = 10"
+             + "\n[smoothing]\nnoise_reduction = " + cavaNum("noise", 0, 100)
+             + "\nmonstercat = " + (Settings.get("cava", "monstercat") === true ? 1 : 0) + "\n";
+    }
+    FileView { id: cavaCfg; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glyph-cava.conf" }
+    onCavaConfChanged: cavaApply.restart()
+    Timer {   // пишем конфиг и (пере)запускаем cava; при перетаскивании ползунка — не на каждый шаг
+        id: cavaApply
+        interval: 400; running: true
+        onTriggered: { cavaCfg.setText(root.cavaConf); if (cavaProc.running) cavaProc.running = false; else cavaRestart.restart(); }
+    }
     Process {
         id: cavaProc
-        running: true
-        command: ["cava", "-p", Quickshell.shellDir + "/bar/cava.conf"]
+        running: false
+        command: ["cava", "-p", cavaCfg.path]
         stdout: SplitParser {
             onRead: data => {
                 root.cavaLast = Date.now();
@@ -635,7 +658,7 @@ Scope {
         onRunningChanged: if (running) root.cavaLast = Date.now()
         onExited: (exitCode, exitStatus) => { root.cavaRaw = ""; root.cava = root.cava.map(() => 0); cavaRestart.restart(); }
     }
-    Timer { id: cavaRestart; interval: 2000; onTriggered: cavaProc.running = true }
+    Timer { id: cavaRestart; interval: 300; onTriggered: cavaProc.running = true }
     Timer {
         interval: 3000; running: true; repeat: true
         onTriggered: if (cavaProc.running && Date.now() - root.cavaLast > 5000) {
@@ -1760,7 +1783,7 @@ Scope {
                   + "<font color='" + root.dimColor + "'>" + "</font>"
         }
     }
-    component Glyph: BarText { font.family: root.iconFont; font.pixelSize: 15; font.bold: false }
+    component Glyph: BarText { font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false }
     component Sep: BarText { text: root.sep; color: root.dimColor; Layout.leftMargin: 8; Layout.rightMargin: 8 }
 
     // строка ASCII-меню: появляется с "шумом" по мере анимации
@@ -3361,6 +3384,7 @@ Scope {
                     // линию на старой высоте, когда окно словаря вырастало после ответа
                     Item {
                         id: frameLine
+                        opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                         anchors.fill: parent
                         visible: menuPopup.lineMode && menuPopup.borderMorph > 0
                         z: 5
@@ -3411,8 +3435,8 @@ Scope {
                             y: (b ? frameLine.y1 : frameLine.y0) - (b ? 12.5 : 2.5)
                             width: 14; height: 14
                             opacity: menuPopup.borderMorph
-                            Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff" }
-                            Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff" }
+                            Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
+                            Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
                         }
                     }
                     // заголовок на линии
@@ -4512,7 +4536,7 @@ Scope {
                                 visible: pi.r >= 1
                                 text: String.fromCodePoint(pi.modelData)
                                 color: "#ff7a7a"
-                                font.family: root.iconFont; font.pixelSize: 15; font.bold: false
+                                font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false
                             }
                         }
                     }
@@ -4542,7 +4566,7 @@ Scope {
                     BarText {
                         anchors.verticalCenter: parent.verticalCenter
                         text: String.fromCodePoint(0xF051F)
-                        font.family: root.iconFont; font.pixelSize: 15; font.bold: false
+                        font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false
                     }
                     BarText {
                         anchors.verticalCenter: parent.verticalCenter
@@ -5562,6 +5586,7 @@ Scope {
         // рамка: белая линия прорисовывается, в разрыве — трек
         Shape {
             id: frame
+            opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
             readonly property real x0: Math.round(lyricsWin.cw / 2) + 0.5

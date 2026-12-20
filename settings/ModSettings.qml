@@ -96,6 +96,9 @@ Scope {
             }
         }
     }
+    property bool resetArmed: false
+    Timer { id: resetDisarm; interval: 3000; onTriggered: root.resetArmed = false }
+    readonly property var barFontOpts: { const o = []; for (let s = 12; s <= Settings.maxBarFont; s += 2) o.push(String(s)); return o; }
     // выбор картинки для бара (zenity; если его нет — путь можно вписать строкой ниже)
     Process {
         id: imgPick
@@ -106,6 +109,18 @@ Scope {
     readonly property var sections: [
         { cat: "bar", label: "Bar", hint: "right side of the bar: what is shown, in what order", rows: groupRows("bar") },
         { cat: "bar", label: "Left", hint: "left side of the bar", rows: groupRows("left") },
+        { cat: "bar", label: "Bar look", hint: "font size (limit depends on the screen)", rows: [
+            { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts } ] },
+        { cat: "bar", label: "Visualizer", hint: "cava in the bar", rows: [
+            { kind: "sl", sect: "cava", key: "bars", label: "bars", from: 8, to: 200, step: 2 },
+            { kind: "sl", sect: "cava", key: "height", label: "height", from: 0.2, to: 1, step: 0.05 },
+            { kind: "sl", sect: "cava", key: "framerate", label: "framerate", from: 10, to: 144, step: 1 },
+            { kind: "sw", sect: "cava", key: "autosens", label: "auto sensitivity" },
+            { kind: "sl", sect: "cava", key: "sensitivity", label: "  sensitivity", from: 10, to: 400, step: 5, dep: "autosens=false" },
+            { kind: "sl", sect: "cava", key: "noise", label: "smoothing", from: 0, to: 100, step: 1 },
+            { kind: "sw", sect: "cava", key: "monstercat", label: "monstercat smoothing" },
+            { kind: "sl", sect: "cava", key: "lowCut", label: "low cutoff, Hz", from: 20, to: 1000, step: 10 },
+            { kind: "sl", sect: "cava", key: "highCut", label: "high cutoff, Hz", from: 1000, to: 20000, step: 100 } ] },
         { cat: "bar", label: "Empty", hint: "bar on an empty workspace", rows: [
             { kind: "ch", sect: "empty", key: "mode", label: "mode", opts: ["compact", "hide", "full"] },
             { kind: "ch", sect: "empty", key: "anim", label: "appear animation", opts: ["expand", "slide", "fade"] },
@@ -116,9 +131,10 @@ Scope {
         { cat: "look", label: "Layout", hint: "placement and motion", rows: [
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"] },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1 } ] },
-        { cat: "look", label: "Look", hint: "background opacity", rows: [
+        { cat: "look", label: "Look", hint: "background and frame opacity", rows: [
             { kind: "sl", sect: "fx", key: "barOpacity", label: "bar opacity", from: 0, to: 1, step: 0.05 },
-            { kind: "sl", sect: "fx", key: "winOpacity", label: "windows opacity", from: 0, to: 1, step: 0.05 } ] },
+            { kind: "sl", sect: "fx", key: "winOpacity", label: "windows opacity", from: 0, to: 1, step: 0.05 },
+            { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05 } ] },
         { cat: "look", label: "Effects", hint: "decorations and their brightness", rows: [
             { kind: "sw", sect: "fx", key: "weatherBar", label: "weather in bar" },
             { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
@@ -138,6 +154,9 @@ Scope {
         { cat: "look", label: "Fonts", hint: "fonts of the whole shell", rows: [
             { kind: "ch", sect: "look", key: "mono", label: "main (monospace)", opts: root.monoFonts },
             { kind: "ch", sect: "look", key: "serif", label: "headings & dictionary", opts: root.allFonts } ] },
+        { cat: "system", label: "Reset", hint: "everything back to defaults", rows: [
+            { kind: "act", label: "reset all settings", act: "resetAll",
+              valueText: () => root.resetArmed ? "press again" : "" } ] },
         { cat: "system", label: "Network", hint: "ping in the network menu", rows: [
             { kind: "ch", sect: "net", key: "ping", label: "ping", opts: ["1.1.1.1", "8.8.8.8", "gateway", "custom"] },
             { kind: "txt", sect: "net", key: "pingCustom", label: "  host", dep: "ping=custom", placeholder: "example.com, 192.168.1.1…" } ] },
@@ -184,6 +203,9 @@ Scope {
     function runAct(r) {
         if (r.act === "aiSetup") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "setup"]); }
         else if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — прячем на время диалога
+        else if (r.act === "resetAll") {   // два нажатия подряд: первое — взвести, второе — сбросить
+            if (resetArmed) { resetArmed = false; Settings.reset(); } else { resetArmed = true; resetDisarm.restart(); }
+        }
         else if (r.act === "barImgClear") Settings.set("barImg", "path", "");
         else if (r.act === "aiOpen") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "open"]); }
     }
@@ -294,6 +316,7 @@ Scope {
             // рамка дорисовывается при открытии
             Shape {
                 id: frame
+                opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
                 readonly property real per: 2 * (width + height)
@@ -318,8 +341,8 @@ Scope {
                     readonly property bool b: index > 1
                     x: r ? panel.width - 12 : -2; y: b ? panel.height - 12 : -2
                     width: 14; height: 14
-                    Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff" }
-                    Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff" }
+                    Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
+                    Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
                 }
             }
 

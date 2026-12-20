@@ -138,6 +138,7 @@ ShellRoot {
             // белая линия по периметру прорисовывается, разрыв под заголовок
             Shape {
                 id: frame
+                opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
                 readonly property real x0: 0.5
