@@ -133,6 +133,60 @@ Scope {
         if (a) a.invoke();
         focusApp(who, !!a);
     }
+    // состояние для бара: число уведомлений и «не беспокоить»
+    FileView { id: stateFile; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-notif-state"; blockLoading: true; printErrors: false }   // при первом запуске файла ещё нет
+    property bool stateReady: false
+    function syncState() {
+        if (!stateReady) return;
+        // area — где на экране сейчас уведомления: окна бара съезжают под них
+        stateFile.setText(JSON.stringify({ count: history.length, unread: unread, dnd: dnd, center: centerOpen,
+            area: { x: win.screen.width - 10 - win.width, y: topMargin, w: win.width, h: areaH } }));
+    }
+    onDndChanged: syncState()
+    // высота занятой области: центр, если открыт, иначе стопка карточек (без уезжающих)
+    readonly property real areaH: centerOpen ? center.fullH : (list.length > 0 ? win.fullH : 0)
+    onAreaHChanged: syncState()
+    onCenterOpenChanged: syncState()
+    // «не беспокоить» переживает перезапуск сервера (до перезагрузки компьютера)
+    Component.onCompleted: {
+        try { dnd = !!JSON.parse(stateFile.text()).dnd; } catch (e) {}
+        stateReady = true;
+        syncState();
+    }
+
+    // ---- центр: открытие / закрытие ----
+    property bool centerOpen: false
+    property real lastClosed: 0
+    // непрочитанные: пришли после последнего открытия центра (и ещё лежат в истории)
+    property int seenSeq: 0
+    readonly property int unread: history.filter(e => e.id > seenSeq).length
+    onUnreadChanged: syncState()
+    function openCenter() {
+        if (centerOpen) return;
+        centerOpen = true;
+        seenSeq = histSeq;
+        list = [];   // всплывающие убираем, они есть в центре
+    }
+    function closeCenter() {
+        if (!centerOpen) return;
+        centerOpen = false;
+        lastClosed = Date.now();
+    }
+    function toggleCenter() {
+        if (centerOpen) closeCenter();
+        // клик по бару сначала снимает фокус центра (он закрывается), а потом шлёт toggle —
+        // не открываем заново сразу после такого закрытия
+        else if (Date.now() - lastClosed > 300) openCenter();
+    }
+    IpcHandler {
+        target: "notifs"
+        function toggleCenter(): void { root.toggleCenter(); }
+        function openCenter(): void { root.openCenter(); }
+        function closeCenter(): void { root.closeCenter(); }
+        function toggleDnd(): void { root.dnd = !root.dnd; }
+        // при открытом центре — с той же анимацией, что у кнопки [ clear all ]
+        function clear(): void { if (root.centerOpen) center.clearAll(); else root.clearHistory(); }
+    }
 
     // перейти в окно приложения, приславшего уведомление; если окна нет — запустить приложение.
     // acted — приложение уже получило default-действие: тогда только фокус, без запуска.

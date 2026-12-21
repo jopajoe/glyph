@@ -78,14 +78,16 @@ Singleton {
         return gx < edge ? toL : fromL;
     }
     // цветной цвет (красные значки и т.п.) в светлой точке экрана заранее выворачивается так,
-    // что после шейдера окна выходит родной цвет (как ThemeKeep для иконок); серые/белые не трогаем —
+    // что после шейдера окна выходит родной оттенок (как ThemeKeep для иконок); серые/белые не трогаем —
     // им положено перевернуться вместе с темой. gx — x элемента на экране.
     function keep(c, gx, screenW) {
         if (!fxActive || stateAt(gx, screenW) < 0.5) return c;
         c = Qt.lighter(c, 1);                 // строка "#rrggbb" -> объект цвета
         const mx = Math.max(c.r, c.g, c.b), mn = Math.min(c.r, c.g, c.b);
         if (mx - mn <= 0.2) return c;
-        return Qt.hsla(c.hslHue, c.hslSaturation, 1 - Math.pow(c.hslLightness, 1 / 1.8), c.a);
+        // на светлом фоне светлый цвет (#ff7a7a) не читается: оттенок тот же, но темнее и сочнее
+        const l = Math.min(c.hslLightness, 0.45), sat = Math.max(c.hslSaturation, 0.7);
+        return Qt.hsla(c.hslHue, sat, 1 - Math.pow(l, 1 / 1.8), c.a);
     }
     // фон: тёмный полупрозрачный; в светлой теме плотнее (шейдер сделает его белым)
     // плотность из настроек (fx.winOpacity / fx.barOpacity); вызовы пишут bg(0.6) — 0.6 это «по умолчанию»
