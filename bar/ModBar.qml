@@ -1815,40 +1815,64 @@ Scope {
             color: "transparent"
             WlrLayershell.namespace: "qs-bar"
             // фон внутри contentItem — чтобы его тоже перекрашивала тема
-            Rectangle { anchors.fill: parent; z: -100; color: root.bgColor }
+            // в светлой теме с картинкой фон рисует шейдер (ThemeFx keep), здесь его нет
+            readonly property bool keepImg: Theme.fxActive && barImg.visible
+            Rectangle { anchors.fill: parent; z: -100; color: root.bgColor; visible: !bar.keepImg }
             // картинка по центру бара (Settings > Bar image): ширина, сдвиг по x, какая часть по высоте, фейд по бокам, прозрачность
+            // обёртка: keep-текстура снимается с неё, чтобы в неё попал layer.effect картинки (фейд)
             Item {
-                id: barImg
+                id: barImgBox
+                anchors.fill: parent
                 z: -99
-                readonly property string src: String(Settings.get("barImg", "path") || "").trim()
-                visible: src !== "" && bi.status === Image.Ready
-                // размер (zoom) — ширина картинки; полоса в баре ровно по картинке
-                readonly property real zoom: Math.max(0.2, Math.min(8, Number(Settings.get("barImg", "zoom")) || 1))
-                width: Math.round(Math.min(parent.width, 600 * zoom))
-                height: parent.height
-                x: Math.round((parent.width - width) / 2 + (Number(Settings.get("barImg", "x")) || 0) * (parent.width - width) / 2)
-                clip: true
-                opacity: Number(Settings.get("barImg", "opacity") ?? 0.6)
-                Image {
-                    id: bi
-                    source: barImg.src === "" ? "" : "file://" + barImg.src.replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
-                    asynchronous: true
-                    sourceSize.width: Math.min(4096, Math.round(barImg.width * 2))
-                    smooth: true
-                    mipmap: true
-                    width: barImg.width
-                    height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : parent.height
-                    // 0 — верх картинки, 1 — низ: какую полосу видно в баре
-                    y: -Math.round(Math.max(0, height - barImg.height) * Math.max(0, Math.min(1, Number(Settings.get("barImg", "y") ?? 0.5))))
-                }
-                layer.enabled: true
-                layer.effect: ShaderEffect {
-                    property real fade: Math.max(0, Math.min(0.5, Number(Settings.get("barImg", "fade") ?? 0.3)))
-                    fragmentShader: Qt.resolvedUrl("../common/edgefade.frag.qsb")
+                Item {
+                    id: barImg
+                    readonly property string src: String(Settings.get("barImg", "path") || "").trim()
+                    visible: src !== "" && bi.status === Image.Ready
+                    // размер (zoom) — ширина картинки; полоса в баре ровно по картинке
+                    readonly property real zoom: Math.max(0.2, Math.min(8, Number(Settings.get("barImg", "zoom")) || 1))
+                    width: Math.round(Math.min(parent.width, 600 * zoom))
+                    height: parent.height
+                    x: Math.round((parent.width - width) / 2 + (Number(Settings.get("barImg", "x")) || 0) * (parent.width - width) / 2)
+                    clip: true
+                    Image {
+                        id: bi
+                        source: barImg.src === "" ? "" : "file://" + barImg.src.replace(/^~(?=\/|$)/, Quickshell.env("HOME"))
+                        asynchronous: true
+                        sourceSize.width: Math.min(4096, Math.round(barImg.width * 2))
+                        smooth: true
+                        mipmap: true
+                        width: barImg.width
+                        height: implicitWidth > 0 ? Math.round(width * implicitHeight / implicitWidth) : parent.height
+                        // 0 — верх картинки, 1 — низ: какую полосу видно в баре
+                        y: -Math.round(Math.max(0, height - barImg.height) * Math.max(0, Math.min(1, Number(Settings.get("barImg", "y") ?? 0.5))))
+                    }
+                    // прозрачность — uniform-ом: в keep-текстуре (ShaderEffectSource) opacity самого элемента теряется
+                    layer.enabled: true
+                    layer.effect: ShaderEffect {
+                        property real fade: Math.max(0, Math.min(0.5, Number(Settings.get("barImg", "fade") ?? 0.3)))
+                        property real op: Math.max(0, Math.min(1, Number(Settings.get("barImg", "opacity") ?? 0.6)))
+                        fragmentShader: Qt.resolvedUrl("../common/barimg.frag.qsb")
+                    }
                 }
             }
+            // светлая тема: картинка не инвертируется — её текстура идёт в шейдер окна отдельно
+            ShaderEffectSource {
+                id: barImgKeep
+                visible: false
+                sourceItem: bar.keepImg ? barImgBox : null
+                hideSource: bar.keepImg
+                live: bar.keepImg
+            }
             // светлая тема / переход: шейдер на всё содержимое окна (common/Theme.qml)
-            Component { id: barFx; ThemeFx { itemX: 0; screenW: bar.width } }
+            Component {
+                id: barFx
+                ThemeFx {
+                    itemX: 0; screenW: bar.width
+                    keep: bar.keepImg ? barImgKeep : null
+                    bgA: root.bgColor.a
+                    keepRect: Qt.rect(0, 0, barImgBox.width, barImgBox.height)
+                }
+            }
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
             Binding { target: bar.contentItem.layer; property: "enabled"; value: Theme.fxActive }
             // клавиатуру бар берёт только пока открыт словарь
@@ -1865,6 +1889,11 @@ Scope {
             property var grabWindows: [bar]
 
             readonly property var monitor: Hyprland.monitorFor(modelData)
+            // цветной значок в светлой теме остаётся своего цвета (Theme.keep); пересчёт на каждом шаге перехода
+            function keepCol(c, it) {
+                if (!Theme.fxActive || !it) return c;
+                return Theme.keep(c, (Theme.wipe, it.mapToItem(null, it.width / 2, 0).x), bar.width);
+            }
 
             // ---- автохайд: на пустом воркспейсе бар уезжает вверх (там рабочий стол с виджетами) ----
             // место под бар (exclusive zone) не трогаем, чтобы окна не прыгали; вернуть — подвести мышь к верхнему краю
@@ -4527,7 +4556,7 @@ Scope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: pi.r > 0 && pi.r < 1
                                 text: pi.noise
-                                color: "#ff7a7a"
+                                color: bar.keepCol("#ff7a7a", pi)
                                 opacity: Math.min(1, pi.r * 3)
                             }
                             BarText {
@@ -4535,7 +4564,7 @@ Scope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: pi.r >= 1
                                 text: String.fromCodePoint(pi.modelData)
-                                color: "#ff7a7a"
+                                color: bar.keepCol("#ff7a7a", pi)
                                 font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false
                             }
                         }
@@ -4860,8 +4889,7 @@ Scope {
                         anchors.centerIn: micRing
                         font.pixelSize: 14
                         text: String.fromCodePoint(root.micMuted ? 0xF036D : 0xF036C)
-                        color: root.micMuted ? root.warnColor : micMouse.containsMouse ? "#ffffff" : root.fgColor
-                        Behavior on color { ColorAnimation { duration: 200 } }
+                        color: bar.keepCol(root.micMuted ? root.warnColor : micMouse.containsMouse ? "#ffffff" : root.fgColor, micGlyph)
                     }
                     PopMeter {
                         id: micMeter

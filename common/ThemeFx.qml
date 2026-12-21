@@ -1,6 +1,9 @@
 import QtQuick
 
 // эффект для window.contentItem.layer: перекраска окна по Theme
+// keep (необязательно): ShaderEffectSource картинки, которая остаётся в родных цветах
+// (бар). Тогда фон окна в контенте не рисуется — его альфу даёт bgA, — а слои
+// собираются в шейдере: фон -> картинка -> контент (common/themefxkeep.frag).
 ShaderEffect {
     property real itemX: 0                 // глобальный x окна на экране
     property real screenW: 2560
@@ -11,5 +14,8 @@ ShaderEffect {
     readonly property real toL: Theme.toL
     readonly property real seed: Theme.seed
     readonly property real band: Theme.band
-    fragmentShader: Qt.resolvedUrl("themefx.frag.qsb")
+    property var keep: null
+    property real bgA: 0
+    property rect keepRect: Qt.rect(0, 0, 0, 0)
+    fragmentShader: Qt.resolvedUrl(keep ? "themefxkeep.frag.qsb" : "themefx.frag.qsb")
 }
