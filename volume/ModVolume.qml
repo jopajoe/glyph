@@ -139,7 +139,7 @@ Scope {
             running: root.shown && win.shownRows < 3 + win.scrambleRows
             onTriggered: {
                 win.shownRows = Math.min(3 + win.scrambleRows, win.shownRows + Fx.revealStep(3 + win.scrambleRows));
-                if (win.shownRows >= win.morphAt && win.morph === 0 && !morphAnim.running) morphAnim.start();
+                if (win.shownRows >= win.morphAt && win.morph < 1 && !morphAnim.running) morphAnim.start();
             }
         }
         // тайминги — из общего пресета common/Fx.qml
@@ -162,7 +162,9 @@ Scope {
                     if (closeAnim.running) { closeAnim.stop(); }
                     if (!win.mapped) { win.shownRows = 0; win.morph = 0; }
                     win.mapped = true;
-                    if (win.morph === 0 && win.shownRows >= win.morphAt && !morphAnim.running) morphAnim.start();
+                    // закрытие прервали на полпути: рамка застряла между ASCII и линией — дотягиваем её до конца
+                    // (проверка «morph === 0» оставляла её так, с двумя заголовками друг на друге)
+                    if (win.morph < 1 && win.shownRows >= win.morphAt && !morphAnim.running) morphAnim.start();
                 } else closeAnim.restart();
             }
         }
