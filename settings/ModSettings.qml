@@ -118,11 +118,11 @@ Scope {
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
               tip: "text size in the bar; the largest size depends on the screen" },
             { kind: "ch", sect: "fx", key: "opacityMode", label: "transparency", opts: ["auto", "manual"],
-              tip: "auto = the background gets denser when what is under it is too bright to read; shared with windows" },
-            { kind: "sl", sect: "fx", key: "barOpacity", label: "background opacity", from: 0, to: 1, step: 0.05,
-              tip: "0 = fully transparent bar, 1 = solid; in auto mode this is the lowest it goes" },
-            { kind: "sl", sect: "fx", key: "autoMax", label: "  auto limit", from: 0.3, to: 1, step: 0.05, dep: "opacityMode=auto",
-              tip: "in auto mode the background never gets denser than this; shared with windows" },
+              tip: "auto = the shell picks the opacity between the two limits below so text stays readable; manual = exactly the slider" },
+            { kind: "sl", sect: "fx", key: "barOpacity", label: "background opacity", labelAuto: "  opacity at least", from: 0, to: 1, step: 0.05,
+              tip: "manual: 0 = fully transparent bar, 1 = solid. auto: the bar is never more transparent than this" },
+            { kind: "sl", sect: "fx", key: "autoMax", label: "  opacity at most", from: 0.3, to: 1, step: 0.05, dep: "opacityMode=auto",
+              tip: "auto: on a bright backdrop the background gets denser, but never above this (bar and windows)" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" } ] },
         { label: "Bar image", hint: "a picture in the middle of the bar (keeps its colors in the light theme)", rows: [
@@ -157,11 +157,11 @@ Scope {
         { label: "Look", hint: "windows, motion, fonts and decorations of the whole shell", rows: [
             hd("windows"),
             { kind: "ch", sect: "fx", key: "opacityMode", label: "transparency", opts: ["auto", "manual"],
-              tip: "auto = the background gets denser when what is under it is too bright to read; shared with the bar" },
-            { kind: "sl", sect: "fx", key: "winOpacity", label: "background opacity", from: 0, to: 1, step: 0.05,
-              tip: "launcher, menus, notifications, this window; in auto mode this is the lowest it goes" },
-            { kind: "sl", sect: "fx", key: "autoMax", label: "  auto limit", from: 0.3, to: 1, step: 0.05, dep: "opacityMode=auto",
-              tip: "in auto mode the background never gets denser than this; shared with the bar" },
+              tip: "auto = the shell picks the opacity between the two limits below so text stays readable; manual = exactly the slider" },
+            { kind: "sl", sect: "fx", key: "winOpacity", label: "background opacity", labelAuto: "  opacity at least", from: 0, to: 1, step: 0.05,
+              tip: "launcher, menus, notifications, this window. auto: never more transparent than this" },
+            { kind: "sl", sect: "fx", key: "autoMax", label: "  opacity at most", from: 0.3, to: 1, step: 0.05, dep: "opacityMode=auto",
+              tip: "auto: on a bright backdrop the background gets denser, but never above this (bar and windows)" },
             { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner brackets" },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1, tip: "2 = twice as fast, 0.5 = twice as slow" },
             hd("fonts"),
@@ -579,7 +579,8 @@ Scope {
                                     visible: !row.isHead && row.r.kind !== "ord"
                                     x: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: (row.cur ? "> " : "  ") + (row.r.label || "")
+                                    // labelAuto — подпись в авто-прозрачности (ползунки становятся границами)
+                                    text: (row.cur ? "> " : "  ") + ((Theme.autoOpacity && row.r.labelAuto) || row.r.label || "")
                                     color: row.cur ? "#ffffff" : root.fgColor
                                     font.family: root.fontName; font.pixelSize: root.fs
                                 }
