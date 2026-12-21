@@ -154,6 +154,15 @@ Scope {
             { kind: "sl", sect: "fx", key: "autoMax", label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
               tip: "auto: on a bright backdrop the background gets denser, but never above this" },
             hd("bar"),
+            { kind: "ch", sect: "fx", key: "barTint", label: "tint", swatch: true,
+              opts: ["none", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
+              tip: "colour of the bar background; the light theme gets a pale version of the same hue" },
+            { kind: "sl", sect: "fx", key: "barTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "barTint=custom",
+              tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
+            { kind: "sl", sect: "fx", key: "barTintL", label: "  brightness", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
+              tip: "below 0.5 a dark colour (dark theme), from 0.5 a light one (light theme); the other theme gets its pair" },
+            { kind: "sl", sect: "fx", key: "barTintSat", label: "  saturation", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
+              tip: "0 = grey, 1 = full colour" },
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
               tip: "text size in the bar; the largest size depends on the screen" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
@@ -244,6 +253,13 @@ Scope {
     function cycle(r, d) {
         const o = r.opts, i = o.indexOf(String(valueOf(r)));
         Settings.set(r.sect, r.key, o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
+        tintTheme(r);
+    }
+    // оттенок бара сам выбирает тему: светлый цвет — светлая, тёмный — тёмная;
+    // в авто-режиме темы (по расписанию) тему не трогаем — оттенок подстроится парой
+    function tintTheme(r) {
+        if (r.sect !== "fx" || !String(r.key).startsWith("barTint") || Theme.mode === "auto") return;
+        Qt.callLater(() => { if (Theme.barTinted) Theme.setMode(Theme.barTintLight ? "light" : "dark"); });
     }
     // строка с текстом (город): Enter — править, Enter — сохранить, Esc — отменить
     property bool editing: false
@@ -286,6 +302,7 @@ Scope {
     // ползунок; у авто-прозрачности минимум и максимум толкают друг друга — коридор не переворачивается
     function setSlider(r, v) {
         Settings.set(r.sect, r.key, v);
+        tintTheme(r);
         if (r.sect !== "fx") return;
         const num = k => Number(Settings.fx(k));
         if (r.key === "autoMax") {
@@ -544,6 +561,8 @@ Scope {
                                 readonly property bool cur: root.sel === index
                                 readonly property bool active: {
                                     if (!r.dep) return true;
+                                    const ne = r.dep.indexOf("!=");
+                                    if (ne > 0) return String(Settings.get(r.sect, r.dep.slice(0, ne))) !== r.dep.slice(ne + 2);
                                     const eq = r.dep.indexOf("=");
                                     if (eq > 0) return String(Settings.get(r.sect, r.dep.slice(0, eq))) === r.dep.slice(eq + 1);
                                     return Settings.get(r.sect, r.dep) !== false;
@@ -602,6 +621,13 @@ Scope {
                                     property real g: 1
                                     onValChanged: if (root.p >= 1) chAnim.restart()
                                     NumberAnimation { id: chAnim; target: chRow; property: "g"; from: 0; to: 1; duration: 300 }
+                                    Rectangle {   // образец цвета (оттенок бара): в светлой теме шейдер окна высветлит его так же, как бар
+                                        visible: !!row.r.swatch
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: root.fs * 2; height: Math.round(root.fs * 0.8)
+                                        color: Theme.barTintRgb
+                                        border.width: 1; border.color: root.dimColor
+                                    }
                                     Repeater {
                                         model: [-1, 0, 1]
                                         Text {

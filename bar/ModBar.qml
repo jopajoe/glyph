@@ -1885,6 +1885,7 @@ Scope {
                     itemX: 0; screenW: bar.width
                     keep: bar.keepImg ? barImgKeep : null
                     bgA: root.bgColor.a
+                    bgRgb: Theme.barTintRgb
                     keepRect: Qt.rect(0, 0, barImgBox.width, barImgBox.height)
                 }
             }

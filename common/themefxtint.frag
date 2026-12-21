@@ -2,7 +2,8 @@
 // Вариант themefx.frag для окна с картинкой (бар): картинка не инвертируется.
 // Слои снизу вверх: перекрашенный фон -> картинка как есть -> перекрашенный контент.
 // Контент перекрашивается ровно как в themefx.frag (вместе с фоном под ним), поэтому
-// вне картинки результат тот же. Пересборка: qsb --qt6 -o themefxkeep.frag.qsb themefxkeep.frag
+// вне картинки результат тот же. Пересборка: qsb --qt6 -o themefxtint.frag.qsb themefxtint.frag
+// bgRgb — цвет фона окна (оттенок бара, тёмная сторона), bgA — его плотность
 // Тема через "инверсию яркости": тёмная палитра -> светлая с сохранением оттенка.
 // Переход: волна полутоновых точек слева направо — на сетке, повёрнутой на 45°, точки новой темы
 // растут на кромке и сливаются в сплошную заливку (как газетная печать).
@@ -20,8 +21,9 @@ layout(std140, binding = 0) uniform buf {
     float itemH;
     float screenW;   // ширина экрана
     float band;      // ширина глитч-полосы, px
-    float bgA;       // альфа чёрного фона окна (сам фон в source не рисуется)
+    float bgA;       // альфа фона окна (сам фон в source не рисуется)
     vec4 keepRect;   // где в окне лежит keep-слой: x, y, w, h (px)
+    vec4 bgRgb;      // цвет фона, непрозрачный
 };
 layout(binding = 1) uniform sampler2D source;   // контент без фона и без картинки
 layout(binding = 2) uniform sampler2D keep;     // картинка в родных цветах (hideSource)
@@ -74,7 +76,7 @@ void main() {
     float painted = step(length(r - rc), rad);
     vec4 c = texture(source, qt_TexCoord0);
     float inv = mix(fromL, toL, painted);
-    vec4 bg = vec4(0.0, 0.0, 0.0, bgA);
+    vec4 bg = vec4(bgRgb.rgb * bgA, bgA);
     vec4 cb = c + (1.0 - c.a) * bg;                     // контент поверх фона
     vec4 o = inv > 0.5 ? invertLum(cb) : cb;
     vec4 bgI = inv > 0.5 ? invertLum(bg) : bg;

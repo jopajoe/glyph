@@ -100,7 +100,46 @@ Singleton {
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
     function bg(alpha) { return mix(dens("winOpacity", alpha)); }
-    function bgBar(alpha) { return mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)); }
+    function bgBar(alpha) {
+        const a = mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)).a, t = barTintRgb;
+        return Qt.rgba(t.r, t.g, t.b, a);
+    }
+
+    // ---- оттенок бара: fx.barTint — none / пресет / custom (fx.barTintHue, 0..360°) ----
+    // fx.barTintL — яркость 0..1: до 0.5 цвет тёмный (его тема — тёмная), с 0.5 светлый (светлая тема);
+    // середину пропускаем (светлота 0.3..0.65), там текст не читается ни белым, ни чёрным. fx.barTintSat — насыщенность.
+    // Окна рисуются в тёмной гамме, светлую тему делает шейдер: светлота L -> (1-L)^1.8 при том же оттенке.
+    // Поэтому светлый цвет заранее выворачиваем обратно: в своей теме он выходит ровно таким, как выбран,
+    // в другой теме — его пара того же оттенка (пастельный голубой <-> тёмно-синий).
+    readonly property var tintHues: ({ red: 0, orange: 25, yellow: 50, green: 130, teal: 175, blue: 215, violet: 270, pink: 320 })
+    readonly property real barTintHue: {
+        const t = String(Settings.fx("barTint"));
+        if (t === "custom") { const h = Number(Settings.fx("barTintHue")); return isFinite(h) ? ((h % 360) + 360) % 360 : 0; }
+        return tintHues[t] !== undefined ? tintHues[t] : -1;
+    }
+    readonly property bool barTinted: barTintHue >= 0
+    readonly property real barTintPos: { const v = Number(Settings.fx("barTintL")); return Math.max(0, Math.min(1, isFinite(v) ? v : 0.25)); }
+    readonly property real barTintSat: { const v = Number(Settings.fx("barTintSat")); return Math.max(0, Math.min(1, isFinite(v) ? v : 0.75)); }
+    readonly property bool barTintLight: barTinted && barTintPos >= 0.5     // к какой теме цвет относится
+    // выбранный цвет, как он выглядит в своей теме
+    readonly property color barTintPick: {
+        const p = barTintPos, L = p < 0.5 ? p * 0.6 : 0.65 + (p - 0.5) * 0.6;
+        return Qt.hsla(Math.max(0, barTintHue) / 360, barTintSat, L, 1);
+    }
+    // что рисует QML (тёмная сторона пары); без оттенка — чёрный
+    readonly property color barTintRgb: {
+        if (!barTinted) return Qt.rgba(0, 0, 0, 1);
+        const c = barTintPick;
+        return barTintLight ? Qt.hsla(c.hslHue, c.hslSaturation, 1 - Math.pow(c.hslLightness, 1 / 1.8), 1) : c;
+    }
+    function luma(c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
+    // яркость фона бара в sRGB, как её видит снимок: в светлой теме — после шейдера
+    function barBgLuma(lightTheme) {
+        const c = barTintRgb;
+        if (!lightTheme) return luma(c);
+        if (!barTinted) return 1;
+        return luma(Qt.hsla(c.hslHue, c.hslSaturation, Math.pow(1 - c.hslLightness, 1.8), 1));
+    }
 
     // ---- авто-прозрачность: common/backdrop.py меряет яркость под баром и под окнами ----
     readonly property bool autoOpacity: Settings.fx("opacityMode") !== "manual"
@@ -118,17 +157,22 @@ Singleton {
     // пороги в sRGB (как смешивает композитор): 0.28 ≈ линейная 0.06 — серый текст ещё читается
     readonly property real darkMaxL: 0.28   // тёмная тема: фон под белым текстом не светлее
     readonly property real lightMinL: 0.73  // светлая: фон под тёмным текстом не темнее
-    // med — медиана яркости в кадре, A — плотность нашего фона там в момент снимка (0 — фона нет)
-    function needDens(med, A, cur) {
+    // med — медиана яркости в кадре, A — плотность нашего фона там в момент снимка (0 — фона нет),
+    // Lb — яркость самого фона (чёрный 0 / белый 1; у бара с оттенком — между)
+    function needDens(med, A, cur, Lb) {
         if (A > 0.95) return cur;                       // фон почти сплошной — под ним не видно, оставляем
         const kk = toL;
         let need = 0;
         if (kk < 0.5) {
-            const B = Math.min(1, med / (1 - A));
-            if (B > darkMaxL) need = 1 - darkMaxL / B;
+            if (Lb === undefined) Lb = 0;
+            const thr = Math.max(darkMaxL, Lb + 0.1);   // цветной фон сам чуть светлее — порог не ниже него
+            const B = Math.max(0, Math.min(1, (med - A * Lb) / (1 - A)));
+            if (B > thr) need = (B - thr) / (B - Lb);
         } else {
-            const B = Math.max(0, Math.min(1, (med - A) / (1 - A)));
-            if (B < lightMinL) need = (lightMinL - B) / (1 - B);
+            if (Lb === undefined) Lb = 1;
+            const thr = Math.min(lightMinL, Lb - 0.1);   // пастельный фон темнее белого — порог не выше него
+            const B = Math.max(0, Math.min(1, (med - A * Lb) / (1 - A)));
+            if (B < thr) need = (thr - B) / (Lb - B);
         }
         const d = (need - 0.55 * kk) / (1 - 0.55 * kk);      // обратно к mix(): плотность до светлой добавки
         return Math.max(0, Math.min(0.97, d));
@@ -137,7 +181,7 @@ Singleton {
         if (wipeAnim.running) return;                   // посреди перекраски кадр смешанный
         if (m.bar !== undefined) {
             const A = barHidden ? 0 : mix(dens("barOpacity", 0.6)).a;
-            const d = needDens(m.bar, A, autoBar);
+            const d = needDens(m.bar, A, autoBar, barBgLuma(toL > 0.5));
             if (Math.abs(d - autoBar) > 0.03) autoBar = d;
         }
         if (m.win !== undefined) {

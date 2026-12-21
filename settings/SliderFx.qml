@@ -58,6 +58,6 @@ Item {
             }
         }
         Text { text: "] "; color: sl.dim; font.family: sl.fontName; font.pixelSize: sl.fontSize }
-        Text { text: sl.value.toFixed(2); color: sl.hot ? "#ffffff" : sl.fg; font.family: sl.fontName; font.pixelSize: sl.fontSize }
+        Text { text: sl.value.toFixed(sl.step >= 1 ? 0 : 2); color: sl.hot ? "#ffffff" : sl.fg; font.family: sl.fontName; font.pixelSize: sl.fontSize }
     }
 }
