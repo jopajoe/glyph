@@ -95,7 +95,7 @@ Singleton {
     function dens(key, alpha) {
         const v = Number(Settings.fx(key));
         let base = isFinite(v) ? v : 0.6;
-        if (autoOpacity) base = Math.max(base, key === "barOpacity" ? autoBar : autoWin);
+        if (autoOpacity) base = Math.max(base, Math.min(autoMax, key === "barOpacity" ? autoBar : autoWin));
         return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
@@ -104,6 +104,8 @@ Singleton {
 
     // ---- авто-прозрачность: common/backdrop.py меряет яркость под баром и под окнами ----
     readonly property bool autoOpacity: Settings.fx("opacityMode") !== "manual"
+    // предел: плотнее этого авто-режим не делает (ручной ползунок выше предела — главнее)
+    readonly property real autoMax: { const v = Number(Settings.fx("autoMax")); return isFinite(v) ? v : 0.85; }
     property real autoBar: 0          // нужная плотность (в единицах ползунка), 0 — хватает ручной
     property real autoWin: 0
     Behavior on autoBar { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
