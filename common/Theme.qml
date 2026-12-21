@@ -99,45 +99,46 @@ Singleton {
         return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
-    function bg(alpha) { return mix(dens("winOpacity", alpha)); }
+    // окна: тот же mix, но в цвете оттенка окон
+    function bg(alpha) { const a = mix(dens("winOpacity", alpha)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a); }
     function bgBar(alpha) {
         const a = mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)).a, t = barTintRgb;
         return Qt.rgba(t.r, t.g, t.b, a);
     }
 
-    // ---- оттенок бара: fx.barTint — none / пресет / custom (fx.barTintHue, 0..360°) ----
-    // fx.barTintL — яркость 0..1: до 0.5 цвет тёмный (его тема — тёмная), с 0.5 светлый (светлая тема);
-    // середину пропускаем (светлота 0.3..0.65), там текст не читается ни белым, ни чёрным. fx.barTintSat — насыщенность.
+    // ---- оттенок фона: бар (fx.barTint...) и окна (fx.winTint..., или "same as bar") ----
+    // <p>Tint — none / пресет / custom (<p>TintHue, 0..360°). <p>TintL — яркость 0..1: до 0.5 цвет тёмный
+    // (его тема — тёмная), с 0.5 светлый (светлая тема); середину пропускаем (светлота 0.3..0.65), там текст
+    // не читается ни белым, ни чёрным. <p>TintSat — насыщенность.
     // Окна рисуются в тёмной гамме, светлую тему делает шейдер: светлота L -> (1-L)^1.8 при том же оттенке.
     // Поэтому светлый цвет заранее выворачиваем обратно: в своей теме он выходит ровно таким, как выбран,
     // в другой теме — его пара того же оттенка (пастельный голубой <-> тёмно-синий).
     readonly property var tintHues: ({ red: 0, orange: 25, yellow: 50, green: 130, teal: 175, blue: 215, violet: 270, pink: 320 })
-    readonly property real barTintHue: {
-        const t = String(Settings.fx("barTint"));
-        if (t === "custom") { const h = Number(Settings.fx("barTintHue")); return isFinite(h) ? ((h % 360) + 360) % 360 : 0; }
-        return tintHues[t] !== undefined ? tintHues[t] : -1;
+    function tintOf(p) {
+        const num = (k, d) => { const v = Number(Settings.fx(p + k)); return isFinite(v) ? v : d; };
+        const t = String(Settings.fx(p + "Tint"));
+        const hue = t === "custom" ? ((num("TintHue", 0) % 360) + 360) % 360 : tintHues[t] !== undefined ? tintHues[t] : -1;
+        const on = hue >= 0;
+        const pos = Math.max(0, Math.min(1, num("TintL", 0.25))), sat = Math.max(0, Math.min(1, num("TintSat", 0.75)));
+        const L = pos < 0.5 ? pos * 0.6 : 0.65 + (pos - 0.5) * 0.6;
+        const light = on && pos >= 0.5;                                   // к какой теме цвет относится
+        const pick = Qt.hsla(Math.max(0, hue) / 360, sat, L, 1);          // как выглядит в своей теме
+        // что рисует QML (тёмная сторона пары); без оттенка — чёрный
+        const rgb = !on ? Qt.rgba(0, 0, 0, 1) : light ? Qt.hsla(pick.hslHue, pick.hslSaturation, 1 - Math.pow(L, 1 / 1.8), 1) : pick;
+        return { on: on, light: light, rgb: rgb };
     }
-    readonly property bool barTinted: barTintHue >= 0
-    readonly property real barTintPos: { const v = Number(Settings.fx("barTintL")); return Math.max(0, Math.min(1, isFinite(v) ? v : 0.25)); }
-    readonly property real barTintSat: { const v = Number(Settings.fx("barTintSat")); return Math.max(0, Math.min(1, isFinite(v) ? v : 0.75)); }
-    readonly property bool barTintLight: barTinted && barTintPos >= 0.5     // к какой теме цвет относится
-    // выбранный цвет, как он выглядит в своей теме
-    readonly property color barTintPick: {
-        const p = barTintPos, L = p < 0.5 ? p * 0.6 : 0.65 + (p - 0.5) * 0.6;
-        return Qt.hsla(Math.max(0, barTintHue) / 360, barTintSat, L, 1);
-    }
-    // что рисует QML (тёмная сторона пары); без оттенка — чёрный
-    readonly property color barTintRgb: {
-        if (!barTinted) return Qt.rgba(0, 0, 0, 1);
-        const c = barTintPick;
-        return barTintLight ? Qt.hsla(c.hslHue, c.hslSaturation, 1 - Math.pow(c.hslLightness, 1 / 1.8), 1) : c;
-    }
+    readonly property var barTint: tintOf("bar")
+    readonly property var winTint: String(Settings.fx("winTint")) === "same as bar" ? barTint : tintOf("win")
+    readonly property bool barTinted: barTint.on
+    readonly property bool barTintLight: barTint.light
+    readonly property color barTintRgb: barTint.rgb
+    readonly property color winTintRgb: winTint.rgb
     function luma(c) { return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; }
-    // яркость фона бара в sRGB, как её видит снимок: в светлой теме — после шейдера
-    function barBgLuma(lightTheme) {
-        const c = barTintRgb;
+    // яркость фона в sRGB, как её видит снимок: в светлой теме — после шейдера
+    function tintLuma(t, lightTheme) {
+        const c = t.rgb;
         if (!lightTheme) return luma(c);
-        if (!barTinted) return 1;
+        if (!t.on) return 1;
         return luma(Qt.hsla(c.hslHue, c.hslSaturation, Math.pow(1 - c.hslLightness, 1.8), 1));
     }
 
@@ -181,11 +182,11 @@ Singleton {
         if (wipeAnim.running) return;                   // посреди перекраски кадр смешанный
         if (m.bar !== undefined) {
             const A = barHidden ? 0 : mix(dens("barOpacity", 0.6)).a;
-            const d = needDens(m.bar, A, autoBar, barBgLuma(toL > 0.5));
+            const d = needDens(m.bar, A, autoBar, tintLuma(barTint, toL > 0.5));
             if (Math.abs(d - autoBar) > 0.03) autoBar = d;
         }
         if (m.win !== undefined) {
-            const d = needDens(m.win, 0, autoWin);
+            const d = needDens(m.win, 0, autoWin, tintLuma(winTint, toL > 0.5));
             if (Math.abs(d - autoWin) > 0.03) autoWin = d;
         }
     }

@@ -5390,7 +5390,7 @@ Scope {
         function cycle(): void { Theme.cycle(); }
         function state(): string { return Theme.mode + " light=" + Theme.light + " hour=" + Theme.hour.toFixed(2)
             + " opacity=" + (Theme.autoOpacity ? "auto" : "manual") + " autoBar=" + Theme.autoBar.toFixed(2) + " autoWin=" + Theme.autoWin.toFixed(2)
-            + " barA=" + Theme.bgBar(0.6).a.toFixed(2); }
+            + " barA=" + Theme.bgBar(0.6).a.toFixed(2) + " barTint=" + Theme.barTintRgb + " winTint=" + Theme.winTintRgb; }
     }
 
     // ================= окно текста песни =================

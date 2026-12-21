@@ -154,7 +154,7 @@ Scope {
             { kind: "sl", sect: "fx", key: "autoMax", label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
               tip: "auto: on a bright backdrop the background gets denser, but never above this" },
             hd("bar"),
-            { kind: "ch", sect: "fx", key: "barTint", label: "tint", swatch: true,
+            { kind: "ch", sect: "fx", key: "barTint", label: "tint", swatch: "bar",
               opts: ["none", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
               tip: "colour of the bar background; the light theme gets a pale version of the same hue" },
             { kind: "sl", sect: "fx", key: "barTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "barTint=custom",
@@ -168,6 +168,17 @@ Scope {
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" },
             hd("windows"),
+            { kind: "ch", sect: "fx", key: "winTint", label: "tint", swatch: "win",
+              opts: ["none", "same as bar", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
+              tip: "launcher, menus, notifications, this window; same as bar = follow the bar's tint" },
+            { kind: "sl", sect: "fx", key: "winTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "winTint=custom",
+              tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
+            { kind: "sl", sect: "fx", key: "winTintL", label: "  brightness", from: 0, to: 1, step: 0.05,
+              dep: () => !["none", "same as bar"].includes(String(Settings.fx("winTint"))),
+              tip: "below 0.5 a dark colour (dark theme), from 0.5 a light one (light theme); the other theme gets its pair" },
+            { kind: "sl", sect: "fx", key: "winTintSat", label: "  saturation", from: 0, to: 1, step: 0.05,
+              dep: () => !["none", "same as bar"].includes(String(Settings.fx("winTint"))),
+              tip: "0 = grey, 1 = full colour" },
             { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner brackets" },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1, tip: "2 = twice as fast, 0.5 = twice as slow" },
             hd("fonts"),
@@ -258,8 +269,12 @@ Scope {
     // оттенок бара сам выбирает тему: светлый цвет — светлая, тёмный — тёмная;
     // в авто-режиме темы (по расписанию) тему не трогаем — оттенок подстроится парой
     function tintTheme(r) {
-        if (r.sect !== "fx" || !String(r.key).startsWith("barTint") || Theme.mode === "auto") return;
-        Qt.callLater(() => { if (Theme.barTinted) Theme.setMode(Theme.barTintLight ? "light" : "dark"); });
+        const k = String(r.key);
+        if (r.sect !== "fx" || !(k.startsWith("barTint") || k.startsWith("winTint")) || Theme.mode === "auto") return;
+        Qt.callLater(() => {
+            const t = k.startsWith("win") ? Theme.winTint : Theme.barTint;
+            if (t.on) Theme.setMode(t.light ? "light" : "dark");
+        });
     }
     // строка с текстом (город): Enter — править, Enter — сохранить, Esc — отменить
     property bool editing: false
@@ -561,6 +576,7 @@ Scope {
                                 readonly property bool cur: root.sel === index
                                 readonly property bool active: {
                                     if (!r.dep) return true;
+                                    if (typeof r.dep === "function") return r.dep();
                                     const ne = r.dep.indexOf("!=");
                                     if (ne > 0) return String(Settings.get(r.sect, r.dep.slice(0, ne))) !== r.dep.slice(ne + 2);
                                     const eq = r.dep.indexOf("=");
@@ -625,7 +641,7 @@ Scope {
                                         visible: !!row.r.swatch
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: root.fs * 2; height: Math.round(root.fs * 0.8)
-                                        color: Theme.barTintRgb
+                                        color: row.r.swatch === "win" ? Theme.winTintRgb : Theme.barTintRgb
                                         border.width: 1; border.color: root.dimColor
                                     }
                                     Repeater {
