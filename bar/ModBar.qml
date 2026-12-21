@@ -165,12 +165,40 @@ Scope {
         const a = String(tl.address || "");
         return a.startsWith("0x") ? a : "0x" + a;
     }
-    // приложения воркспейса по порядку окон: [{ key, glyph, count, focused, addrs }]
+    // где окна стоят на экране: { "0xaddr": [floating, x, y] } — из hyprctl clients
+    property var winPos: ({})
+    Process {
+        id: winPosProc
+        command: ["hyprctl", "clients", "-j"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const m = {};
+                    for (const c of JSON.parse(this.text)) m[c.address] = [c.floating ? 1 : 0, c.at[0], c.at[1]];
+                    if (JSON.stringify(m) !== JSON.stringify(root.winPos)) root.winPos = m;
+                } catch (e) {}
+            }
+        }
+    }
+    Timer { id: winPosSoon; interval: 150; onTriggered: winPosProc.running = true }
+    // перестановку колонок в скроллинге Hyprland не всегда сообщает событием — заодно редкий опрос
+    Timer { interval: 3000; repeat: true; running: true; triggeredOnStart: true; onTriggered: winPosProc.running = true }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (/^(openwindow|closewindow|movewindow|changefloatingmode|activewindowv2|workspace|fullscreen)/.test(event.name)) winPosSoon.restart();
+        }
+    }
+    // приложения воркспейса слева направо, как окна стоят в скроллинге (плавающие — в конце):
+    // [{ key, glyph, count, focused, addrs }]; у приложения с несколькими окнами место — по самому левому
     function wsApps(wsId) {
         const act = Hyprland.activeToplevel;
-        const out = [], idx = {};
-        for (const tl of Hyprland.toplevels.values) {
-            if (!tl.workspace || tl.workspace.id !== wsId) continue;
+        const out = [], idx = {}, pos = winPos;
+        const far = [1, 1e9, 1e9];
+        const at = tl => pos[tlAddr(tl)] || far;
+        const tls = Hyprland.toplevels.values.filter(tl => tl.workspace && tl.workspace.id === wsId)
+            .sort((a, b) => { const p = at(a), q = at(b); return (p[0] - q[0]) || (p[1] - q[1]) || (p[2] - q[2]); });
+        for (const tl of tls) {
             const name = stName(tl) || "?";
             let a = idx[name];
             if (!a) { a = idx[name] = { key: name, glyph: appGlyph(name), count: 0, focused: false, addrs: [] }; out.push(a); }
@@ -4175,6 +4203,17 @@ Scope {
                                     const a = want[k];
                                     appModel.insert(Math.min(a.order, appModel.count),
                                         { key: a.key, glyph: a.glyph, count: a.count, focused: a.focused, addrs: a.addrs, dying: false });
+                                }
+                                // порядок как в скроллинге: окна переставили — значки встают так же (рассыпающиеся не трогаем)
+                                let pos = 0;
+                                for (const a of apps) {
+                                    while (pos < appModel.count && appModel.get(pos).dying) pos++;
+                                    let j = -1;
+                                    for (let i = pos; i < appModel.count; i++)
+                                        if (appModel.get(i).key === a.key && !appModel.get(i).dying) { j = i; break; }
+                                    if (j < 0) continue;
+                                    if (j !== pos) appModel.move(j, pos, 1);
+                                    pos++;
                                 }
                             }
                             function dropApp(key) {
