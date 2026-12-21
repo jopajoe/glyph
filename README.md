@@ -76,6 +76,17 @@ The script:
 Volume keys are not added: Hyprland's default config already has them (`wpctl`), the shell only draws the OSD.
 If a key is taken, change it in the Glyph part of your config.
 
+### Uninstall
+
+```sh
+bash <(curl -fsSL https://raw.githubusercontent.com/jopajoe/glyph/main/uninstall.sh)
+```
+
+Stops the shell, removes the Glyph block from `hyprland.lua` (backed up first), the screen-share picker line,
+the font copy, the launcher entry, saved state and logs. It asks before deleting the AI SDK and `~/.config/quickshell`,
+offers to keep a copy of `settings.json` and AI keys, and to bring back a config the installer moved aside.
+Packages stay installed.
+
 ## Keys
 
 | | |
