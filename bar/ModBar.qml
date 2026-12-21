@@ -1873,6 +1873,10 @@ Scope {
                     keepRect: Qt.rect(0, 0, barImgBox.width, barImgBox.height)
                 }
             }
+            // авто-прозрачность (common/Theme.qml): где бар, спрятан ли, где картинка — её яркость не считается
+            Binding { target: Theme; property: "barPx"; value: bar.height }
+            Binding { target: Theme; property: "barHidden"; value: bar.hideP > 0.5 }
+            Binding { target: Theme; property: "barSkip"; value: barImg.visible && bar.width > 0 ? [barImg.x / bar.width, (barImg.x + barImg.width) / bar.width] : null }
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
             Binding { target: bar.contentItem.layer; property: "enabled"; value: Theme.fxActive }
             // клавиатуру бар берёт только пока открыт словарь
@@ -5316,7 +5320,9 @@ Scope {
         function auto(): void { Theme.setMode("auto"); }
         function toggle(): void { Theme.toggle(); }
         function cycle(): void { Theme.cycle(); }
-        function state(): string { return Theme.mode + " light=" + Theme.light + " hour=" + Theme.hour.toFixed(2); }
+        function state(): string { return Theme.mode + " light=" + Theme.light + " hour=" + Theme.hour.toFixed(2)
+            + " opacity=" + (Theme.autoOpacity ? "auto" : "manual") + " autoBar=" + Theme.autoBar.toFixed(2) + " autoWin=" + Theme.autoWin.toFixed(2)
+            + " barA=" + Theme.bgBar(0.6).a.toFixed(2); }
     }
 
     // ================= окно текста песни =================

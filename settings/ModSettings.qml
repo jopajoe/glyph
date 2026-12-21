@@ -117,8 +117,10 @@ Scope {
         { label: "Bar look", hint: "size and background of the bar", rows: [
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
               tip: "text size in the bar; the largest size depends on the screen" },
+            { kind: "ch", sect: "fx", key: "opacityMode", label: "transparency", opts: ["auto", "manual"],
+              tip: "auto = the background gets denser when what is under it is too bright to read; shared with windows" },
             { kind: "sl", sect: "fx", key: "barOpacity", label: "background opacity", from: 0, to: 1, step: 0.05,
-              tip: "0 = fully transparent bar, 1 = solid" },
+              tip: "0 = fully transparent bar, 1 = solid; in auto mode this is the lowest it goes" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" } ] },
         { label: "Bar image", hint: "a picture in the middle of the bar (keeps its colors in the light theme)", rows: [
@@ -152,7 +154,10 @@ Scope {
             { kind: "sw", sect: "empty", key: "pillDate", label: "date", dep: "mode=compact" } ] },
         { label: "Look", hint: "windows, motion, fonts and decorations of the whole shell", rows: [
             hd("windows"),
-            { kind: "sl", sect: "fx", key: "winOpacity", label: "background opacity", from: 0, to: 1, step: 0.05, tip: "launcher, menus, notifications, this window" },
+            { kind: "ch", sect: "fx", key: "opacityMode", label: "transparency", opts: ["auto", "manual"],
+              tip: "auto = the background gets denser when what is under it is too bright to read; shared with the bar" },
+            { kind: "sl", sect: "fx", key: "winOpacity", label: "background opacity", from: 0, to: 1, step: 0.05,
+              tip: "launcher, menus, notifications, this window; in auto mode this is the lowest it goes" },
             { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner brackets" },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1, tip: "2 = twice as fast, 0.5 = twice as slow" },
             hd("fonts"),

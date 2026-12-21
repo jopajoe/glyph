@@ -91,13 +91,71 @@ Singleton {
     }
     // фон: тёмный полупрозрачный; в светлой теме плотнее (шейдер сделает его белым)
     // плотность из настроек (fx.winOpacity / fx.barOpacity); вызовы пишут bg(0.6) — 0.6 это «по умолчанию»
+    // авто-режим (fx.opacityMode = "auto"): ползунок — минимум, плотнее — когда под фоном светло и текст тонет
     function dens(key, alpha) {
         const v = Number(Settings.fx(key));
-        return Math.max(0, Math.min(1, alpha * (isFinite(v) ? v : 0.6) / 0.6));
+        let base = isFinite(v) ? v : 0.6;
+        if (autoOpacity) base = Math.max(base, key === "barOpacity" ? autoBar : autoWin);
+        return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
     function bg(alpha) { return mix(dens("winOpacity", alpha)); }
     function bgBar(alpha) { return mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)); }
+
+    // ---- авто-прозрачность: common/backdrop.py меряет яркость под баром и под окнами ----
+    readonly property bool autoOpacity: Settings.fx("opacityMode") !== "manual"
+    property real autoBar: 0          // нужная плотность (в единицах ползунка), 0 — хватает ручной
+    property real autoWin: 0
+    Behavior on autoBar { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
+    Behavior on autoWin { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
+    // бар сообщает: высота, спрятан ли (тогда под ним нет нашего фона), где картинка (её не считать)
+    property int barPx: 34
+    property bool barHidden: false
+    property var barSkip: null
+    // пороги в sRGB (как смешивает композитор): 0.28 ≈ линейная 0.06 — серый текст ещё читается
+    readonly property real darkMaxL: 0.28   // тёмная тема: фон под белым текстом не светлее
+    readonly property real lightMinL: 0.73  // светлая: фон под тёмным текстом не темнее
+    // med — медиана яркости в кадре, A — плотность нашего фона там в момент снимка (0 — фона нет)
+    function needDens(med, A, cur) {
+        if (A > 0.95) return cur;                       // фон почти сплошной — под ним не видно, оставляем
+        const kk = toL;
+        let need = 0;
+        if (kk < 0.5) {
+            const B = Math.min(1, med / (1 - A));
+            if (B > darkMaxL) need = 1 - darkMaxL / B;
+        } else {
+            const B = Math.max(0, Math.min(1, (med - A) / (1 - A)));
+            if (B < lightMinL) need = (lightMinL - B) / (1 - B);
+        }
+        const d = (need - 0.55 * kk) / (1 - 0.55 * kk);      // обратно к mix(): плотность до светлой добавки
+        return Math.max(0, Math.min(0.97, d));
+    }
+    function onBackdrop(m) {
+        if (wipeAnim.running) return;                   // посреди перекраски кадр смешанный
+        if (m.bar !== undefined) {
+            const A = barHidden ? 0 : mix(dens("barOpacity", 0.6)).a;
+            const d = needDens(m.bar, A, autoBar);
+            if (Math.abs(d - autoBar) > 0.03) autoBar = d;
+        }
+        if (m.win !== undefined) {
+            const d = needDens(m.win, 0, autoWin);
+            if (Math.abs(d - autoWin) > 0.03) autoWin = d;
+        }
+    }
+    function sendBackdrop() { if (backdrop.running) backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip }) + "\n"); }
+    onBarPxChanged: sendBackdrop()
+    onBarSkipChanged: sendBackdrop()
+    Process {
+        id: backdrop
+        running: theme.autoOpacity
+        command: ["python3", Quickshell.shellDir + "/common/backdrop.py"]
+        stdinEnabled: true
+        onStarted: theme.sendBackdrop()
+        onRunningChanged: if (!running) { theme.autoBar = 0; theme.autoWin = 0; }
+        stdout: SplitParser {
+            onRead: line => { try { theme.onBackdrop(JSON.parse(line)); } catch (e) {} }
+        }
+    }
 
     function tick() { const d = new Date(); hour = d.getHours() + d.getMinutes() / 60; }
     Timer { interval: 30000; running: true; repeat: true; onTriggered: theme.tick() }
