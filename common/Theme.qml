@@ -112,6 +112,7 @@ Singleton {
     property int barPx: 34
     property bool barHidden: false
     property var barSkip: null
+    property bool barMenuOpen: false   // меню бара открыто — середину экрана не мерить (там оно само)
     // пороги в sRGB (как смешивает композитор): 0.28 ≈ линейная 0.06 — серый текст ещё читается
     readonly property real darkMaxL: 0.28   // тёмная тема: фон под белым текстом не светлее
     readonly property real lightMinL: 0.73  // светлая: фон под тёмным текстом не темнее
@@ -142,9 +143,10 @@ Singleton {
             if (Math.abs(d - autoWin) > 0.03) autoWin = d;
         }
     }
-    function sendBackdrop() { if (backdrop.running) backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip }) + "\n"); }
+    function sendBackdrop() { if (backdrop.running) backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, pause: barMenuOpen }) + "\n"); }
     onBarPxChanged: sendBackdrop()
     onBarSkipChanged: sendBackdrop()
+    onBarMenuOpenChanged: sendBackdrop()
     Timer { id: backdropRestart; interval: 3000; onTriggered: if (theme.autoOpacity) backdrop.running = true }   // упал — поднять
     Process {
         id: backdrop

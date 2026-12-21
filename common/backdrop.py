@@ -8,8 +8,9 @@
 В кадре есть и сама оболочка (фон бара, текст): медиана отбрасывает текст, а вклад фона
 QML вычитает сам — он знает, какая плотность была на экране.
 
-stdin (строки JSON, когда что-то меняется): {"barH": 34, "skip": [x0, x1]}
-  barH — высота бара в px; skip — доли ширины, которые в полосе бара не считать (картинка бара).
+stdin (строки JSON, когда что-то меняется): {"barH": 34, "skip": [x0, x1], "pause": false}
+  barH — высота бара в px; skip — доли ширины, которые в полосе бара не считать (картинка бара);
+  pause — открыто меню бара: середину не снимать (меню — попап, в списке слоёв Hyprland его нет).
 При полноэкранном окне (игра) ничего не снимает.
 """
 import json
@@ -25,7 +26,20 @@ WIN_EVERY = 1.5    # с: середина экрана (под окнами)
 AFTER_EVENT = 0.3  # с: после смены окна — замер почти сразу
 AFTER_WS = 1.3     # с: после смены воркспейса — когда доиграет анимация переключения
 
-params = {"barH": 34, "skip": None}
+params = {"barH": 34, "skip": None, "pause": False}
+
+# окна оболочки посреди экрана: пока какое-то открыто, середину не снимаем — в кадр попал бы
+# их собственный фон, и плотность гонялась бы сама за собой (окна моргали)
+OWN_LAYERS = {"qs-launcher", "qs-settings", "qs-ai", "qs-windows", "qs-screenshot", "qs-sharepicker",
+              "qs-recframe", "qs-notifications", "volume-osd", "qs-layout-osd"}
+
+
+def own_window_open(mon_name):
+    layers = hypr("layers") or {}
+    for lv in (layers.get(mon_name) or {}).get("levels", {}).values():
+        if any(l.get("namespace") in OWN_LAYERS and l.get("w", 0) > 4 for l in lv):
+            return True
+    return False
 
 
 def read_params():
@@ -119,7 +133,7 @@ def main():
                     out["bar"] = median_lum(img, params.get("skip"))
             if now >= next_win:
                 next_win = now + WIN_EVERY
-                img = grab(f"{x + W // 4},{y + H // 5} {W // 2}x{H * 3 // 5}")
+                img = None if params.get("pause") or own_window_open(mon.get("name")) else grab(f"{x + W // 4},{y + H // 5} {W // 2}x{H * 3 // 5}")
                 if img:
                     out["win"] = median_lum(img, None, 12, 12)
         out = {k: round(v, 4) for k, v in out.items() if v is not None}

@@ -1876,6 +1876,7 @@ Scope {
             // авто-прозрачность (common/Theme.qml): где бар, спрятан ли, где картинка — её яркость не считается
             Binding { target: Theme; property: "barPx"; value: bar.height }
             Binding { target: Theme; property: "barHidden"; value: bar.hideP > 0.5 }
+            Binding { target: Theme; property: "barMenuOpen"; value: bar.menuOpen }
             Binding { target: Theme; property: "barSkip"; value: barImg.visible && bar.width > 0 ? [barImg.x / bar.width, (barImg.x + barImg.width) / bar.width] : null }
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
             Binding { target: bar.contentItem.layer; property: "enabled"; value: Theme.fxActive }
