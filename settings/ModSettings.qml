@@ -151,7 +151,7 @@ Scope {
               tip: "0 = fully transparent, 1 = solid. auto: the bar is never more transparent than this" },
             { kind: "sl", sect: "fx", key: "winOpacity", label: "windows", labelAuto: "windows, at least", from: 0, to: 1, step: 0.05,
               tip: "launcher, menus, notifications, this window. auto: never more transparent than this" },
-            { kind: "sl", sect: "fx", key: "autoMax", label: "both, at most", from: 0.3, to: 1, step: 0.05, dep: "opacityMode=auto",
+            { kind: "sl", sect: "fx", key: "autoMax", label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
               tip: "auto: on a bright backdrop the background gets denser, but never above this" },
             hd("bar"),
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
@@ -281,7 +281,18 @@ Scope {
         if (r.kind === "sw") { Settings.set(r.sect, r.key, d > 0); return; }
         if (r.kind === "act" || r.kind === "txt" || r.kind === "hd") return;
         const v = Math.max(r.from, Math.min(r.to, Math.round((Number(valueOf(r)) + d * r.step) * 100) / 100));
+        setSlider(r, v);
+    }
+    // ползунок; у авто-прозрачности минимум и максимум толкают друг друга — коридор не переворачивается
+    function setSlider(r, v) {
         Settings.set(r.sect, r.key, v);
+        if (r.sect !== "fx") return;
+        const num = k => Number(Settings.fx(k));
+        if (r.key === "autoMax") {
+            for (const k of ["barOpacity", "winOpacity"]) if (num(k) > v) Settings.set("fx", k, v);
+        } else if ((r.key === "barOpacity" || r.key === "winOpacity") && Theme.autoOpacity && v > num("autoMax")) {
+            Settings.set("fx", "autoMax", v);
+        }
     }
 
     // окно существует только пока открыто (и пока доигрывает закрытие) — в остальное время не ест память
@@ -669,7 +680,7 @@ Scope {
                                     value: row.r.kind === "sl" ? Number(root.valueOf(row.r)) : 0
                                     hot: row.cur
                                     fg: root.fgColor; fontName: root.fontName; fontSize: root.fs
-                                    onMoved: v => { root.sel = row.index; Settings.set(row.r.sect, row.r.key, v); }
+                                    onMoved: v => { root.sel = row.index; root.setSlider(row.r, v); }
                                 }
                                 MouseArea {
                                     visible: !row.isHead && (row.r.kind === "sw" || row.r.kind === "ch" || row.r.kind === "act" || row.r.kind === "txt")
