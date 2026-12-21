@@ -116,72 +116,31 @@ Scope {
         syncState();
     }
     function openEntry(e) {
+        let acted = false;
         try {
             const a = e.n.actions.find(x => x.identifier === "default");
-            if (a) a.invoke();
+            if (a) { a.invoke(); acted = true; }
         } catch (err) {}   // уведомление уже закрыто приложением
-        focusApp(e);
+        focusApp(e, acted);
         removeHistory(e);
         closeCenter();
     }
-    // состояние для бара: число уведомлений и «не беспокоить»
-    FileView { id: stateFile; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-notif-state"; blockLoading: true; printErrors: false }   // при первом запуске файла ещё нет
-    property bool stateReady: false
-    function syncState() {
-        if (!stateReady) return;
-        // area — где на экране сейчас уведомления: окна бара съезжают под них
-        stateFile.setText(JSON.stringify({ count: history.length, unread: unread, dnd: dnd, center: centerOpen,
-            area: { x: win.screen.width - 10 - win.width, y: topMargin, w: win.width, h: areaH } }));
-    }
-    onDndChanged: syncState()
-    // высота занятой области: центр, если открыт, иначе стопка карточек (без уезжающих)
-    readonly property real areaH: centerOpen ? center.fullH : (list.length > 0 ? win.fullH : 0)
-    onAreaHChanged: syncState()
-    onCenterOpenChanged: syncState()
-    // «не беспокоить» переживает перезапуск сервера (до перезагрузки компьютера)
-    Component.onCompleted: {
-        try { dnd = !!JSON.parse(stateFile.text()).dnd; } catch (e) {}
-        stateReady = true;
-        syncState();
+    // клик по карточке: имя приложения берём ДО invoke() — после него уведомление может исчезнуть
+    function clickCard(n) {
+        if (!n) return;
+        const who = { desktopEntry: n.desktopEntry, appName: n.appName };
+        const a = n.actions.find(x => x.identifier === "default");
+        if (a) a.invoke();
+        focusApp(who, !!a);
     }
 
-    // ---- центр: открытие / закрытие ----
-    property bool centerOpen: false
-    property real lastClosed: 0
-    // непрочитанные: пришли после последнего открытия центра (и ещё лежат в истории)
-    property int seenSeq: 0
-    readonly property int unread: history.filter(e => e.id > seenSeq).length
-    onUnreadChanged: syncState()
-    function openCenter() {
-        if (centerOpen) return;
-        centerOpen = true;
-        seenSeq = histSeq;
-        list = [];   // всплывающие убираем, они есть в центре
-    }
-    function closeCenter() {
-        if (!centerOpen) return;
-        centerOpen = false;
-        lastClosed = Date.now();
-    }
-    function toggleCenter() {
-        if (centerOpen) closeCenter();
-        // клик по бару сначала снимает фокус центра (он закрывается), а потом шлёт toggle —
-        // не открываем заново сразу после такого закрытия
-        else if (Date.now() - lastClosed > 300) openCenter();
-    }
-    IpcHandler {
-        target: "notifs"
-        function toggleCenter(): void { root.toggleCenter(); }
-        function openCenter(): void { root.openCenter(); }
-        function closeCenter(): void { root.closeCenter(); }
-        function toggleDnd(): void { root.dnd = !root.dnd; }
-        // при открытом центре — с той же анимацией, что у кнопки [ clear all ]
-        function clear(): void { if (root.centerOpen) center.clearAll(); else root.clearHistory(); }
-    }
-
-    // перейти в окно приложения, приславшего уведомление; если окна нет — запустить приложение
-    function focusApp(n) {
-        const keys = [n.desktopEntry, n.appName].filter(k => k).map(k => k.toLowerCase());
+    // перейти в окно приложения, приславшего уведомление; если окна нет — запустить приложение.
+    // acted — приложение уже получило default-действие: тогда только фокус, без запуска.
+    // Запускаем лишь то, что явно совпало по id / StartupWMClass / имени: heuristicLookup("")
+    // совпадает с любым .desktop без StartupWMClass (так клик по Discord открывал Viber).
+    function focusApp(n, acted) {
+        if (!n) return;
+        const keys = [n.desktopEntry, n.appName].map(k => String(k || "").trim().toLowerCase().replace(/\.desktop$/, "")).filter(k => k);
         if (!keys.length) return;
         const match = id => {
             id = (id || "").toLowerCase();
@@ -189,8 +148,12 @@ Scope {
         };
         const win = ToplevelManager.toplevels.values.find(t => match(t.appId));
         if (win) { win.activate(); return; }
-        const entry = (n.desktopEntry && DesktopEntries.byId(n.desktopEntry)) || DesktopEntries.heuristicLookup(n.appName);
-        if (entry) entry.execute();
+        if (acted) return;
+        const same = en => !!en && keys.some(k => [en.id, en.startupClass, en.name].some(v => String(v || "").toLowerCase() === k));
+        for (const k of keys) {
+            const en = DesktopEntries.byId(k) || DesktopEntries.heuristicLookup(k);
+            if (same(en)) { en.execute(); return; }
+        }
     }
 
     component Label: Text {
@@ -254,7 +217,6 @@ Scope {
                     readonly property int inner: root.cols - 4               // между "| " и " |"
                     readonly property int textW: inner - iconCols
                     readonly property var actions: (n ? n.actions : []).filter(a => a.identifier !== "default" && a.text)
-                    readonly property var defaultAction: (n ? n.actions : []).find(a => a.identifier === "default") || null
 
                     readonly property string app: ((n && n.appName) || "notification").toUpperCase().slice(0, root.cols - 20)
                     readonly property string time: Qt.formatTime(modelData.t, "HH:mm")
@@ -589,8 +551,7 @@ Scope {
                         z: -1   // кнопки действий выше
                         onClicked: mouse => {
                             if (mouse.button === Qt.LeftButton) {
-                                if (card.defaultAction) card.defaultAction.invoke();
-                                root.focusApp(card.n);
+                                root.clickCard(card.n);
                             }
                             card.close("dismiss");
                         }
