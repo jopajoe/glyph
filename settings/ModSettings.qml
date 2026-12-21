@@ -349,6 +349,8 @@ Scope {
 
                 // фон разворачивается вместе с рамкой (как у лаунчера)
                 Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6) }
+                // левая колонка плотнее: серые названия разделов тонут на светлых обоях
+                Rectangle { width: panel.sideW; height: parent.height; color: Qt.rgba(0, 0, 0, 0.45) }
                 // рамка дорисовывается при открытии
                 Shape {
                     id: frame
