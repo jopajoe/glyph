@@ -65,8 +65,11 @@ Scope {
     // ---- сервер ----
     property var list: []        // [{ n, t }] t — время прихода
 
+    // сервер переживает горячую перезагрузку: иначе номера уведомлений начинаются снова с 1, а приложения
+    // (Viber) ещё ждут клика по своим старым номерам и реагируют на клик по чужому уведомлению с тем же номером
     NotificationServer {
-        keepOnReload: false
+        id: server
+        keepOnReload: true
         bodySupported: true
         bodyMarkupSupported: true
         actionsSupported: true
@@ -105,11 +108,18 @@ Scope {
                     app: n.appName || "notification", summary: plain(n.summary).replace(/\n/g, " "),
                     body: plain(n.body), icon: iconFor(n),
                     desktopEntry: n.desktopEntry, appName: n.appName };
-        history = [e].concat(history).slice(0, maxHistory);
+        const all = [e].concat(history);
+        history = all.slice(0, maxHistory);
+        for (const old of all.slice(maxHistory)) { try { old.n.dismiss(); } catch (err) {} }   // вытесненные — закрыть у приложения
         if (centerOpen) seenSeq = histSeq;   // пришло при открытом центре — уже увидели
         syncState();
     }
-    function removeHistory(e) { history = history.filter(x => x !== e); syncState(); }
+    // убрать из истории = закрыть уведомление: приложение получает NotificationClosed и забывает его номер
+    function removeHistory(e) {
+        history = history.filter(x => x !== e);
+        syncState();
+        try { if (e.n) e.n.dismiss(); } catch (err) {}
+    }
     function clearHistory() {
         for (const e of history) { try { e.n.dismiss(); } catch (err) {} }
         history = [];
@@ -150,6 +160,8 @@ Scope {
     // «не беспокоить» переживает перезапуск сервера (до перезагрузки компьютера)
     Component.onCompleted: {
         try { dnd = !!JSON.parse(stateFile.text()).dnd; } catch (e) {}
+        // после горячей перезагрузки сервер тот же — его уведомления возвращаем в историю (время прихода не сохранилось)
+        for (const n of server.trackedNotifications.values) root.addHistory(n, new Date());
         stateReady = true;
         syncState();
     }
@@ -511,7 +523,7 @@ Scope {
                             height: win.lh
                             verticalAlignment: Text.AlignVCenter
                             readonly property int w: root.cols - 2
-                            readonly property int fillN: card.timeout > 0 ? Math.round(card.remain * w) : 0
+                            readonly property int fillN: card.timeout > 0 ? Math.max(0, Math.min(w, Math.round(card.remain * w))) : 0
                             text: root.scramble("+" + "=".repeat(fillN) + "-".repeat(w - fillN) + "+", p)
                             color: card.lineColor
                             opacity: 1 - Fx.asciiFade(card.morph)
