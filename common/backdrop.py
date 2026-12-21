@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Яркость того, что под баром и под окнами оболочки, для авто-прозрачности (common/Theme.qml).
 
-Раз в несколько секунд снимает grim-ом полосу бара и середину экрана сфокусированного монитора
+Раз в секунду-полторы (и сразу после смены воркспейса / окна) снимает grim-ом полосу бара и середину экрана сфокусированного монитора
 и печатает строку JSON: {"bar": L, "win": L} — медиана яркости в sRGB (0..1): композитор смешивает
 полупрозрачный фон с тем, что под ним, именно в sRGB — в линейной яркости оценка «что под баром»
 зависела бы от текущей плотности, и регулятор качался бы.
@@ -13,26 +13,29 @@ stdin (строки JSON, когда что-то меняется): {"barH": 34,
 При полноэкранном окне (игра) ничего не снимает.
 """
 import json
+import os
 import select
+import socket
 import subprocess
 import sys
 import time
 
-BAR_EVERY = 3.0   # с
-WIN_EVERY = 6.0
+BAR_EVERY = 1.0    # с: полоса бара
+WIN_EVERY = 1.5    # с: середина экрана (под окнами)
+AFTER_EVENT = 0.3  # с: после смены окна — замер почти сразу
+AFTER_WS = 1.3     # с: после смены воркспейса — когда доиграет анимация переключения
 
 params = {"barH": 34, "skip": None}
 
 
 def read_params():
-    while select.select([sys.stdin], [], [], 0)[0]:
-        line = sys.stdin.readline()
-        if not line:
-            sys.exit(0)   # оболочка закрыла stdin — выходим
-        try:
-            params.update(json.loads(line))
-        except ValueError:
-            pass
+    line = sys.stdin.readline()
+    if not line:
+        sys.exit(0)   # оболочка закрыла stdin — выходим
+    try:
+        params.update(json.loads(line))
+    except ValueError:
+        pass
 
 
 def hypr(cmd):
@@ -42,13 +45,24 @@ def hypr(cmd):
         return None
 
 
-def grab(geom, scale=None):
-    cmd = ["grim", "-g", geom, "-t", "ppm"]
-    if scale:
-        cmd += ["-s", str(scale)]
-    cmd.append("-")
+def events():
+    """Сокет событий Hyprland: монитор и полноэкранность перечитываем только когда что-то сменилось."""
+    sig, run = os.environ.get("HYPRLAND_INSTANCE_SIGNATURE"), os.environ.get("XDG_RUNTIME_DIR")
+    if not sig or not run:
+        return None
     try:
-        data = subprocess.run(cmd, capture_output=True, timeout=3).stdout
+        so = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        so.connect(f"{run}/hypr/{sig}/.socket2.sock")
+        so.setblocking(False)
+        return so
+    except OSError:
+        return None
+
+
+def grab(geom):
+    # без -s: уменьшение в grim стоит ~50 мс CPU, а прочитать полный кадр и взять каждый N-й пиксель — ~10
+    try:
+        data = subprocess.run(["grim", "-g", geom, "-t", "ppm", "-"], capture_output=True, timeout=3).stdout
     except Exception:
         return None
     # P6\nW H\n255\n<rgb>
@@ -59,49 +73,86 @@ def grab(geom, scale=None):
     return w, h, parts[3]
 
 
-
-
-def median_lum(img, skip=None, stride=3):
+def median_lum(img, skip=None, sx=6, sy=1):
+    """медиана яркости sRGB по каждому sx-му пикселю каждой sy-й строки (текст — меньшинство, отбрасывается)"""
     w, h, px = img
     vals = []
-    for y in range(h):
+    for y in range(0, h, sy):
         row = y * w * 3
-        for x in range(0, w, stride):
+        for x in range(0, w, sx):
             if skip and skip[0] <= x / w < skip[1]:
                 continue
             i = row + x * 3
-            vals.append((0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255)
+            vals.append(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2])
     if not vals:
         return None
     vals.sort()
-    return vals[len(vals) // 2]
+    return vals[len(vals) // 2] / 255
 
 
 def main():
-    last_win = 0.0
-    out = {}
+    so = events()
+    buf = b""
+    state = {"dirty": True, "mon": None, "full": False}
+    next_bar = next_win = 0.0
+    last_poll = 0.0
+    ws_until = 0.0   # до этого момента идёт анимация смены воркспейса
     while True:
-        read_params()
-        mons = hypr("monitors") or []
-        mon = next((m for m in mons if m.get("focused")), None)
-        aw = hypr("activewindow") or {}
-        if mon and not aw.get("fullscreen"):
+        now = time.monotonic()
+        # без сокета событий — перечитываем раз в 5 с
+        if state["dirty"] or (so is None and now - last_poll > 5):
+            mons = hypr("monitors") or []
+            state["mon"] = next((m for m in mons if m.get("focused")), None)
+            state["full"] = bool((hypr("activewindow") or {}).get("fullscreen"))
+            state["dirty"] = False
+            last_poll = now
+        mon = state["mon"]
+        out = {}
+        if mon and not state["full"]:
             x, y = mon["x"], mon["y"]
             sc = mon.get("scale") or 1
             W, H = round(mon["width"] / sc), round(mon["height"] / sc)
-            bh = max(4, int(params.get("barH") or 34))
-            img = grab(f"{x},{y} {W}x{bh}")
-            if img:
-                out["bar"] = median_lum((img[0], img[1], img[2]), params.get("skip"))
-            now = time.monotonic()
-            if now - last_win >= WIN_EVERY:
-                last_win = now
-                img = grab(f"{x + W // 4},{y + H // 5} {W // 2}x{H * 3 // 5}", 0.1)
+            if now >= next_bar:
+                next_bar = now + BAR_EVERY
+                img = grab(f"{x},{y} {W}x{max(4, int(params.get('barH') or 34))}")
                 if img:
-                    out["win"] = median_lum(img, None, 1)
-            if out:
-                print(json.dumps({k: round(v, 4) for k, v in out.items() if v is not None}), flush=True)
-        time.sleep(BAR_EVERY)
+                    out["bar"] = median_lum(img, params.get("skip"))
+            if now >= next_win:
+                next_win = now + WIN_EVERY
+                img = grab(f"{x + W // 4},{y + H // 5} {W // 2}x{H * 3 // 5}")
+                if img:
+                    out["win"] = median_lum(img, None, 12, 12)
+        out = {k: round(v, 4) for k, v in out.items() if v is not None}
+        if out:
+            print(json.dumps(out), flush=True)
+        # ждём до следующего замера, просыпаясь на параметры от QML и события Hyprland
+        wait = max(0.05, min(next_bar, next_win) - time.monotonic())
+        r = select.select([sys.stdin] + ([so] if so else []), [], [], wait)[0]
+        if sys.stdin in r:
+            read_params()
+        if so and so in r:
+            try:
+                chunk = so.recv(65536)
+            except OSError:
+                chunk = b""
+            if not chunk:
+                so = None   # Hyprland перезапустился — дальше по таймеру
+                continue
+            buf += chunk
+            *lines, buf = buf.split(b"\n")
+            for ev in lines:
+                name = ev.split(b">>", 1)[0]
+                if name in (b"focusedmon", b"fullscreen", b"monitoradded", b"monitorremoved", b"activewindowv2"):
+                    state["dirty"] = True
+                if name in (b"workspace", b"workspacev2", b"focusedmon"):
+                    # переключение: кадры посреди анимации не берём — ждём её конца (и плановый замер тоже)
+                    t = time.monotonic() + AFTER_WS
+                    next_win = max(next_win, t) if next_win > time.monotonic() else t
+                    next_bar = max(next_bar, t) if next_bar > time.monotonic() else t
+                    ws_until = t
+                elif name in (b"activewindowv2", b"openwindow", b"closewindow") and time.monotonic() >= ws_until:
+                    next_win = min(next_win, time.monotonic() + AFTER_EVENT)
+                    next_bar = min(next_bar, time.monotonic() + AFTER_EVENT)
 
 
 if __name__ == "__main__":

@@ -145,13 +145,14 @@ Singleton {
     function sendBackdrop() { if (backdrop.running) backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip }) + "\n"); }
     onBarPxChanged: sendBackdrop()
     onBarSkipChanged: sendBackdrop()
+    Timer { id: backdropRestart; interval: 3000; onTriggered: if (theme.autoOpacity) backdrop.running = true }   // упал — поднять
     Process {
         id: backdrop
         running: theme.autoOpacity
         command: ["python3", Quickshell.shellDir + "/common/backdrop.py"]
         stdinEnabled: true
         onStarted: theme.sendBackdrop()
-        onRunningChanged: if (!running) { theme.autoBar = 0; theme.autoWin = 0; }
+        onRunningChanged: if (!running) { theme.autoBar = 0; theme.autoWin = 0; if (theme.autoOpacity) backdropRestart.restart(); }
         stdout: SplitParser {
             onRead: line => { try { theme.onBackdrop(JSON.parse(line)); } catch (e) {} }
         }
