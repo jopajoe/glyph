@@ -261,6 +261,8 @@ Scope {
     property var topCpu: []                    // [{ name, val }]
     property var topMem: []
     property bool procWatch: false             // top процессов считаем только при открытом меню
+    property var topGpu: []                    // [{ name, load, vram }]
+    property bool gpuWatch: false              // и top по видеокарте — только при открытом меню GPU
     property string userHost: ""
     property string kernel: ""
 
@@ -524,6 +526,19 @@ Scope {
         }
     }
     Timer { interval: 2000; running: root.procWatch; repeat: true; triggeredOnStart: true; onTriggered: procsProc.running = true }
+
+    // кто грузит видеокарту: bar/gpuprocs.py — «load vram name» на строку
+    Process {
+        id: gpuProcs
+        command: ["python3", Quickshell.shellDir + "/bar/gpuprocs.py"]
+        stdout: StdioCollector {
+            onStreamFinished: root.topGpu = this.text.trim().split("\n").filter(l => l.trim()).map(l => {
+                const p = l.trim().split(/\s+/);
+                return { load: parseFloat(p[0]) || 0, vram: parseFloat(p[1]) || 0, name: p.slice(2).join(" ") };
+            })
+        }
+    }
+    Timer { interval: 2000; running: root.gpuWatch; repeat: true; triggeredOnStart: true; onTriggered: gpuProcs.running = true }
 
     Process {
         running: true
@@ -1888,6 +1903,7 @@ Scope {
             property bool btMenuOpen: false
             property bool netMenuOpen: false
             property bool procOpen: false
+            property bool gpuOpen: false
             property bool pomoOpen: false
             property bool screenOpen: false
             property bool trayOpen: false
@@ -2033,6 +2049,7 @@ Scope {
             property var menuStack: []      // путь по подменю трея
 
             Binding { target: root; property: "procWatch"; value: bar.procOpen }
+            Binding { target: root; property: "gpuWatch"; value: bar.gpuOpen }
 
             // все окна меню (и открытые, и доигрывающие закрытие)
             function menuList() {
@@ -2087,6 +2104,7 @@ Scope {
                 btMenuOpen = has("bluetooth");
                 netMenuOpen = has("net");
                 procOpen = has("cpu") || has("ram");
+                gpuOpen = has("gpu");
                 pomoOpen = has("pomo");
                 screenOpen = has("screen");
                 trayOpen = has("tray");
@@ -3157,6 +3175,15 @@ Scope {
                         if (segs.length) out.push(rich(segs));
                         if (g.memUtil !== null) out.push({ kind: "text", label: "memory bus " + Math.round(g.memUtil) + "%", dim: true });
                         for (const x of history(root.gpuHist)) out.push(x);
+                        if (root.topGpu.length) {
+                            out.push({ kind: "head", label: "top · core · vram" });
+                            for (const pr of root.topGpu) {
+                                const vr = pr.vram >= 1024 ? (pr.vram / 1024).toFixed(1) + "G" : Math.round(pr.vram) + "M";
+                                out.push(rich([root.seg(clip(pr.name, 22))], false,
+                                              [root.seg((Math.round(pr.load) + "%").padStart(4), root.gray(pr.load / 100 + 0.3)),
+                                               root.seg(vr.padStart(7), root.gray(pr.vram / Math.max(1, g.memTotal || 8192) * 4 + 0.3))]));
+                            }
+                        }
                         return out;
                     }
 
