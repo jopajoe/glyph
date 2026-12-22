@@ -127,6 +127,21 @@ Scope {
     property bool netUp: false
     property bool netChecked: false   // до первой проверки OFFLINE не показываем
     property var cava: []
+    // стиль cava (Settings > Visualizer > style): dots — брайль, остальное рисуется прямоугольниками / линией
+    readonly property string cavaStyle: String(Settings.get("cava", "style") || "dots")
+    property var cavaPeaks: []
+    property real cavaPeakT: 0
+    function cavaPeakStep() {   // шапки пиков: держатся и падают с ускорением, как в старых плеерах
+        const now = Date.now(), dt = Math.min(0.1, (now - cavaPeakT) / 1000 || 0.016);
+        cavaPeakT = now;
+        const c = cava, p = cavaPeaks.length === c.length ? cavaPeaks.slice() : c.map(v => ({ v: v, s: 0 }));
+        for (let i = 0; i < c.length; i++) {
+            const q = p[i];
+            if (c[i] >= q.v) { q.v = c[i]; q.s = 0; }
+            else { q.s += dt * 260; q.v = Math.max(c[i], q.v - q.s * dt); }
+        }
+        cavaPeaks = p;
+    }
     // ---- экранное время: каждые 10 с активное окно получает 10 с, пока человек не отошёл (3 мин без ввода) ----
     // файл: { "2026-12-08": { t: секунды за день, a: { класс: секунды } } }
     readonly property string stPath: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-screentime.json"
@@ -696,6 +711,7 @@ Scope {
                 if (data === root.cavaRaw) return;
                 root.cavaRaw = data;
                 root.cava = data.split(";").filter(s => s !== "").map(Number);
+                if (root.cavaStyle === "peaks") root.cavaPeakStep();
                 if (/[1-9]/.test(data)) root.soundLast = Date.now();
             }
         }
@@ -4762,8 +4778,70 @@ Scope {
                     id: cavaCol
                     spacing: 0
                     opacity: 1 - 0.82 * marquee.p   // cava тускнеет синхронно с появлением строки
-                    BarText { textFormat: Text.StyledText; text: cavaBox.rowText(1); height: 11; verticalAlignment: Text.AlignBottom }
-                    BarText { textFormat: Text.StyledText; text: cavaBox.rowText(0); height: 11; verticalAlignment: Text.AlignBottom }
+                    // брайль — только в стиле dots; в остальных строки пустые, место держит пробел той же ширины
+                    BarText { textFormat: Text.StyledText; text: root.cavaStyle === "dots" ? cavaBox.rowText(1) : cavaBox.blank; height: 11; verticalAlignment: Text.AlignBottom }
+                    BarText { textFormat: Text.StyledText; text: root.cavaStyle === "dots" ? cavaBox.rowText(0) : cavaBox.blank; height: 11; verticalAlignment: Text.AlignBottom }
+                }
+                readonly property string blank: "\u2800".repeat(Math.floor(root.cava.length / 2))
+                // ---- стили из прямоугольников: та же ширина, что у брайля; яркость — от громкости, пауза — красным ----
+                function barColor(v) {
+                    const g = 0.56 + 0.44 * Math.min(1, v * 1.8), k = root.pauseK, r = Math.max(g, 0.75);
+                    return Qt.rgba(g + (r - g) * k, g + (r * 0.48 - g) * k, g + (r * 0.48 - g) * k, 1);
+                }
+                Item {
+                    id: cavaGfx
+                    visible: root.cavaStyle !== "dots"
+                    width: cavaCol.width; height: cavaCol.height
+                    opacity: cavaCol.opacity
+                    readonly property int n: root.cava.length
+                    readonly property real bw: n ? width / n : 1
+                    readonly property bool solid: root.cavaStyle === "blocks"
+                    readonly property bool mirror: root.cavaStyle === "mirror"
+                    readonly property bool curve: root.cavaStyle === "wave" || root.cavaStyle === "line"
+                    Repeater {
+                        model: cavaGfx.visible && !cavaGfx.curve ? cavaGfx.n : 0
+                        Item {
+                            required property int index
+                            readonly property real v: Math.max(0, Math.min(1, (root.cava[index] || 0) / 100 * root.cavaHeadroom))
+                            readonly property real h: Math.max(cavaGfx.mirror ? 2 : 1, Math.round(v * cavaGfx.height))
+                            x: Math.floor(index * cavaGfx.bw)
+                            width: Math.max(1, Math.floor((index + 1) * cavaGfx.bw) - x - (cavaGfx.solid ? 0 : 1))
+                            height: cavaGfx.height
+                            Rectangle {
+                                width: parent.width; height: parent.h
+                                y: cavaGfx.mirror ? Math.round((cavaGfx.height - height) / 2) : cavaGfx.height - height
+                                color: cavaBox.barColor(parent.v)
+                                opacity: root.cavaStyle === "peaks" ? 0.55 : 1
+                            }
+                            Rectangle {   // шапка пика
+                                visible: root.cavaStyle === "peaks"
+                                readonly property real pv: Math.max(0, Math.min(1, ((root.cavaPeaks[parent.index] || { v: 0 }).v) / 100 * root.cavaHeadroom))
+                                width: parent.width; height: 2
+                                y: Math.min(cavaGfx.height - 2, cavaGfx.height - Math.round(pv * cavaGfx.height) - 2)
+                                color: "#ffffff"
+                            }
+                        }
+                    }
+                    Shape {   // wave / line: кривая по вершинам
+                        visible: cavaGfx.curve
+                        anchors.fill: parent
+                        preferredRendererType: Shape.CurveRenderer
+                        ShapePath {
+                            strokeColor: cavaBox.barColor(0.6); strokeWidth: root.cavaStyle === "line" ? 1.5 : 1
+                            fillColor: root.cavaStyle === "wave" ? Qt.rgba(1, 1, 1, 0.35) : "transparent"
+                            startX: 0; startY: cavaGfx.height
+                            PathPolyline {
+                                path: {
+                                    const c = root.cava, n = c.length, H = cavaGfx.height, W = cavaGfx.width, pts = [Qt.point(0, H)];
+                                    if (!cavaGfx.curve || !n) return pts;
+                                    for (let i = 0; i < n; i++)
+                                        pts.push(Qt.point((i + 0.5) * W / n, H - 1 - Math.max(0, Math.min(1, c[i] / 100 * root.cavaHeadroom)) * (H - 2)));
+                                    pts.push(Qt.point(W, H));
+                                    return pts;
+                                }
+                            }
+                        }
+                    }
                 }
                 // бегущая строка: проявляется из шума, едет справа налево; короткое название стоит по центру
                 Item {

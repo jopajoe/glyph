@@ -28,7 +28,7 @@ Singleton {
         // меню сети: куда пинговать — 1.1.1.1 / 8.8.8.8 / gateway (роутер) / custom (pingCustom: адрес или домен)
         net: { ping: "1.1.1.1", pingCustom: "" },
         // визуализатор: bars — сколько столбиков (ширина в баре), height — доля высоты
-        cava: { bars: 72, framerate: 60, autosens: true, sensitivity: 100, noise: 85, monstercat: false, lowCut: 50, highCut: 10000, height: 0.95 },
+        cava: { style: "dots", bars: 72, framerate: 60, autosens: true, sensitivity: 100, noise: 85, monstercat: false, lowCut: 50, highCut: 10000, height: 0.95 },
         // картинка по центру бара
         barImg: { path: "", zoom: 1, x: 0, y: 0.5, fade: 0.3, opacity: 0.6 },
         launcher: {

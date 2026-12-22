@@ -134,6 +134,8 @@ Scope {
             { kind: "sl", sect: "barImg", key: "opacity", label: "opacity", from: 0, to: 1, step: 0.05 },
             { kind: "act", label: "remove image", act: "barImgClear" } ] },
         { label: "Visualizer", hint: "cava: the audio bars in the bar", rows: [
+            { kind: "ch", sect: "cava", key: "style", label: "style", opts: ["dots", "bars", "blocks", "mirror", "peaks", "wave", "line"],
+              tip: "dots = braille dither · bars = thin bars · blocks = solid · mirror = from the middle · peaks = bars with falling caps · wave = filled curve · line = curve" },
             { kind: "sl", sect: "cava", key: "bars", label: "bars", from: 8, to: 200, step: 2, tip: "more bars = wider visualizer" },
             { kind: "sl", sect: "cava", key: "height", label: "height", from: 0.2, to: 1, step: 0.05, tip: "share of the bar height the peaks may reach" },
             { kind: "sl", sect: "cava", key: "framerate", label: "framerate", from: 10, to: 144, step: 1, tip: "frames per second; lower saves CPU" },
