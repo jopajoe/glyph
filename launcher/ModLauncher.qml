@@ -2243,7 +2243,7 @@ Scope {
                     textFormat: root.tui && root.reveal >= 1 ? Text.StyledText : Text.PlainText
                     text: !root.tui ? root.scramble("> ", root.reveal)
                         : root.reveal < 1 ? root.scramble(root.userHost + " " + root.modePath + " " + root.promptChar + " ", root.reveal)
-                        : "<font color='" + root.dimColor + "'>" + root.escH(root.userHost) + "</font> " + root.escH(root.modePath)
+                        : root.escH(root.userHost) + " " + root.escH(root.modePath)   // user@host белым, как во время появления
                           + " <font color='" + root.dimColor + "'>" + root.escH(root.promptChar) + "</font>&nbsp;"   // обычный пробел в конце Qt съедает
                     color: root.tui ? root.fgColor : root.dimColor
                 }
