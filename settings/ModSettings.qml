@@ -170,6 +170,8 @@ Scope {
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" },
             hd("windows"),
+            { kind: "ch", sect: "launcher", key: "style", label: "style", opts: ["tui", "classic"],
+              tip: "launcher and settings. tui = a terminal program: prompt, sections, status line; classic = the old look" },
             { kind: "ch", sect: "fx", key: "winTint", label: "tint", swatch: "win",
               opts: ["none", "same as bar", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
               tip: "launcher, menus, notifications, this window; same as bar = follow the bar's tint" },
@@ -195,8 +197,6 @@ Scope {
             { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation", tip: "text appears out of noise; off = plain fade" } ] },
         { label: "Apps", hint: "launcher and AI", rows: [
             hd("launcher"),
-            { kind: "ch", sect: "launcher", key: "style", label: "style", opts: ["tui", "classic"],
-              tip: "tui = a terminal program: shell prompt, line numbers, status line; classic = the old look" },
             { kind: "ch", sect: "launcher", key: "pos", label: "position", opts: ["center", "top", "bottom", "custom"] },
             { kind: "txt", sect: "launcher", key: "x", label: "  x, px", dep: "pos=custom", placeholder: "from the left edge", num: true },
             { kind: "txt", sect: "launcher", key: "y", label: "  y, px", dep: "pos=custom", placeholder: "from the top edge", num: true },
@@ -229,10 +229,14 @@ Scope {
     // высоты: строка 30, подзаголовок 34; окно — по разделу (не ниже колонки слева)
     function rowH(r) { return r.kind === "hd" ? 34 : 30; }
     function bodyH(i) { return sections[i].rows.reduce((a, r) => a + rowH(r), 0); }
-    readonly property int headH: 124      // заголовок раздела над строками
+    // вид «TUI» (Look → windows → style, общий с лаунчером): моноширинные разделы, заголовок строкой,
+    // рамка со скруглением как у окон Hyprland, статусная строка с клавишами внизу
+    readonly property bool tui: Settings.launcher("style") !== "classic"
+    readonly property int headH: tui ? 58 : 124      // заголовок раздела над строками
     readonly property int tipH: 64        // пояснение выбранной строки внизу
-    readonly property int sideH: headH + sections.length * 40 + 150
-    function sectH(i) { return Math.max(sideH, headH + bodyH(i) + 16 + tipH); }
+    readonly property int statusH: tui ? 40 : 0      // статусная строка
+    readonly property int sideH: tui ? 24 + sections.length * 32 + 24 + statusH : headH + sections.length * 40 + 150
+    function sectH(i) { return Math.max(sideH, headH + bodyH(i) + 16 + tipH + statusH); }
     readonly property int maxH: Math.max(...sections.map((s, i) => sectH(i)))
     // первая строка, которую можно выбрать (подзаголовки — нельзя)
     function firstSel(rs) { const i = rs.findIndex(r => r.kind !== "hd"); return i < 0 ? 0 : i; }
@@ -435,6 +439,7 @@ Scope {
                 // рамка дорисовывается при открытии
                 Shape {
                     id: frame
+                    visible: !root.tui
                     opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                     anchors.fill: parent
                     preferredRendererType: Shape.CurveRenderer
@@ -453,7 +458,7 @@ Scope {
                 }
                 // уголки-скобки
                 Repeater {
-                    model: 4
+                    model: root.tui ? 0 : 4
                     Item {
                         required property int index
                         readonly property bool r: index % 2 === 1
@@ -472,6 +477,7 @@ Scope {
                 // ---- слева: Glyph и разделы ----
                 Item {
                     id: side
+                    visible: !root.tui
                     x: 28; y: 18
                     width: panel.sideW - 28
                     height: panel.fullH - 36
@@ -557,15 +563,151 @@ Scope {
                         font.family: root.fontName; font.pixelSize: 12
                     }
                 }
-                Rectangle {   // разделитель колонок: дорисовывается сверху вниз
-                    x: panel.sideW; y: 18
-                    width: 1; height: (panel.fullH - 36) * Math.min(1, root.p * 1.4)
+                Rectangle {   // разделитель колонок: дорисовывается сверху вниз (в tui — от рамки до статусной строки)
+                    x: panel.sideW; y: root.tui ? 0 : 18
+                    width: 1; height: (root.tui ? panel.fullH - root.statusH : panel.fullH - 36) * Math.min(1, root.p * 1.4)
                     color: root.dimColor; opacity: 0.5
+                }
+
+                // ================= TUI =================
+                // рамка: скругление и его форма — как у окон Hyprland (Theme.roundRectPath), разрыв под заголовок
+                Shape {
+                    id: tframe
+                    visible: root.tui
+                    opacity: Fx.frameOpacity
+                    width: panel.width; height: panel.fullH
+                    preferredRendererType: Shape.CurveRenderer
+                    readonly property real tx0: 16
+                    readonly property real tx1: tx0 + tTitle.implicitWidth + 6
+                    readonly property real per: 2 * (width + height)
+                    ShapePath {
+                        strokeColor: root.fgColor; strokeWidth: 1; fillColor: "transparent"
+                        strokeStyle: root.p >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
+                        dashPattern: [tframe.per + 2, tframe.per + 2]
+                        dashOffset: (tframe.per + 2) * (1 - root.p)
+                        startX: tframe.tx1; startY: 0.5
+                        PathPolyline { path: Theme.roundRectPath(0.5, 0.5, tframe.width - 0.5, tframe.height - 0.5,
+                                                                 Math.min(Theme.hyprRounding, tframe.height / 2), tframe.tx0, tframe.tx1) }
+                    }
+                }
+                Rectangle {   // над рамкой фона нет — подложка под верхнюю половину заголовка
+                    visible: root.tui
+                    x: tTitle.x - 3; y: tTitle.y
+                    width: tTitle.width + 6; height: -tTitle.y
+                    color: Theme.bg(0.6)
+                }
+                Text {   // заголовок на верхней линии рамки
+                    id: tTitle
+                    visible: root.tui
+                    x: tframe.tx0 + 3
+                    y: -Math.round(implicitHeight / 2)
+                    text: root.scr(" glyph · settings ", root.rv)
+                    color: root.fgColor
+                    font.family: root.fontName; font.pixelSize: root.fs; font.bold: true
+                }
+                // разделы слева: номер и имя, выбранный — светлой плашкой во всю колонку (как строка в лаунчере)
+                Column {
+                    visible: root.tui
+                    x: 1; y: 24
+                    width: panel.sideW - 1
+                    Repeater {
+                        model: root.sections
+                        Item {
+                            id: ts
+                            required property var modelData
+                            required property int index
+                            readonly property bool cur: root.sect === index
+                            readonly property real rp: Math.max(0, Math.min(1, root.rv * (1 + 0.06 * root.sections.length) - 0.06 * index))
+                            width: parent.width; height: 32
+                            opacity: rp
+                            property real hp: cur ? 1 : 0
+                            Behavior on hp { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                            Rectangle { width: parent.width * ts.hp; height: parent.height; color: root.fgColor; visible: ts.hp > 0 }
+                            Text {
+                                x: 20; anchors.verticalCenter: parent.verticalCenter
+                                text: root.scr(String(ts.index + 1), ts.rp)
+                                color: ts.hp > 0.5 ? "#000000" : root.dimColor
+                                font.family: root.fontName; font.pixelSize: root.fs; font.bold: ts.cur
+                            }
+                            Text {
+                                x: 48; anchors.verticalCenter: parent.verticalCenter
+                                text: root.scr(ts.modelData.label, ts.rp)
+                                color: ts.hp > 0.5 ? "#000000" : tsMa.containsMouse ? "#ffffff" : root.fgColor
+                                font.family: root.fontName; font.pixelSize: root.fs; font.bold: true
+                            }
+                            MouseArea {
+                                id: tsMa
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.goSect(ts.index)
+                            }
+                        }
+                    }
+                }
+                // заголовок раздела строкой: имя ярко, пояснение серым, под ними линия до рамки
+                Item {
+                    visible: root.tui
+                    x: panel.sideW; y: 0
+                    width: panel.width - panel.sideW; height: root.headH
+                    Row {
+                        x: 28; y: 22
+                        spacing: 16
+                        Text {
+                            text: root.scr(root.sections[root.sect].label, Math.min(root.rv, root.sp))
+                            color: "#ffffff"
+                            font.family: root.fontName; font.pixelSize: root.fs; font.bold: true
+                        }
+                        Text {
+                            text: root.scr(root.sections[root.sect].hint, Math.min(root.rv, root.sp))
+                            color: root.dimColor
+                            font.family: root.fontName; font.pixelSize: root.fs
+                        }
+                    }
+                    Rectangle { y: root.headH - 6; width: parent.width * Math.min(1, root.p * 1.3); height: 1; color: root.dimColor; opacity: 0.6 }
+                }
+                // статусная строка: [SETTINGS] клавиши ··· раздел и номер
+                Item {
+                    visible: root.tui
+                    y: panel.fullH - root.statusH
+                    width: panel.width; height: root.statusH
+                    opacity: Math.min(1, root.rv * 1.5)
+                    Rectangle { width: parent.width; height: 1; color: root.dimColor; opacity: 0.6 }
+                    Row {
+                        x: 16; anchors.verticalCenter: parent.verticalCenter
+                        Rectangle {
+                            width: tsChip.implicitWidth + 18; height: 24
+                            color: root.fgColor
+                            Text { id: tsChip; anchors.centerIn: parent; text: "SETTINGS"; color: "#000000"
+                                   font.family: root.fontName; font.pixelSize: root.fs; font.bold: true }
+                        }
+                        Item { width: 18; height: 1 }
+                        Repeater {
+                            model: root.editing ? [["enter", "save"], ["esc", "cancel"], ["ctrl+v", "paste"], ["ctrl+u", "clear"]]
+                                 : [["tab", "section"], ["↑↓", "move"], ["space", "toggle"], ["←→", "adjust"], ["esc", "close"]]
+                            Row {
+                                required property var modelData
+                                anchors.verticalCenter: parent.verticalCenter
+                                Text { text: modelData[0]; color: root.fgColor; font.family: root.fontName; font.pixelSize: root.fs; font.bold: true }
+                                Text { text: " " + modelData[1] + "   "; color: root.dimColor; font.family: root.fontName; font.pixelSize: root.fs }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors.right: parent.right; anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: tsPos.implicitWidth + 18; height: 24
+                        color: root.fgColor
+                        Text { id: tsPos; anchors.centerIn: parent; color: "#000000"
+                               text: (root.sect + 1) + "/" + root.sections.length
+                               font.family: root.fontName; font.pixelSize: root.fs; font.bold: true }
+                    }
                 }
 
                 // ---- справа: заголовок выбранного раздела ----
                 Column {
                     id: head
+                    visible: !root.tui
                     x: panel.sideW + 28; y: 18
                     Text {
                         text: root.scr(root.sections[root.sect].label, Math.min(root.rv, root.sp))
@@ -584,9 +726,9 @@ Scope {
 
                 Flickable {
                     id: flick
-                    x: panel.sideW + 28; y: 124
+                    x: panel.sideW + 28; y: root.headH
                     width: panel.width - panel.sideW - 56
-                    height: panel.fullH - y - root.tipH - 8
+                    height: panel.fullH - y - root.tipH - 8 - root.statusH
                     contentHeight: body.implicitHeight
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -981,7 +1123,7 @@ Scope {
                 Item {
                     id: tip
                     x: panel.sideW + 28
-                    y: panel.fullH - root.tipH - 4
+                    y: panel.fullH - root.tipH - 4 - root.statusH
                     width: panel.width - panel.sideW - 56
                     height: root.tipH
                     readonly property var cur: root.rows[root.sel] || null
