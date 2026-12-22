@@ -199,6 +199,7 @@ Scope {
             width: parent.width - 2 * x
             height: Math.min(3, Math.ceil(win.shownRows)) * win.lh - 2 * y
             color: root.bgColor
+            radius: Theme.radiusFor(width, height) * win.morph    // скругление как у окон Hyprland
         }
 
         // ASCII-рамка (гаснет при морфинге)
@@ -277,11 +278,8 @@ Scope {
                 dashPattern: [frame.per + 2, frame.per + 2]
                 dashOffset: (frame.per + 2) * (1 - win.morph)
                 startX: frame.tx1; startY: frame.y0
-                PathLine { x: frame.x1; y: frame.y0 }
-                PathLine { x: frame.x1; y: frame.y1 }
-                PathLine { x: frame.x0; y: frame.y1 }
-                PathLine { x: frame.x0; y: frame.y0 }
-                PathLine { x: frame.tx0; y: frame.y0 }
+                // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
             }
         }
         Rectangle {

@@ -133,7 +133,7 @@ ShellRoot {
 
             MouseArea { anchors.fill: parent }   // клики внутри не отменяют
 
-            Rectangle { anchors.fill: parent; anchors.margins: 0.5; color: root.bgColor }
+            Rectangle { anchors.fill: parent; anchors.margins: 0.5; color: root.bgColor; radius: Theme.radiusFor(width, height) }
 
             // белая линия по периметру прорисовывается, разрыв под заголовок
             Shape {
@@ -154,11 +154,8 @@ ShellRoot {
                     dashPattern: [frame.per + 2, frame.per + 2]
                     dashOffset: (frame.per + 2) * (1 - root.intro)
                     startX: frame.tx1; startY: frame.y0
-                    PathLine { x: frame.x1; y: frame.y0 }
-                    PathLine { x: frame.x1; y: frame.y1 }
-                    PathLine { x: frame.x0; y: frame.y1 }
-                    PathLine { x: frame.x0; y: frame.y0 }
-                    PathLine { x: frame.tx0; y: frame.y0 }
+                    // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                    PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
                 }
             }
             // заголовок висит на линии рамки: над рамкой фона нет — даём ему свою подложку

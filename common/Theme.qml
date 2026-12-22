@@ -163,6 +163,8 @@ Singleton {
         target: Hyprland
         function onRawEvent(event) { if (event.name === "configreloaded") { roundProc.running = false; roundProc.running = true; } }
     }
+    // радиус для окна w×h: как в Hyprland, но не больше половины стороны
+    function radiusFor(w, h) { return Math.max(0, Math.min(hyprRounding, w / 2, h / 2)); }
     // точки контура прямоугольника (x0,y0)-(x1,y1) со скруглением r по форме Hyprland: |x|^p + |y|^p = 1.
     // Обход по часовой от (gapR, y0) до (gapL, y0) — разрыв в верхней линии под заголовок.
     function roundRectPath(x0, y0, x1, y1, r, gapL, gapR) {

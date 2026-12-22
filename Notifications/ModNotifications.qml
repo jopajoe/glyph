@@ -422,6 +422,7 @@ Scope {
                         width: parent.width - 2 * x
                         height: Math.min(card.lineCount, Math.ceil(card.shown)) * win.lh - 2 * y
                         color: root.bgColor
+                        radius: Theme.radiusFor(width, height) * card.morph    // скругление как у окон Hyprland
                     }
                     Rectangle {   // подсветка при наведении
                         x: (frame.x0 - 0.5) * card.morph
@@ -560,11 +561,8 @@ Scope {
                             startX: frame.tx1; startY: frame.y0
                             PathLine { x: frame.tg0; y: frame.y0 }
                             PathMove { x: frame.tg1; y: frame.y0 }
-                            PathLine { x: frame.x1; y: frame.y0 }
-                            PathLine { x: frame.x1; y: frame.y1 }
-                            PathLine { x: frame.x0; y: frame.y1 }
-                            PathLine { x: frame.x0; y: frame.y0 }
-                            PathLine { x: frame.tx0; y: frame.y0 }
+                            // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                            PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tg1) }
                         }
                     }
                     // подписи на верхней линии
@@ -768,6 +766,7 @@ Scope {
                 // ограничиваем анимированной высотой рамки (не числом строк — после clear all оно падает сразу)
                 height: Math.min(center.drawH, Math.ceil(center.shown) * center.lh) - 2 * y
                 color: root.bgColor
+                radius: Theme.radiusFor(width, height) * center.morph    // скругление как у окон Hyprland
             }
 
             Column {
@@ -907,11 +906,8 @@ Scope {
                     dashPattern: [frame.per + 2, frame.per + 2]
                     dashOffset: (frame.per + 2) * (1 - center.morph)
                     startX: frame.tx1; startY: frame.y0
-                    PathLine { x: frame.x1; y: frame.y0 }
-                    PathLine { x: frame.x1; y: frame.y1 }
-                    PathLine { x: frame.x0; y: frame.y1 }
-                    PathLine { x: frame.x0; y: frame.y0 }
-                    PathLine { x: frame.tx0; y: frame.y0 }
+                    // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                    PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
                 }
             }
             Rectangle {

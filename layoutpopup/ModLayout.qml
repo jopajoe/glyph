@@ -307,6 +307,7 @@ Scope {
                 width: parent.width - 2 * x
                 height: Math.min(3, Math.ceil(osd.shown)) * osd.lh - 2 * y
                 color: Theme.bg(0.6)
+                radius: Theme.radiusFor(width, height) * m    // скругление как у окон Hyprland
             }
 
             // плашка под активной раскладкой
@@ -377,11 +378,8 @@ Scope {
                     dashPattern: [osdLine.per + 2, osdLine.per + 2]
                     dashOffset: (osdLine.per + 2) * (1 - osd.morph)
                     startX: osdLine.tx1; startY: osdLine.y0
-                    PathLine { x: osdLine.x1; y: osdLine.y0 }
-                    PathLine { x: osdLine.x1; y: osdLine.y1 }
-                    PathLine { x: osdLine.x0; y: osdLine.y1 }
-                    PathLine { x: osdLine.x0; y: osdLine.y0 }
-                    PathLine { x: osdLine.tx0; y: osdLine.y0 }
+                    // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                    PathPolyline { path: Theme.roundRectPath(osdLine.x0, osdLine.y0, osdLine.x1, osdLine.y1, Theme.radiusFor(osdLine.x1 - osdLine.x0, osdLine.y1 - osdLine.y0), osdLine.tx0, osdLine.tx1) }
                 }
             }
             Rectangle {
@@ -519,6 +517,7 @@ Scope {
                 width: parent.width * Math.min(1, popup.frame * 1.6)
                 height: parent.height
                 color: Theme.bg(0.6)
+                radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
             }
 
             // белая линия по периметру прорисовывается (dash-трюк)
@@ -536,11 +535,9 @@ Scope {
                     strokeStyle: ShapePath.DashLine
                     dashPattern: [frameShape.per + 2, frameShape.per + 2]
                     dashOffset: (frameShape.per + 2) * (1 - popup.frame)
-                    startX: 0.5; startY: 0.5
-                    PathLine { x: 0.5 + frameShape.w; y: 0.5 }
-                    PathLine { x: 0.5 + frameShape.w; y: 0.5 + frameShape.h }
-                    PathLine { x: 0.5; y: 0.5 + frameShape.h }
-                    PathLine { x: 0.5; y: 0.5 }
+                    startX: 0.5 + Theme.radiusFor(frameShape.w, frameShape.h); startY: 0.5
+                    PathPolyline { readonly property real rr: Theme.radiusFor(frameShape.w, frameShape.h)
+                                   path: Theme.roundRectPath(0.5, 0.5, 0.5 + frameShape.w, 0.5 + frameShape.h, rr, 0.5 + rr, 0.5 + rr) }
                 }
             }
 

@@ -89,6 +89,7 @@ Scope {
             width: parent.width - 2 * x
             height: Math.min(card.lines.length, Math.ceil(card.shown)) * card.lh - 2 * y
             color: Theme.bg(0.6)
+            radius: Theme.radiusFor(width, height) * card.morph    // скругление как у окон Hyprland
         }
         Rectangle {   // белая линия вместо ASCII-рамки
             x: card.cw / 2; y: card.lh / 2

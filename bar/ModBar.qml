@@ -2183,10 +2183,11 @@ Scope {
                     height: parent.height
                     opacity: Math.max(0, bar.hideP * 2 - 1)
                     // уголки-скобки, как у окон
-                    Rectangle { x: 0; y: 4; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
-                    Rectangle { x: parent.width - 2; y: 4; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
-                    Rectangle { x: 0; y: parent.height - 10; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
-                    Rectangle { x: parent.width - 2; y: parent.height - 10; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
+                    // скобки по краям плашки — только при квадратных окнах (decoration:rounding = 0)
+                    Rectangle { visible: Theme.hyprRounding <= 0; x: 0; y: 4; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
+                    Rectangle { visible: Theme.hyprRounding <= 0; x: parent.width - 2; y: 4; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
+                    Rectangle { visible: Theme.hyprRounding <= 0; x: 0; y: parent.height - 10; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
+                    Rectangle { visible: Theme.hyprRounding <= 0; x: parent.width - 2; y: parent.height - 10; width: 2; height: 6; color: root.fgColor; opacity: 0.6 }
                     Row {
                         id: pillRow
                         anchors.centerIn: parent
@@ -3732,7 +3733,7 @@ Scope {
                     }
                     // уголки-скобки у словаря — как у окна ИИ
                     Repeater {
-                        model: menuPopup.menuKind === "dict" && frameLine.visible ? 4 : 0
+                        model: menuPopup.menuKind === "dict" && frameLine.visible && Theme.hyprRounding <= 0 ? 4 : 0   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                         Item {
                             required property int index
                             readonly property bool r: index % 2 === 1
@@ -5764,6 +5765,7 @@ Scope {
             width: parent.width - 2 * x
             height: (lyricsWin.drawH - 2 * y) * Math.min(1, lyricsWin.openP * 1.4)
             color: root.bgColor
+            radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
         }
 
         Item {
@@ -5946,11 +5948,8 @@ Scope {
                 dashPattern: [frame.per + 2, frame.per + 2]
                 dashOffset: (frame.per + 2) * (1 - lyricsWin.openP)
                 startX: frame.tx1; startY: frame.y0
-                PathLine { x: frame.x1; y: frame.y0 }
-                PathLine { x: frame.x1; y: frame.y1 }
-                PathLine { x: frame.x0; y: frame.y1 }
-                PathLine { x: frame.x0; y: frame.y0 }
-                PathLine { x: frame.tx0; y: frame.y0 }
+                // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
             }
         }
         Rectangle {

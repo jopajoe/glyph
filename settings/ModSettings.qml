@@ -170,8 +170,8 @@ Scope {
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" },
             hd("windows"),
-            { kind: "ch", sect: "launcher", key: "style", label: "style", opts: ["tui", "classic"],
-              tip: "launcher and settings. tui = a terminal program: prompt, sections, status line; classic = the old look" },
+            { kind: "ch", sect: "launcher", key: "style", label: "launcher style", opts: ["tui", "classic"],
+              tip: "tui = a terminal program: prompt, line numbers, status line; classic = the old look" },
             { kind: "ch", sect: "fx", key: "winTint", label: "tint", swatch: "win",
               opts: ["none", "same as bar", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
               tip: "launcher, menus, notifications, this window; same as bar = follow the bar's tint" },
@@ -231,7 +231,7 @@ Scope {
     function bodyH(i) { return sections[i].rows.reduce((a, r) => a + rowH(r), 0); }
     // вид «TUI» (Look → windows → style, общий с лаунчером): моноширинные разделы, заголовок строкой,
     // рамка со скруглением как у окон Hyprland, статусная строка с клавишами внизу
-    readonly property bool tui: Settings.launcher("style") !== "classic"
+    readonly property bool tui: false   // настройки — всегда классический вид (крупный пиксельный шрифт); TUI-вид только у лаунчера
     readonly property int headH: tui ? 58 : 124      // заголовок раздела над строками
     readonly property int tipH: 64        // пояснение выбранной строки внизу
     readonly property int statusH: tui ? 40 : 0      // статусная строка
@@ -433,9 +433,10 @@ Scope {
                 MouseArea { anchors.fill: parent }   // клики внутри не закрывают
 
                 // фон разворачивается вместе с рамкой (как у лаунчера)
-                Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6) }
-                // левая колонка плотнее: серые названия разделов тонут на светлых обоях
-                Rectangle { width: panel.sideW; height: parent.height; color: Qt.rgba(0, 0, 0, 0.45) }
+                Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6); radius: Theme.radiusFor(width, height) }
+                // левая колонка плотнее: серые названия разделов тонут на светлых обоях (левые углы — как у окна)
+                Rectangle { width: panel.sideW; height: parent.height; color: Qt.rgba(0, 0, 0, 0.45)
+                            topLeftRadius: Theme.radiusFor(panel.width, height); bottomLeftRadius: topLeftRadius }
                 // рамка дорисовывается при открытии
                 Shape {
                     id: frame
@@ -449,16 +450,14 @@ Scope {
                         strokeStyle: root.p >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
                         dashPattern: [frame.per + 2, frame.per + 2]
                         dashOffset: (frame.per + 2) * (1 - root.p)
-                        startX: 0.5; startY: 0.5
-                        PathLine { x: frame.width - 0.5; y: 0.5 }
-                        PathLine { x: frame.width - 0.5; y: frame.height - 0.5 }
-                        PathLine { x: 0.5; y: frame.height - 0.5 }
-                        PathLine { x: 0.5; y: 0.5 }
+                        startX: 0.5 + Theme.radiusFor(frame.width, frame.height); startY: 0.5
+                        PathPolyline { readonly property real rr: Theme.radiusFor(frame.width, frame.height)
+                                       path: Theme.roundRectPath(0.5, 0.5, frame.width - 0.5, frame.height - 0.5, rr, 0.5 + rr, 0.5 + rr) }
                     }
                 }
                 // уголки-скобки
                 Repeater {
-                    model: root.tui ? 0 : 4
+                    model: root.tui || Theme.hyprRounding > 0 ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                     Item {
                         required property int index
                         readonly property bool r: index % 2 === 1
@@ -709,6 +708,7 @@ Scope {
                     id: head
                     visible: !root.tui
                     x: panel.sideW + 28; y: 18
+                    width: panel.width - panel.sideW - 56   // текст не вылезает за рамку
                     Text {
                         text: root.scr(root.sections[root.sect].label, Math.min(root.rv, root.sp))
                         color: "#ffffff"
@@ -717,9 +717,11 @@ Scope {
                         renderType: Text.NativeRendering
                     }
                     Text {
+                        width: parent.width
                         text: root.sections[root.sect].hint
                         color: root.dimColor
                         opacity: root.sp
+                        elide: Text.ElideRight
                         font.family: root.fontName; font.pixelSize: 14
                     }
                 }

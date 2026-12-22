@@ -2103,6 +2103,7 @@ Scope {
                 width: parent.width
                 height: parent.height
                 color: Theme.bg(0.6)
+                radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
             }
 
             // белая линия по периметру прорисовывается (dash-трюк), разрыв под заголовок
@@ -2125,11 +2126,8 @@ Scope {
                     dashPattern: [frame.per + 2, frame.per + 2]
                     dashOffset: (frame.per + 2) * (1 - root.intro)
                     startX: frame.tx1; startY: frame.y0
-                    PathLine { x: frame.x1; y: frame.y0 }
-                    PathLine { x: frame.x1; y: frame.y1 }
-                    PathLine { x: frame.x0; y: frame.y1 }
-                    PathLine { x: frame.x0; y: frame.y0 }
-                    PathLine { x: frame.tx0; y: frame.y0 }
+                    // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                    PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
                 }
             }
             // ---- TUI: скруглённая рамка ╭─ glyph · run ─╮, секции ├───┤ с подписями, полоса прокрутки ----
@@ -2202,7 +2200,7 @@ Scope {
                 visible: box.visible
                 // уголки-скобки, как у окна ИИ и настроек
                 Repeater {
-                    model: root.tui ? 0 : 4
+                    model: root.tui || Theme.hyprRounding > 0 ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                     Item {
                         required property int index
                         readonly property bool r: index % 2 === 1

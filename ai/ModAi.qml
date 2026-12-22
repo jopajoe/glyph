@@ -268,7 +268,7 @@ Scope {
             clip: root.roll < 1
             MouseArea { anchors.fill: parent; onClicked: keys.forceActiveFocus() }
 
-            Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6) }
+            Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6); radius: Theme.radiusFor(width, height) }
             Shape {
                 id: frame
                 opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
@@ -284,15 +284,13 @@ Scope {
                     dashPattern: [frame.per + 2, frame.per + 2]
                     dashOffset: (frame.per + 2) * (1 - root.p)
                     startX: frame.tx1; startY: 0.5
-                    PathLine { x: frame.width - 0.5; y: 0.5 }
-                    PathLine { x: frame.width - 0.5; y: frame.height - 0.5 }
-                    PathLine { x: 0.5; y: frame.height - 0.5 }
-                    PathLine { x: 0.5; y: 0.5 }
-                    PathLine { x: frame.tx0; y: 0.5 }
+                    // контур со скруглением как у окон Hyprland (0 — прямые углы)
+                    PathPolyline { path: Theme.roundRectPath(0.5, 0.5, frame.width - 0.5, frame.height - 0.5,
+                                                             Theme.radiusFor(frame.width, frame.height), frame.tx0, frame.tx1) }
                 }
             }
             Repeater {   // уголки-скобки
-                model: 4
+                model: Theme.hyprRounding > 0 ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                 Item {
                     required property int index
                     readonly property bool r: index % 2 === 1
