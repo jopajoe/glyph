@@ -193,6 +193,8 @@ Scope {
             { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation", tip: "text appears out of noise; off = plain fade" } ] },
         { label: "Apps", hint: "launcher and AI", rows: [
             hd("launcher"),
+            { kind: "ch", sect: "launcher", key: "style", label: "style", opts: ["tui", "classic"],
+              tip: "tui = a terminal program: shell prompt, line numbers, status line; classic = the old look" },
             { kind: "ch", sect: "launcher", key: "pos", label: "position", opts: ["center", "top", "bottom", "custom"] },
             { kind: "txt", sect: "launcher", key: "x", label: "  x, px", dep: "pos=custom", placeholder: "from the left edge", num: true },
             { kind: "txt", sect: "launcher", key: "y", label: "  y, px", dep: "pos=custom", placeholder: "from the top edge", num: true },

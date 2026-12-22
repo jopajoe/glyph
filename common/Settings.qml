@@ -38,6 +38,7 @@ Singleton {
             ai: true,         // вопрос ИИ: префикс «ai » или «?»
             aiProvider: "",   // "claude" | "local" ("" — ещё не настроен)
             aiModel: "",
+            style: "tui",     // tui — как программа в терминале, classic — прежний вид
             pos: "center",    // center / top / bottom — по центру по горизонтали; custom — по x/y (px)
             x: 0, y: 0
         },

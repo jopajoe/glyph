@@ -35,6 +35,25 @@ Scope {
     readonly property int dictCols: 54      // панель словарной статьи (шире: статья длинная)
     readonly property var fxDefaults: ["USD", "EUR", "RUB"]   // во что переводить, если валюта не указана
     function scramble(str, p) { return Fx.scramble(str, p, "launcher"); }
+    // вид «TUI в терминале» (Settings → Apps → launcher → style): рамка со скруглением как у окон Hyprland,
+    // секции с подписями, приглашение шелла, номера строк, статусная строка с подсказками клавиш,
+    // полоса прокрутки на стенке рамки; classic — прежний вид
+    readonly property bool tui: Settings.launcher("style") !== "classic"
+    // колонка номеров строк: всегда под 3 цифры — от числа результатов не зависит, иначе при смене запроса
+    // (9 -> 102 результата) колонка расширялась и все строки съезжали вбок
+    readonly property real gut: tui ? Math.ceil(4.5 * numProbe.width) : 0
+    TextMetrics { id: numProbe; font.family: root.fontName; font.pixelSize: 16; font.bold: true; text: "0" }
+    readonly property string userHost: (Quickshell.env("USER") || "user") + "@" + (hostFile.text().trim() || "glyph")
+    FileView { id: hostFile; path: "/etc/hostname" }
+    // знак приглашения — как у шелла пользователя ($SHELL): zsh — %, bash/sh — $, fish/nushell — >
+    readonly property string promptChar: {
+        const sh = String(Quickshell.env("SHELL") || "").split("/").pop();
+        return ({ zsh: "%", fish: ">", nu: ">", nushell: ">", elvish: ">", xonsh: "$" })[sh] || "$";
+    }
+    readonly property string modeName: ({ help: "help", clip: "clipboard", sym: "symbols", cmd: "command", web: "web", file: "files" })[mode] || "run"
+    // путь в приглашении — только настоящий: в поиске файлов — папка выбранного файла, иначе домашняя
+    readonly property string modePath: mode === "file" && selRow && selRow.kind === "file" ? selRow.desc : "~"
+    function escH(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 
     // ---- состояние ----
     property bool open: false
@@ -1810,6 +1829,7 @@ Scope {
         renderType: Text.NativeRendering
     }
 
+
     property bool blinkOn: true
     Timer { interval: 530; repeat: true; running: root.open; onTriggered: root.blinkOn = !root.blinkOn }
 
@@ -2029,7 +2049,9 @@ Scope {
             id: box
             readonly property int pad: Math.round(win.cw * 2)
             width: Math.ceil(root.cols * win.cw) + 2 * pad
-            readonly property real baseH: header.height + root.visRows * win.lh + footer.height + 2 * pad
+            // TUI: поле сверху и снизу по 0.75 pad, подпись над списком — своя строка, перед статусной — 16 px с линией посередине
+            readonly property real baseH: root.tui ? Math.round(1.5 * pad) + header.height + win.lh + root.visRows * win.lh + 16 + footer.height
+                                                   : header.height + root.visRows * win.lh + footer.height + 2 * pad
             readonly property real fullH: baseH + extraH
             // карточка растёт только вниз и только до края экрана: окно не прыгает под курсором
             readonly property real extraCap: Math.max(0, Math.min(win.height * 0.5, parent.height - 12 - wantY - baseH))
@@ -2086,6 +2108,7 @@ Scope {
             // белая линия по периметру прорисовывается (dash-трюк), разрыв под заголовок
             Shape {
                 id: frame
+                visible: !root.tui
                 opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
@@ -2109,6 +2132,66 @@ Scope {
                     PathLine { x: frame.tx0; y: frame.y0 }
                 }
             }
+            // ---- TUI: скруглённая рамка ╭─ glyph · run ─╮, секции ├───┤ с подписями, полоса прокрутки ----
+            Shape {
+                id: tframe
+                visible: root.tui
+                opacity: Fx.frameOpacity
+                anchors.fill: parent
+                preferredRendererType: Shape.CurveRenderer
+                readonly property real rr: Math.min(Theme.hyprRounding, height / 2, width / 2)
+                readonly property real x0: 0.5
+                readonly property real y0: 0.5
+                readonly property real x1: width - 0.5
+                readonly property real y1: height - 0.5
+                readonly property real tx0: box.pad - 3
+                readonly property real tx1: tx0 + titleTag.width + 6
+                readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
+                ShapePath {
+                    strokeColor: root.fgColor; strokeWidth: 1; fillColor: "transparent"
+                    strokeStyle: root.intro >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
+                    dashPattern: [tframe.per + 2, tframe.per + 2]
+                    dashOffset: (tframe.per + 2) * (1 - root.intro)
+                    startX: tframe.tx1; startY: tframe.y0
+                    // контур по часовой от разрыва под заголовком; углы — суперэллипс с rounding_power Hyprland
+                    PathPolyline { path: Theme.roundRectPath(tframe.x0, tframe.y0, tframe.x1, tframe.y1, tframe.rr, tframe.tx0, tframe.tx1) }
+                }
+            }
+            // разделители секций: линия от стенки до стенки, подпись слева и справа в разрыве линии
+            Repeater {
+                model: root.tui ? 2 : 0
+                Item {
+                    id: tr
+                    required property int index
+                    readonly property string ltext: index ? "" : root.mode === "help" ? "guide" : root.mode === "clip" ? "history"
+                                                             : root.mode === "file" ? "entries" : "results"
+                    readonly property string rtext: index ? "" : root.results.length + (root.results.length === 1 ? " item" : " items")
+                    x: 0; y: Math.round(index ? footer.y - 8 : listArea.y - win.lh / 2)
+                    width: box.width; height: 1
+                    opacity: Fx.frameOpacity * Math.min(1, root.intro * 1.5)
+                    readonly property real lw: ltext ? tl.implicitWidth + 2 * win.cw : 0
+                    readonly property real rw: rtext ? trt.implicitWidth + 2 * win.cw : 0
+                    Rectangle { x: 0; width: box.pad - win.cw; height: 1; color: root.dimColor }
+                    Rectangle { x: box.pad - win.cw + tr.lw; width: Math.max(0, box.width - x - tr.rw - box.pad + win.cw); height: 1; color: root.dimColor }
+                    Rectangle { x: box.width - box.pad + win.cw; width: box.pad - win.cw; height: 1; color: root.dimColor }
+                    Label { id: tl; x: box.pad; anchors.verticalCenter: parent.verticalCenter; font.bold: false; color: root.dimColor; text: root.scramble(tr.ltext, root.reveal) }
+                    Label { id: trt; x: box.width - box.pad - implicitWidth; anchors.verticalCenter: parent.verticalCenter; font.bold: false; color: root.dimColor; text: root.scramble(tr.rtext, root.reveal) }
+                }
+            }
+            // полоса прокрутки на правой стенке рамки напротив списка
+            Item {
+                visible: root.tui && root.results.length > root.visRows
+                x: box.width - 3; y: listArea.y
+                width: 5; height: root.visRows * win.lh
+                opacity: Math.min(1, root.intro * 1.5)
+                Rectangle {
+                    readonly property real n: Math.max(1, root.results.length)
+                    x: 1; width: 3
+                    y: parent.height * Math.min(1, (listArea.scrollY / win.lh) / n)
+                    height: Math.max(8, parent.height * root.visRows / n)
+                    color: root.fgColor
+                }
+            }
             // уголки и заголовок рамки — поверх окна, но вне его обрезки: при сворачивании (roll)
             // окно обрезается по своему краю, а «[ RUN ]» висит над ним на линии рамки
             Item {
@@ -2119,7 +2202,7 @@ Scope {
                 visible: box.visible
                 // уголки-скобки, как у окна ИИ и настроек
                 Repeater {
-                    model: 4
+                    model: root.tui ? 0 : 4
                     Item {
                         required property int index
                         readonly property bool r: index % 2 === 1
@@ -2143,7 +2226,8 @@ Scope {
                     id: titleTag
                     x: box.pad
                     y: -height / 2
-                    text: root.flash ? "[ " + root.flash.toUpperCase() + " ]" : root.scramble(root.modeTitle, root.reveal)
+                    text: root.flash ? (root.tui ? " " + root.flash + " " : "[ " + root.flash.toUpperCase() + " ]")
+                        : root.tui ? root.scramble(" glyph · " + root.modeName + " ", root.reveal) : root.scramble(root.modeTitle, root.reveal)
                 }
             }
 
@@ -2151,14 +2235,19 @@ Scope {
             Item {
                 id: header
                 x: box.pad
-                y: box.pad / 2
+                y: root.tui ? Math.round(box.pad * 0.75) : box.pad / 2
                 width: box.width - 2 * box.pad
                 height: win.lh + 8
                 Label {
                     id: prompt
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.scramble("> ", root.reveal)
-                    color: root.dimColor
+                    // TUI: как в терминале — user@host ~/путь и знак своего шелла (символы только из основного шрифта: ❯ ⏎ в Terminus нет)
+                    textFormat: root.tui && root.reveal >= 1 ? Text.StyledText : Text.PlainText
+                    text: !root.tui ? root.scramble("> ", root.reveal)
+                        : root.reveal < 1 ? root.scramble(root.userHost + " " + root.modePath + " " + root.promptChar + " ", root.reveal)
+                        : "<font color='" + root.dimColor + "'>" + root.escH(root.userHost) + "</font> " + root.escH(root.modePath)
+                          + " <font color='" + root.dimColor + "'>" + root.escH(root.promptChar) + "</font> "
+                    color: root.tui ? root.fgColor : root.dimColor
                 }
                 Label { id: qMeasure; visible: false; text: root.queryShown }
                 Label { id: curMeasure; visible: false; text: root.queryShown.slice(0, root.cur) }
@@ -2210,6 +2299,7 @@ Scope {
                     }
                 }
                 Rectangle {   // линия под поиском
+                    visible: !root.tui
                     anchors.bottom: parent.bottom
                     width: parent.width * Math.min(1, root.intro * 1.3)
                     height: 1
@@ -2222,9 +2312,18 @@ Scope {
             Item {
                 id: listArea
                 x: box.pad - win.cw
-                y: header.y + header.height + 4
-                width: box.width - 2 * box.pad + 2 * win.cw - previewPane.room
-                Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                y: header.y + header.height + (root.tui ? win.lh : 4)
+                // ширина без анимации — по ней строки обрезают текст (иначе описания дёргаются, пока панель уезжает);
+                // сама ширина едет плавно и в целых пикселях: на дробных текст скачет на пиксель туда-сюда
+                readonly property real targetW: box.width - 2 * box.pad + 2 * win.cw - previewPane.room
+                property real animW: targetW
+                Behavior on animW { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                width: Math.round(animW)
+                // ширина, по которой строки обрезают текст: сужение — сразу, расширение — после анимации
+                // (иначе длинные описания на миг налезают на названия), в обоих случаях один пересчёт
+                property real elideW: targetW
+                onTargetWChanged: { if (targetW < elideW) { elideW = targetW; elideLater.stop(); } else elideLater.restart(); }
+                Timer { id: elideLater; interval: 210; onTriggered: listArea.elideW = listArea.targetW }
                 height: root.visRows * win.lh + box.extraH
                 clip: true
                 // плавная прокрутка, как в окне текста песни (Fx.scrollMs)
@@ -2274,9 +2373,19 @@ Scope {
                                     visible: row.hp > 0
                                 }
 
+                                // TUI: номер строки по порядку, выровнен вправо; у выбранной — ярче
+                                Label {
+                                    visible: root.tui
+                                    x: win.cw; width: root.gut - win.cw
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignRight
+                                    font.bold: row.cur
+                                    color: row.hp > 0.5 ? "#000000" : row.cur ? root.fgColor : root.dimColor
+                                    text: root.scramble(String(row.i + 1), row.p)
+                                }
                                 IconImage {
                                     id: icon
-                                    x: win.cw
+                                    x: win.cw + root.gut
                                     anchors.verticalCenter: parent.verticalCenter
                                     implicitSize: 20
                                     source: row.r && (row.r.kind === "app" || row.r.kind === "appact" || (row.r.kind === "x" && row.r.e)) && row.r.e.icon ? Quickshell.iconPath(row.r.e.icon, true) : ""
@@ -2287,7 +2396,7 @@ Scope {
                                     layer.effect: ThemeKeep { src: icon; winX: 0; screenW: win.width }
                                 }
                                 Label {   // у ответа вместо иконки — знак
-                                    x: win.cw
+                                    x: win.cw + root.gut
                                     width: 20
                                     anchors.verticalCenter: parent.verticalCenter
                                     horizontalAlignment: Text.AlignHCenter
@@ -2301,9 +2410,9 @@ Scope {
                                 }
                                 Label {
                                     id: nameText
-                                    x: win.cw + 20 + win.cw
+                                    x: win.cw + root.gut + 20 + win.cw
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.min(implicitWidth, parent.width * 0.6)
+                                    width: Math.min(implicitWidth, listArea.elideW * 0.6)
                                     elide: Text.ElideRight
                                     color: row.hp > 0.5 ? "#000000" : root.fgColor
                                     // совпадение подсвечиваем подчёркиванием, пока строка не в шуме
@@ -2320,7 +2429,7 @@ Scope {
                                     anchors.right: parent.right
                                     anchors.rightMargin: win.cw
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: Math.max(0, parent.width - nameText.x - nameText.width - 4 * win.cw)
+                                    width: Math.max(0, listArea.elideW - nameText.x - nameText.width - 4 * win.cw)
                                     horizontalAlignment: Text.AlignRight
                                     elide: Text.ElideRight
                                     font.bold: false
@@ -2989,10 +3098,55 @@ Scope {
             Item {
                 id: footer
                 x: box.pad
-                y: listArea.y + listArea.height + 4
+                y: listArea.y + listArea.height + (root.tui ? 16 : 4)
                 width: box.width - 2 * box.pad
                 height: win.lh
+                // ---- TUI: статусная строка, как у vim/tmux: [ RUN ] подсказки клавиш ··· [ 3/142 ] 12% ----
+                Row {
+                    visible: root.tui
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 0
+                    opacity: Math.min(1, root.reveal * 1.5)
+                    Rectangle {   // режим — инверсной плашкой
+                        width: modeChip.implicitWidth + 2 * win.cw; height: win.lh
+                        color: root.fgColor
+                        Label { id: modeChip; anchors.centerIn: parent; color: "#000000"; text: root.scramble(root.modeName.toUpperCase(), root.reveal) }
+                    }
+                    Item { width: 2 * win.cw; height: 1 }
+                    Repeater {
+                        // клавиша — яркая, что делает — серым
+                        model: [["enter", root.mode === "help" ? "go" : "open"], ["↑↓", "move"], ["shift", "more"], ["/", "help"], ["esc", "close"]]
+                            .filter(k => k[1] !== "more" || (root.selRow !== null && root.extrasFor(root.selRow).length > 0))
+                            .filter(k => k[1] !== "help" || root.mode !== "help")
+                        Row {
+                            required property var modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            Label { text: root.scramble(modelData[0], root.reveal) }
+                            Label { font.bold: false; color: root.dimColor; text: root.scramble(" " + modelData[1] + "   ", root.reveal) }
+                        }
+                    }
+                }
+                Row {
+                    visible: root.tui
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    opacity: Math.min(1, root.reveal * 1.5)
+                    Label {   // где мы в списке, как в vim: top / bot / NN%
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.bold: false; color: root.dimColor
+                        readonly property int n: root.results.length
+                        text: root.scramble((n <= root.visRows ? "all" : root.top <= 0 ? "top" : root.top + root.visRows >= n ? "bot"
+                                             : Math.round(100 * root.top / Math.max(1, n - root.visRows)) + "%") + "  ", root.reveal)
+                    }
+                    Rectangle {
+                        width: posChip.implicitWidth + 2 * win.cw; height: win.lh
+                        color: root.fgColor
+                        Label { id: posChip; anchors.centerIn: parent; color: "#000000"
+                                text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0/0", root.reveal) }
+                    }
+                }
                 Label {
+                    visible: !root.tui
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     font.bold: false
@@ -3001,7 +3155,7 @@ Scope {
                     text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0", root.reveal)
                 }
                 Label {   // у выбранной строки есть доп. действия — подсказка про Shift
-                    visible: !root.shiftHeld && root.selRow !== null && root.extrasFor(root.selRow).length > 0
+                    visible: !root.tui && !root.shiftHeld && root.selRow !== null && root.extrasFor(root.selRow).length > 0
                     anchors.right: helpText.left
                     anchors.rightMargin: 3 * win.cw
                     anchors.verticalCenter: parent.verticalCenter
@@ -3011,7 +3165,7 @@ Scope {
                 }
                 Label {   // напоминание про гайд
                     id: helpText
-                    visible: root.mode !== "help"
+                    visible: !root.tui && root.mode !== "help"
                     anchors.right: posText.left
                     anchors.rightMargin: 3 * win.cw
                     anchors.verticalCenter: parent.verticalCenter
@@ -3024,7 +3178,7 @@ Scope {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width * 0.6
                     height: 1
-                    visible: root.results.length > root.visRows
+                    visible: !root.tui && root.results.length > root.visRows
                     Rectangle { width: parent.width; height: 1; color: root.dimColor; opacity: 0.4 }
                     Rectangle {
                         readonly property real n: Math.max(1, root.results.length)

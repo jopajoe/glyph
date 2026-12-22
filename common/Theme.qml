@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 
 // Светлая/тёмная тема по времени суток + живой переход (шейдер themefx.frag).
 // Светлая = "инверсия яркости" тёмной палитры: оттенки сохраняются.
@@ -140,6 +141,50 @@ Singleton {
         if (!lightTheme) return luma(c);
         if (!t.on) return 1;
         return luma(Qt.hsla(c.hslHue, c.hslSaturation, Math.pow(1 - c.hslLightness, 1.8), 1));
+    }
+
+    // ---- скругление окон как в Hyprland: decoration:rounding (px) и rounding_power (2 — круг, больше — «сквиркл») ----
+    property real hyprRounding: 0
+    property real hyprRoundPower: 2
+    Process {
+        id: roundProc
+        running: true
+        command: ["sh", "-c", "hyprctl -j getoption decoration:rounding; hyprctl -j getoption decoration:rounding_power"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const objs = this.text.split(/\n(?=\{)/).map(t => { try { return JSON.parse(t); } catch (e) { return null; } });
+                if (objs[0] && objs[0].int !== undefined) theme.hyprRounding = Math.max(0, objs[0].int);
+                if (objs[1] && objs[1].float !== undefined) theme.hyprRoundPower = Math.max(1, objs[1].float);
+            }
+        }
+    }
+    // конфиг Hyprland перечитали — скругление могло поменяться
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) { if (event.name === "configreloaded") { roundProc.running = false; roundProc.running = true; } }
+    }
+    // точки контура прямоугольника (x0,y0)-(x1,y1) со скруглением r по форме Hyprland: |x|^p + |y|^p = 1.
+    // Обход по часовой от (gapR, y0) до (gapL, y0) — разрыв в верхней линии под заголовок.
+    function roundRectPath(x0, y0, x1, y1, r, gapL, gapR) {
+        const pts = [Qt.point(gapR, y0)];
+        const p = hyprRoundPower, n = 10;
+        // угол с центром (cx, cy): от угла a0 до a1 (радианы), точки суперэллипса
+        const corner = (cx, cy, a0, a1) => {
+            for (let i = 0; i <= n; i++) {
+                const a = a0 + (a1 - a0) * i / n, c = Math.cos(a), s = Math.sin(a);
+                pts.push(Qt.point(cx + r * Math.sign(c) * Math.pow(Math.abs(c), 2 / p), cy + r * Math.sign(s) * Math.pow(Math.abs(s), 2 / p)));
+            }
+        };
+        if (r <= 0) {
+            pts.push(Qt.point(x1, y0), Qt.point(x1, y1), Qt.point(x0, y1), Qt.point(x0, y0));
+        } else {
+            corner(x1 - r, y0 + r, -Math.PI / 2, 0);
+            corner(x1 - r, y1 - r, 0, Math.PI / 2);
+            corner(x0 + r, y1 - r, Math.PI / 2, Math.PI);
+            corner(x0 + r, y0 + r, Math.PI, 1.5 * Math.PI);
+        }
+        pts.push(Qt.point(gapL, y0));
+        return pts;
     }
 
     // ---- авто-прозрачность: common/backdrop.py меряет яркость под баром и под окнами ----
