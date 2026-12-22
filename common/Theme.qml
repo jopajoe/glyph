@@ -296,7 +296,9 @@ Singleton {
         }
         const mw = toL > 0.5 ? m.winLo : m.winHi;   // светлые куски фона мешают белому тексту, тёмные — чёрному
         if (mw !== undefined) {
-            const d = needDens(mw, 0, autoWin, tintLuma(winTint, toL > 0.5));
+            let d = needDens(mw, 0, autoWin, tintLuma(winTint, toL > 0.5));
+            // вверх — сразу (текст должен читаться), вниз — плавно: под окном фон пёстрый, и без этого плотность скакала
+            if (d < autoWin) d = Math.max(d, autoWin - 0.1);
             if (Math.abs(d - autoWin) > 0.03) autoWin = d;
         }
     }

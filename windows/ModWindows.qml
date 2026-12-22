@@ -30,7 +30,7 @@ Scope {
     readonly property string fontName: Settings.mono
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
-    readonly property color bgColor: "#cc000000"
+    readonly property color bgColor: Theme.bg(0.6)   // оттенок и прозрачность окон из настроек, авто-прозрачность
     readonly property int cardW: 300
     readonly property int cardH: 169
     readonly property int gridCols: 4
@@ -355,18 +355,29 @@ Scope {
         focusFallback.restart();
     }
 
-    // ---- анимация: как у пикера демонстрации экрана (sharepicker) ----
-    property real intro: 0     // рамка и окно
+    // ---- анимация: как у лаунчера и меню бара (образец — bar/ModBar.qml menuPopup) ----
+    // окно разворачивается сверху вниз, подписи и карточки проявляются из шума, под конец дорисовывается рамка;
+    // закрытие — то же обратно. Тайминги общие: Fx.revealMs / Fx.morphMs / Fx.closeMs
+    property real roll: 1      // высота окна 0..1
     property real reveal: 0    // подписи и карточки
+    property real intro: 0     // белая рамка
     ParallelAnimation {
         id: showAnim
-        NumberAnimation { target: root; property: "intro"; from: 0; to: 1; duration: Fx.ms(420); easing.type: Easing.InOutCubic }
-        NumberAnimation { target: root; property: "reveal"; from: 0; to: 1; duration: Fx.ms(700) }
+        NumberAnimation { target: root; property: "roll"; from: 0; to: 1; duration: Fx.revealMs }
+        NumberAnimation { target: root; property: "reveal"; from: 0; to: 1; duration: Fx.revealMs }
+        SequentialAnimation {
+            PauseAnimation { duration: Math.round(Fx.revealMs * 0.8) }
+            NumberAnimation { target: root; property: "intro"; from: 0; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
+        }
     }
-    ParallelAnimation {
+    SequentialAnimation {
         id: hideAnim
-        NumberAnimation { target: root; property: "intro"; to: 0; duration: 260; easing.type: Easing.InQuad }
-        NumberAnimation { target: root; property: "reveal"; to: 0; duration: 260 }
+        ParallelAnimation {
+            NumberAnimation { target: root; property: "roll"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+            NumberAnimation { target: root; property: "reveal"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+            NumberAnimation { target: root; property: "intro"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+        }
+        ScriptAction { script: root.roll = 1 }
     }
     onOpenChanged: {
         if (open) { hideAnim.stop(); showAnim.restart(); }
@@ -444,10 +455,17 @@ Scope {
             readonly property int rowsAll: Math.max(1, Math.ceil(root.list.length / root.gridCols))
             readonly property int rowsShown: Math.min(root.maxRows, rowsAll)
             width: root.gridCols * root.cellW + 2 * pad
-            height: header.height + rowsShown * root.cellH + footer.height + 2 * pad + 8
-            anchors.centerIn: parent
-            opacity: Math.min(1, root.intro * 1.5)
-            scale: 0.96 + 0.04 * root.intro
+            readonly property real fullH: header.height + rowsShown * root.cellH + footer.height + 2 * pad + 8
+            // разворачивается вниз от своего верхнего края (центр — по полной высоте)
+            height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
+            clip: root.roll < 1
+            x: Math.round((parent.width - width) / 2)
+            y: Math.round((parent.height - fullH) / 2)
+            // где окно — для авто-прозрачности (common/Theme.qml); только раскрытое до конца
+            readonly property var ownRect: root.open && root.roll >= 1 && !hideAnim.running && (x + y + width + height >= 0)
+                ? (p => [p.x, p.y, width, height])(mapToItem(null, 0, 0)) : null
+            onOwnRectChanged: Theme.setOwnRect(win.screen ? win.screen.name : "", "windows", ownRect)
+            Component.onDestruction: Theme.setOwnRect(win.screen ? win.screen.name : "", "windows", null)
 
             MouseArea { anchors.fill: parent }   // клики внутри не закрывают
 
