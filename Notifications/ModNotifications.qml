@@ -131,6 +131,7 @@ Scope {
             const a = e.n.actions.find(x => x.identifier === "default");
             if (a) { a.invoke(); acted = true; }
         } catch (err) {}   // уведомление уже закрыто приложением
+        console.info("notif: open from center id=" + (e.n ? e.n.id : "-") + " app=" + e.appName + " entry=" + e.desktopEntry + " invoked=" + acted);
         focusApp(e, acted);
         removeHistory(e);
         closeCenter();
@@ -140,6 +141,8 @@ Scope {
         if (!n) return;
         const who = { desktopEntry: n.desktopEntry, appName: n.appName };
         const a = n.actions.find(x => x.identifier === "default");
+        // строка в лог на каждый клик: если откроется не то приложение — видно, кто его поднял
+        console.info("notif: click id=" + n.id + " app=" + n.appName + " entry=" + n.desktopEntry + " invoke=" + !!a);
         if (a) a.invoke();
         focusApp(who, !!a);
     }
@@ -213,12 +216,12 @@ Scope {
             return id && keys.some(k => id === k || id.endsWith("." + k) || k.endsWith("." + id) || id.includes(k));
         };
         const win = ToplevelManager.toplevels.values.find(t => match(t.appId));
-        if (win) { win.activate(); return; }
+        if (win) { console.info("notif: focus window " + win.appId); win.activate(); return; }
         if (acted) return;
         const same = en => !!en && keys.some(k => [en.id, en.startupClass, en.name].some(v => String(v || "").toLowerCase() === k));
         for (const k of keys) {
             const en = DesktopEntries.byId(k) || DesktopEntries.heuristicLookup(k);
-            if (same(en)) { en.execute(); return; }
+            if (same(en)) { console.info("notif: launch " + en.id); en.execute(); return; }
         }
     }
 

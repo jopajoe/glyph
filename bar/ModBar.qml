@@ -28,12 +28,9 @@ Scope {
     readonly property string iconFont: "JetBrainsMono Nerd Font"
     // размер шрифта бара (Settings > Bar look): чётные 12..предел по экрану (Settings.maxBarFont); бар растёт вместе с ним
     readonly property int fontSize: Math.max(12, Math.min(Settings.maxBarFont, Math.round((Number(Settings.get("bar", "fontSize")) || 12) / 2) * 2))
-    // меню бара (CPU, GPU, звук, сеть...): свой размер шрифта — Look → bar → menu size; auto — как у бара
+    // меню бара (CPU, GPU, звук, сеть...): свой размер шрифта — Look → bar → menu size (по умолчанию 16);
+    // "same as bar" — как текст бара
     readonly property int menuFontSize: { const v = Number(Settings.get("bar", "menuSize")); return v >= 10 && v <= 32 ? v : fontSize; }
-    // заголовки меню и подзаголовки разделов — Pixelated Times New Roman (Look → bar → menu headings: serif / mono)
-    readonly property bool menuSerif: Settings.get("bar", "menuHeadings") !== "mono"
-    // пиксельный шрифт чёткий на кратных 16 — берём ближайший такой размер, но не меньше 16
-    readonly property int menuSerifSize: Math.max(16, Math.round(menuFontSize * 1.15 / 16) * 16)
     readonly property int barHeight: fontSize + 16
     readonly property int iconSize: Math.round(15 * fontSize / 12)
     readonly property int popupGap: 12   // отступ всех всплывающих окон от бара
@@ -3747,10 +3744,8 @@ Scope {
                             x: 0
                             height: menuPopup.lh
                             verticalAlignment: Text.AlignVCenter
-                            font.pixelSize: root.menuSerif ? root.menuSerifSize : root.menuFontSize
-                            font.family: root.menuSerif ? Settings.serif : root.fontName
-                            font.bold: !root.menuSerif
-                            text: root.menuSerif ? " " + menuPopup.title + " " : "[ " + menuPopup.title + " ]"
+                            font.pixelSize: root.menuFontSize
+                            text: "[ " + menuPopup.title + " ]"
                         }
                     }
                     // разделители — тонкие линии, вырастают от центра
@@ -3798,9 +3793,7 @@ Scope {
                             BarText {
                                 id: headText
                                 visible: sepItem.isHead
-                                font.pixelSize: root.menuSerif ? root.menuSerifSize : root.menuFontSize
-                                font.family: root.menuSerif ? Settings.serif : root.fontName
-                                font.bold: !root.menuSerif
+                                font.pixelSize: root.menuFontSize
                                 x: 4 * menuPopup.cw
                                 y: -Math.round(menuPopup.lh / 2)
                                 height: menuPopup.lh

@@ -14,7 +14,7 @@ Singleton {
             cpu: true, gpu: true, ram: true, layout: true,
             bluetooth: true, mic: true, volume: true, cava: true,
             tray: true, weather: true, clock: true, bell: true,
-            fontSize: 12, menuSize: "auto", menuHeadings: "serif",   // меню бара: размер текста (auto — как бар), шрифт заголовков
+            fontSize: 12, menuSize: "16",   // меню бара: размер текста; "same as bar" — как бар
             cavaPos: "group"      // group — в правой группе, center — по центру бара
         },
         // шрифты всей оболочки: моноширинный (сетка ASCII) и крупный (заголовки, словарь)
