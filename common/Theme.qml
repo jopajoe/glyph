@@ -294,8 +294,9 @@ Singleton {
             const d = needDens(m.bar, A, autoBar, tintLuma(barTint, toL > 0.5));
             if (Math.abs(d - autoBar) > 0.03) autoBar = d;
         }
-        if (m.win !== undefined) {
-            const d = needDens(m.win, 0, autoWin, tintLuma(winTint, toL > 0.5));
+        const mw = toL > 0.5 ? m.winLo : m.winHi;   // светлые куски фона мешают белому тексту, тёмные — чёрному
+        if (mw !== undefined) {
+            const d = needDens(mw, 0, autoWin, tintLuma(winTint, toL > 0.5));
             if (Math.abs(d - autoWin) > 0.03) autoWin = d;
         }
     }
