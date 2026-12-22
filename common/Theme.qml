@@ -159,26 +159,6 @@ Singleton {
     onWallFileSetChanged: if (wallWanted) wallKick.restart()
     Timer { id: wallKick; interval: 300; onTriggered: wallProc.running = true }
 
-    // ---- тема для приложений: цвета окон (оттенок) -> kitty и GTK (common/wallcolors.py apply) ----
-    // "kitty + gtk" -> "kitty,gtk"; all = kitty, GTK и Qt/KDE (Dolphin…)
-    readonly property string appsTargets: { const v = String(Settings.fx("themeApps") || "off");
-        return v === "off" ? "" : v === "all" ? "kitty,gtk,qt" : v.split("+").map(x => x.trim()).filter(x => ["kitty", "gtk", "qt"].includes(x)).join(","); }
-    function hex(c) { const h = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0"); return "#" + h(c.r) + h(c.g) + h(c.b); }
-    // фон окон, каким его видно в текущей теме (в светлой — после шейдера)
-    readonly property color appsBg: !light ? winTintRgb
-        : Qt.hsla(Math.max(0, winTintRgb.hslHue), winTintRgb.hslSaturation, Math.pow(1 - winTintRgb.hslLightness, 1.8), 1)
-    readonly property string appsKey: appsTargets + "|" + hex(appsBg) + "|" + winTint.hue + "|" + winTint.sat.toFixed(3) + "|" + light
-    property string appsDone: ""
-    onAppsKeyChanged: if (ready) appsTimer.restart()
-    Timer { id: appsTimer; interval: 1200; onTriggered: theme.applyApps() }   // ползунки тянут — не дёргать kitty каждый шаг
-    function applyApps() {
-        if (appsKey === appsDone || appsProc.running) { if (appsProc.running) appsTimer.restart(); return; }
-        appsDone = appsKey;
-        appsProc.command = ["python3", Quickshell.shellDir + "/common/wallcolors.py", "apply", "--targets", appsTargets,
-                            "--bg", hex(appsBg), "--hue", String(winTint.hue), "--sat", String(winTint.sat)].concat(light ? ["--light"] : []);
-        appsProc.running = true;
-    }
-    Process { id: appsProc }
     readonly property var barTint: tintOf("bar")
     readonly property var winTint: String(Settings.fx("winTint")) === "same as bar" ? barTint : tintOf("win")
     readonly property bool barTinted: barTint.on
@@ -316,7 +296,6 @@ Singleton {
         loadHours(hoursFile.text());
         fromL = toL = wantLight ? 1 : 0;   // при старте — без анимации
         ready = true;
-        appsTimer.restart();   // тема для приложений — по текущим цветам (или убрать, если выключена)
     }
     onWantLightChanged: {
         if (!ready) return;
