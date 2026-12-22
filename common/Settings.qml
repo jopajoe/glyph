@@ -55,6 +55,7 @@ Singleton {
             barTint: "none", barTintHue: 200, barTintL: 0.25, barTintSat: 0.75,
             winTint: "none", winTintHue: 200, winTintL: 0.25, winTintSat: 0.75,   // то же для окон; "same as bar" — как у бара
             wallFile: "",       // для оттенка "wallpaper": свой файл, если обои не нашлись сами
+            matugen: "off",     // on — цвет обоев (и видео) отдавать matugen: приложения по его шаблонам
             winOpacity: 0.6,
             frameOpacity: 1,   // рамки и уголки больших окон (лаунчер, словарь, ИИ, настройки...)   // плотность фона окон: меню бара, лаунчер, словарь, ИИ, настройки, уведомления, OSD
             weatherBar: true, weatherBarGain: 0.7,     // анимация погоды в баре у часов

@@ -141,6 +141,7 @@ Singleton {
     // waypaper, wpaperd, waywallen / Wallpaper Engine), у видео берёт кадр, считает преобладающий цвет ----
     property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
     readonly property bool wallWanted: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
+                                       || String(Settings.fx("matugen")) === "on"
     Process {
         id: wallProc
         command: ["python3", Quickshell.shellDir + "/common/wallcolors.py", "scan"]
@@ -158,6 +159,23 @@ Singleton {
     // обои могут смениться в любой момент: раз в 20 с (пока путь тот же — без ffmpeg, из кеша)
     Timer { interval: 20000; running: theme.wallWanted; repeat: true; triggeredOnStart: true; onTriggered: wallProc.running = true }
     readonly property string wallFileSet: String(Settings.fx("wallFile") || "")
+
+    // ---- matugen: цвет обоев (и у видео, и у сцен — его считает wallcolors.py) -> matugen color hex,
+    // а matugen по своим шаблонам (~/.config/matugen/config.toml) красит приложения; светлая/тёмная — по теме ----
+    readonly property bool matugenOn: String(Settings.fx("matugen")) === "on"
+    readonly property string wallHex: wall.ok ? hex(Qt.hsla(wall.hue / 360, wall.sat, wall.l !== undefined ? wall.l : 0.5, 1)) : ""
+    function hex(c) { const h = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0"); return "#" + h(c.r) + h(c.g) + h(c.b); }
+    readonly property string matugenKey: matugenOn && wallHex ? wallHex + "|" + (light ? "light" : "dark") : ""
+    property string matugenDone: ""
+    onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
+    Timer { id: matugenTimer; interval: 1500; onTriggered: {
+        if (!theme.matugenKey || theme.matugenKey === theme.matugenDone) return;
+        if (matugenProc.running) { restart(); return; }
+        theme.matugenDone = theme.matugenKey;
+        matugenProc.command = ["matugen", "color", "hex", theme.wallHex, "-m", theme.light ? "light" : "dark", "-q"];
+        matugenProc.running = true;
+    } }
+    Process { id: matugenProc; stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
     onWallFileSetChanged: if (wallWanted) wallKick.restart()
     Timer { id: wallKick; interval: 300; onTriggered: wallProc.running = true }
 
