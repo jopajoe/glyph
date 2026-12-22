@@ -1193,7 +1193,7 @@ Scope {
     readonly property string pingMode: Settings.get("net", "ping") || "1.1.1.1"
     readonly property string pingHost: pingMode === "custom" ? (Settings.get("net", "pingCustom") || "").trim() : pingMode
     readonly property string pingLabel: pingMode === "gateway" ? "router" : pingHost || "custom (not set)"
-    onPingHostChanged: netPing = -1
+    onPingHostChanged: { netPing = -1; if (jit && !jit.running) jit = null; }
     function pingNext() {   // клик в меню: следующий адрес по кругу (custom — только если задан)
         let i = pingOpts.indexOf(pingMode);
         do i = (i + 1) % pingOpts.length;
@@ -1207,6 +1207,46 @@ Scope {
         stdout: StdioCollector {
             onStreamFinished: { const m = this.text.match(/time[=<]([\d.]+)/); root.netPing = m ? Math.round(+m[1]) : -1; }
         }
+    }
+    // джиттер-тест из меню сети: 40 пингов раз в 0.2 с туда же, куда обычный пинг.
+    // jitter — средний разброс соседних задержек (как в RFC 3550, без сглаживания): для игр и звонков важнее среднего
+    readonly property int jitN: 40
+    property var jit: null            // { running, rtt: [мс], lost, host }
+    function jitStart() {
+        if (jit && jit.running) return;
+        jit = { running: true, rtt: [], lost: 0, lostSeq: [], host: pingLabel };
+        jitProc.running = true;
+    }
+    function jitStats(j) {
+        const r = j.rtt, n = r.length;
+        if (!n) return null;
+        let d = 0;
+        for (let i = 1; i < n; i++) d += Math.abs(r[i] - r[i - 1]);
+        const sent = n + j.lost;
+        return { jitter: n > 1 ? d / (n - 1) : 0, avg: r.reduce((a, b) => a + b, 0) / n,
+                 min: Math.min(...r), max: Math.max(...r), loss: sent ? 100 * j.lost / sent : 0 };
+    }
+    Process {
+        id: jitProc
+        // -O: о потерянном пакете ping пишет сразу («no answer yet»), не дожидаясь конца
+        command: ["sh", "-c", 'h=$1; [ "$h" = gateway ] && h=$(ip -4 route show default | awk "{print \\$3; exit}"); '
+            + '[ -n "$h" ] && exec ping -n -O -c ' + root.jitN + ' -i 0.2 -W 1 -- "$h"', "sh", root.pingHost]
+        stdout: SplitParser {
+            onRead: line => {
+                const j = root.jit;
+                if (!j) return;
+                // «no answer yet» приходит и на медленный (дольше 0.2 с) ответ — если он потом всё же пришёл, это не потеря
+                const sq = (line.match(/icmp_seq=(\d+)/) || [])[1];
+                const m = line.match(/time[=<]([\d.]+)/);
+                if (m) {
+                    const late = sq && j.lostSeq.indexOf(sq) >= 0;
+                    root.jit = Object.assign({}, j, { rtt: j.rtt.concat([+m[1]]), lost: j.lost - (late ? 1 : 0),
+                                                      lostSeq: late ? j.lostSeq.filter(x => x !== sq) : j.lostSeq });
+                } else if (/no answer yet/.test(line))
+                    root.jit = Object.assign({}, j, { lost: j.lost + 1, lostSeq: j.lostSeq.concat([sq]) });
+            }
+        }
+        onExited: if (root.jit) root.jit = Object.assign({}, root.jit, { running: false })
     }
     // внешний IP и страна: видно, включён ли VPN. Спрашиваем при открытии меню и при смене подключения
     property var netPub: null         // { ip, country }
@@ -2942,6 +2982,34 @@ Scope {
                         for (let r = rows - 1; r >= 0; r--) out.push(rich(root.graph(v, w, r, rows)));
                         return out;
                     }
+                    // джиттер-тест: кнопка, пока идёт — прогресс, потом цифры, график задержек и вывод
+                    function jitRows() {
+                        const j = root.jit, out = [];
+                        const got = j ? j.rtt.length + j.lost : 0;
+                        if (j && j.running) {
+                            const spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[got % 10];
+                            out.push(rich([root.seg("jitter test  " + spin + " ")].concat(root.meter(got / root.jitN, 14),
+                                          [root.seg("  " + got + "/" + root.jitN, root.dimColor)])));
+                        } else {
+                            out.push({ kind: "entry", label: j ? "jitter test  again" : "jitter test", keep: true, act: () => root.jitStart() });
+                        }
+                        const st = j ? root.jitStats(j) : null;
+                        if (!st) { if (j && !j.running) out.push({ kind: "text", label: "no answer from " + j.host, dim: true }); return out; }
+                        const f = v => v < 10 ? v.toFixed(1) : String(Math.round(v));
+                        out.push(rich([root.seg("jitter "), root.seg(f(st.jitter) + " ms", root.gray(Math.min(1, st.jitter / 30) * 0.4 + 0.6)),
+                                       root.seg("   avg " + f(st.avg) + "   " + f(st.min) + "-" + f(st.max) + " ms", root.dimColor)],
+                                      false, [root.seg("loss " + Math.round(st.loss) + "%", st.loss > 0 ? root.fgColor : root.dimColor)]));
+                        // задержки по порядку, масштаб — от нуля до максимума
+                        const top = Math.max(1, st.max), w = Math.ceil(root.jitN / 2);
+                        const v = j.rtt.map(x => x / top);
+                        while (v.length < 2 * w) v.push(0);   // график заполняется слева направо
+                        for (let r = 1; r >= 0; r--) out.push(rich(root.graph(v, w, r, 2)));
+                        if (!j.running)
+                            out.push({ kind: "text", dim: true, label: st.loss >= 2 || st.jitter >= 15 ? "poor: expect lag spikes and choppy calls"
+                                                                       : st.loss > 0 || st.jitter >= 5 ? "ok: calls fine, fast games may stutter"
+                                                                       : "good: steady enough for games and calls" });
+                        return out;
+                    }
                     function netRows() {
                         const out = [];
                         const m = root.netMain;
@@ -2954,6 +3022,7 @@ Scope {
                             // клик — следующий адрес для пинга (выбор и свой адрес — в настройках, раздел Network)
                             out.push({ kind: "entry", label: "ping " + (root.netPing >= 0 ? root.netPing + " ms" : "-").padEnd(8) + root.pingLabel,
                                        keep: true, act: () => root.pingNext() });
+                            for (const x of jitRows()) out.push(x);
                             for (const x of netHistory(root.netRxHist, "download")) out.push(x);
                             for (const x of netHistory(root.netTxHist, "upload")) out.push(x);
                         } else out.push({ kind: "text", label: "not connected", dim: true });
