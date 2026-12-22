@@ -312,7 +312,12 @@ Scope {
     // в авто-режиме темы (по расписанию) тему не трогаем — оттенок подстроится парой
     function tintTheme(r) {
         const k = String(r.key);
-        if (r.sect !== "fx" || !(k.startsWith("barTint") || k.startsWith("winTint")) || Theme.mode === "auto") return;
+        if (r.sect !== "fx" || !(k.startsWith("barTint") || k.startsWith("winTint"))) return;
+        // выбрали «wallpaper» — ползунки сами встают на «как на обоях» (0.5); дальше их можно двигать
+        if ((k === "barTint" || k === "winTint") && String(Settings.fx(k)) === "wallpaper") {
+            Settings.set("fx", k + "L", 0.5); Settings.set("fx", k + "Sat", 0.5);
+        }
+        if (Theme.mode === "auto") return;
         Qt.callLater(() => {
             const t = k.startsWith("win") ? Theme.winTint : Theme.barTint;
             if (t.on) Theme.setMode(t.light ? "light" : "dark");
