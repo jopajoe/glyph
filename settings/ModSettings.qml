@@ -427,9 +427,9 @@ Scope {
                 Behavior on fullH { enabled: root.p >= 1; NumberAnimation { duration: Fx.ms(260); easing.type: Easing.OutCubic } }
                 height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
                 clip: root.roll < 1
-                // верх окна стоит на месте — при закрытии оно сворачивается к нему, а не к центру
+                // по центру экрана: при смене раздела окно растёт / сжимается одинаково вверх и вниз
                 x: Math.round((parent.width - width) / 2)
-                y: Math.round((parent.height - Math.min(win.height - 80, root.maxH)) / 2)
+                y: Math.round((parent.height - Math.min(win.height - 80, fullH)) / 2)
                 MouseArea { anchors.fill: parent }   // клики внутри не закрывают
 
                 // фон разворачивается вместе с рамкой (как у лаунчера)

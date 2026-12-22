@@ -3699,20 +3699,36 @@ Scope {
                         readonly property real pr: Math.floor(x1)
                         readonly property real pb: Math.floor(y1)
                         // верх справа от заголовка: слева направо
-                        Rectangle { color: root.fgColor; height: 1; y: frameLine.pt
+                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; height: 1; y: frameLine.pt
                                     x: Math.floor(frameLine.tx1); width: frameLine.seg(0, frameLine.sa) }
                         // правая сторона: сверху вниз
-                        Rectangle { color: root.fgColor; width: 1; x: frameLine.pr; y: frameLine.pt
+                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; width: 1; x: frameLine.pr; y: frameLine.pt
                                     height: frameLine.seg(frameLine.sa, frameLine.sb) + 1 }
                         // низ: справа налево
-                        Rectangle { color: root.fgColor; height: 1; y: frameLine.pb
+                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; height: 1; y: frameLine.pb
                                     width: frameLine.seg(frameLine.sa + frameLine.sb, frameLine.sc) + 1; x: frameLine.pr + 1 - width }
                         // левая сторона: снизу вверх
-                        Rectangle { color: root.fgColor; width: 1; x: frameLine.pl
+                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; width: 1; x: frameLine.pl
                                     height: frameLine.seg(frameLine.sa + frameLine.sb + frameLine.sc, frameLine.sb) + 1; y: frameLine.pb + 1 - height }
                         // верх слева от заголовка
-                        Rectangle { color: root.fgColor; height: 1; y: frameLine.pt; x: frameLine.pl
+                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; height: 1; y: frameLine.pt; x: frameLine.pl
                                     width: frameLine.seg(frameLine.sa + 2 * frameLine.sb + frameLine.sc, frameLine.se) }
+                        // скругление как у окон Hyprland (decoration:rounding / rounding_power): есть — линия Shape по скруглённому
+                        // контуру, бежит так же по часовой; нет (0) — прямые углы, пять прямоугольников выше
+                        readonly property real rr: Math.min(Theme.hyprRounding, (y1 - y0) / 2, (x1 - x0) / 2)
+                        Shape {
+                            visible: frameLine.rr > 0
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: root.fgColor; strokeWidth: 1; fillColor: "transparent"
+                                strokeStyle: menuPopup.borderMorph >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
+                                dashPattern: [frameLine.per + 2, frameLine.per + 2]
+                                dashOffset: (frameLine.per + 2) * (1 - menuPopup.borderMorph)
+                                startX: frameLine.tx1; startY: frameLine.y0
+                                PathPolyline { path: Theme.roundRectPath(frameLine.x0, frameLine.y0, frameLine.x1, frameLine.y1, frameLine.rr, frameLine.tx0, frameLine.tx1) }
+                            }
+                        }
                     }
                     // уголки-скобки у словаря — как у окна ИИ
                     Repeater {
@@ -3816,6 +3832,7 @@ Scope {
                         height: (menuPopup.launcherStyle ? Math.min(menuPopup.drawH, menuPopup.rollH)
                                  : Math.min(menuPopup.drawH, menuPopup.lineY(Math.ceil(menuPopup.shown)))) - 2 * y
                         color: root.menuBgColor
+                        radius: frameLine.rr * m   // фон скругляется вместе с рамкой
                         clip: wxLoader.active
 
                         // погода: ASCII-анимация под строками (bar/WeatherFx.qml).
