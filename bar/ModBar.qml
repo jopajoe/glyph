@@ -2031,6 +2031,10 @@ Scope {
                 color: "transparent"
                 visible: bar.emptyMode === "compact" && bar.hideP > 0.001
                 mask: Region { item: pillBox }
+                // светлая тема: тот же шейдер, что у бара (окно своё — без него плашка всегда тёмная)
+                Component { id: pillFx; ThemeFx { itemX: 0; screenW: pillWin.width } }
+                Binding { target: pillWin.contentItem.layer; property: "effect"; value: pillFx }
+                Binding { target: pillWin.contentItem.layer; property: "enabled"; value: Theme.fxActive && pillWin.visible && pillWin.width > 0 }
                 // плашка: при раскрытии фон раздвигается на всю ширину и тает, содержимое бара проявляется под ним
                 Rectangle {
                     readonly property real k: bar.hideP

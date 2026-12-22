@@ -559,7 +559,7 @@ Scope {
                         if (y < contentY) contentY = y;
                         else if (y + h > contentY + height) contentY = y + h - height;
                     }
-                    Behavior on contentY { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    Behavior on contentY { enabled: !sbMa.pressed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }   // тянут полосу — без задержки
 
                     Column {
                         id: body
@@ -875,6 +875,69 @@ Scope {
                             }
                         }
                     }
+                    }
+                }
+                // ---- полоса прокрутки: тонкая линия-дорожка и ползунок с уголками, как у рамок окон ----
+                // видна, только когда страница не влезает; тянуть мышью, клик по дорожке — страница вверх/вниз
+                Item {
+                    id: sbar
+                    readonly property real over: flick.contentHeight - flick.height
+                    readonly property bool need: over > 1
+                    readonly property bool hot: sbMa.containsMouse || sbMa.pressed
+                    x: flick.x + flick.width + 8
+                    y: flick.y
+                    width: 12
+                    height: flick.height
+                    opacity: need ? (hot || flick.moving || sbFlash.running ? 1 : 0.55) * root.sp : 0
+                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                    visible: opacity > 0.01
+                    // крутанули колесом / сменили строку — полоса ненадолго ярче
+                    Connections { target: flick; function onContentYChanged() { sbFlash.restart(); } }
+                    Timer { id: sbFlash; interval: 700 }
+                    readonly property real thumbH: Math.max(24, height * flick.height / Math.max(1, flick.contentHeight))
+                    readonly property real thumbY: need ? (height - thumbH) * Math.max(0, Math.min(1, flick.contentY / over)) : 0
+                    Rectangle {   // дорожка
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 1; height: parent.height
+                        color: root.dimColor; opacity: 0.4
+                    }
+                    Item {   // ползунок
+                        id: thumb
+                        y: sbar.thumbY
+                        width: parent.width; height: sbar.thumbH
+                        readonly property color c: sbar.hot ? "#ffffff" : root.fgColor
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: sbar.hot ? 4 : 2; height: parent.height
+                            color: thumb.c
+                            Behavior on width { NumberAnimation { duration: 120 } }
+                        }
+                        // уголки сверху и снизу
+                        Rectangle { y: 0; width: parent.width; height: 1; color: thumb.c; opacity: 0.7 }
+                        Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: thumb.c; opacity: 0.7 }
+                    }
+                    MouseArea {
+                        id: sbMa
+                        anchors.fill: parent; anchors.margins: -4
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        property real grab: -1       // где схватили ползунок (px от его верха); -1 — клик мимо
+                        function toY(my) {
+                            const f = (my - 4 - grab) / Math.max(1, sbar.height - sbar.thumbH);
+                            flick.contentY = Math.max(0, Math.min(1, f)) * sbar.over;
+                        }
+                        onPressed: m => {
+                            const y = m.y - 4;
+                            if (y >= sbar.thumbY && y <= sbar.thumbY + sbar.thumbH) grab = y - sbar.thumbY;
+                            else {
+                                grab = -1;
+                                const page = flick.height * 0.9;
+                                flick.contentY = Math.max(0, Math.min(sbar.over, flick.contentY + (y < sbar.thumbY ? -page : page)));
+                            }
+                        }
+                        onPositionChanged: m => { if (pressed && grab >= 0) toY(m.y); }
+                        onReleased: grab = -1
+                        onWheel: w => { flick.contentY = Math.max(0, Math.min(sbar.over, flick.contentY - w.angleDelta.y)); }
                     }
                 }
                 // ---- пояснение выбранной строки ----
