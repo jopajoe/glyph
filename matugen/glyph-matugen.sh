@@ -70,6 +70,11 @@ EOF
             || printf '[General]\ntheme=matugen\n' > "$conf/Kvantum/kvantum.kvconfig"
     fi
     echo glyph ;;
+opacity)   # opacity 0..1 — плотность фона окон Glyph -> прозрачность фона Qt-окон (Kvantum; текст остаётся чётким)
+    f="$conf/Kvantum/matugen/matugen.kvconfig"
+    [ -f "$f" ] || exit 0
+    r=$(awk -v a="${2:-1}" 'BEGIN { r = int((1 - a) * 100 + 0.5); if (r < 0) r = 0; if (r > 90) r = 90; print r }')
+    sed -i "s/^reduce_window_opacity=.*/reduce_window_opacity=$r/" "$f" ;;
 skip)  # skip dark|light "app1 app2": этим программам — не цвета обоев, а своя тема Kvantum (тёмная — твоя прежняя, светлая — KvAdapta)
     ours || exit 0
     [ -f "$conf/Kvantum/kvantum.kvconfig" ] || exit 0
