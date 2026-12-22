@@ -5763,7 +5763,7 @@ Scope {
         NumberAnimation { id: trRevealAnim; target: lyricsWin; property: "trReveal"; from: 0; to: 1; duration: 600; easing.type: Easing.OutCubic }
         Connections {
             target: root
-            function onLyricsChanged() { if (root.lyrics.length) revealAnim.restart(); }
+            function onLyricsChanged() { lyricsWin.staticRow = 0; if (root.lyrics.length) revealAnim.restart(); }   // новый трек — с начала
             function onLyricsTrChanged() { if (root.lyricsTr.length) trRevealAnim.restart(); }
         }
         // подсветка строки под курсором: plate | brackets | underline | cursor (ipc: lyricsHover)
@@ -5772,7 +5772,12 @@ Scope {
         // листание колесом: окно растёт, текст едет за колесом; 4 с без прокрутки — назад к текущей строке
         property bool browsing: false
         property real browseRow: 0
-        Timer { id: browseTimer; interval: 4000; onTriggered: lyricsWin.browsing = false }
+        // текст без таймингов: после листания остаётся там, где остановились (окно только сворачивается)
+        property real staticRow: 0
+        Timer { id: browseTimer; interval: 4000; onTriggered: {
+            lyricsWin.staticRow = Math.max(0, Math.min(Math.max(0, lyricsWin.lines.length - lyricsWin.visRows), lyricsWin.browseRow));
+            lyricsWin.browsing = false;
+        } }
         property real shownRows: browsing ? maxRows : visRows
         Behavior on shownRows { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
         // высота нарисованного: строки текста + строка заголовка + строка подписей + поля
@@ -5836,7 +5841,8 @@ Scope {
         }
         // прокрутка: текущая строка по центру (для текста без таймингов — сверху)
         property real scrollRow: browsing ? browseRow
-            : (Math.max(0, cur) - (root.lyricsState === "ok" ? Math.floor(visRows / 2) : 0))
+            : root.lyricsState !== "ok" ? staticRow          // без таймингов — где оставили
+            : (Math.max(0, cur) - Math.floor(visRows / 2))   // с таймингами — текущая строка по центру
         Behavior on scrollRow { NumberAnimation { duration: Fx.scrollMs; easing.type: Fx.scrollEasing } }
         readonly property real scrollY: scrollRow * rowH
 
