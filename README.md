@@ -120,6 +120,13 @@ Type `/` in the launcher for the list of prefixes.
   If you have no `~/.config/matugen/config.toml`, Glyph puts its own (templates from matugen-themes) and saves your
   kitty theme, Kvantum theme, KDE colour scheme and GTK colour scheme; turning it off brings them back.
   Your own matugen config is never touched: Glyph only gives it the wallpaper colour.
+  What gets painted depends on your setup:
+  - kitty: always (`kitten themes`, open windows update at once).
+  - GTK4 / libadwaita apps: yes. GTK3 apps: partly; fully only with the adw-gtk3 theme.
+  - Qt / KDE apps (Dolphin…): only with `QT_QPA_PLATFORMTHEME=kde`, the Kvantum style and `plasma-apply-colorscheme`
+    (plasma-workspace). With qt6ct they keep their colours. Qt apps read Kvantum at start: restart them to see it.
+    Qt windows stay solid; menu corners follow Hyprland `decoration:rounding`; "keep own colours" needs Kvantum too.
+  - The wallpaper must be found (list above); if your daemon is not there, set the wallpaper file by hand.
 
 ## Updates
 

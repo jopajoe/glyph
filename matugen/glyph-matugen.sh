@@ -19,6 +19,7 @@ on)
     if [ ! -d "$B" ]; then
         mkdir -p "$B"
         [ -f "$conf/kitty/current-theme.conf" ] && cp "$conf/kitty/current-theme.conf" "$B/kitty-current-theme.conf"
+        [ -f "$conf/kitty/current-theme.conf" ] || : > "$B/kitty-no-theme"   # своей темы не было: при off убрать и её, и include
         [ -f "$conf/Kvantum/kvantum.kvconfig" ] && cp "$conf/Kvantum/kvantum.kvconfig" "$B/kvantum.kvconfig"
         sed -n 's/^ColorScheme=//p' "$conf/kdeglobals" 2>/dev/null | head -n1 > "$B/kde-scheme"
         command -v gsettings >/dev/null && gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'" > "$B/gtk-color-scheme"
@@ -70,19 +71,20 @@ EOF
             || printf '[General]\ntheme=matugen\n' > "$conf/Kvantum/kvantum.kvconfig"
     fi
     echo glyph ;;
-opacity)   # opacity 0..1 [скругление px] — как окна Glyph: фон Qt-окон, меню и подсказок полупрозрачный (Kvantum; текст
-           # чёткий), углы меню и подсказок — по decoration:rounding Hyprland (0 — квадратные)
+opacity)   # opacity 0..1 [скругление px] — Qt-окна, меню и подсказки сплошные (прозрачность сквозь обои выглядела грязно;
+           # первый аргумент оставлен ради совместимости), углы меню и подсказок — по decoration:rounding Hyprland (0 — квадратные)
     f="$conf/Kvantum/matugen/matugen.kvconfig"
     [ -f "$f" ] || exit 0
     python3 - "$f" "${2:-1}" "${3:-0}" <<'PY'
 import re, sys
 f, a, rd = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
-red = max(0, min(90, round((1 - a) * 100)))
+red = 0   # без прозрачности
 s = open(f).read()
 def gen(k, v):   # ключ в [%General]
     global s
     s = re.sub(r"(?m)^" + re.escape(k) + r"=.*$", f"{k}={v}", s) if re.search(r"(?m)^" + re.escape(k) + "=", s) else s.replace("[%General]\n", f"[%General]\n{k}={v}\n", 1)
-gen("composite", "true")                 # без него меню не бывают прозрачными
+gen("composite", "true")                 # скруглённые углы меню рисуются только с ним
+gen("translucent_windows", "false")
 gen("reduce_window_opacity", red)
 gen("reduce_menu_opacity", red)
 # чередующиеся строки списков (Dolphin) сплошные — та же прозрачность, что у окна: #AARRGGBB
@@ -134,6 +136,11 @@ off)
     ours || { echo "not ours: nothing to undo"; exit 0; }
     if [ -d "$B" ]; then
         [ -f "$B/kitty-current-theme.conf" ] && cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" && pkill -USR1 -x kitty
+        if [ -f "$B/kitty-no-theme" ]; then   # тему kitty поставил только matugen — снять её целиком
+            rm -f "$conf/kitty/current-theme.conf"
+            [ -f "$conf/kitty/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$conf/kitty/kitty.conf"
+            pkill -USR1 -x kitty
+        fi
         [ -f "$B/kvantum.kvconfig" ] && cp "$B/kvantum.kvconfig" "$conf/Kvantum/kvantum.kvconfig"
         s=$(cat "$B/kde-scheme" 2>/dev/null)
         [ -n "$s" ] && command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1
