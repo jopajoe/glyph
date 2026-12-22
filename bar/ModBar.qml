@@ -165,24 +165,22 @@ Scope {
         const a = String(tl.address || "");
         return a.startsWith("0x") ? a : "0x" + a;
     }
-    // где окна стоят на экране: { "0xaddr": [floating, x, y] } — из hyprctl clients
+    // где окна стоят на экране: { "0xaddr": [floating, x, y] } — из lastIpcObject (hyprctl clients).
+    // Перестановку колонок в скроллинге (swapcol) Hyprland событием не сообщает, поэтому раз в 0.5 с
+    // перечитываем окна через сокет Hyprland (без запуска процесса); после событий окон — сразу
     property var winPos: ({})
-    Process {
-        id: winPosProc
-        command: ["hyprctl", "clients", "-j"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const m = {};
-                    for (const c of JSON.parse(this.text)) m[c.address] = [c.floating ? 1 : 0, c.at[0], c.at[1]];
-                    if (JSON.stringify(m) !== JSON.stringify(root.winPos)) root.winPos = m;
-                } catch (e) {}
-            }
+    function winPosRead() {
+        const m = {};
+        for (const tl of Hyprland.toplevels.values) {
+            const o = tl.lastIpcObject;
+            if (o && o.at) m[tlAddr(tl)] = [o.floating ? 1 : 0, o.at[0], o.at[1]];
         }
+        if (JSON.stringify(m) !== JSON.stringify(winPos)) winPos = m;
     }
-    Timer { id: winPosSoon; interval: 150; onTriggered: winPosProc.running = true }
-    // перестановку колонок в скроллинге Hyprland не всегда сообщает событием — заодно редкий опрос
-    Timer { interval: 3000; repeat: true; running: true; triggeredOnStart: true; onTriggered: winPosProc.running = true }
+    Timer { id: winPosLater; interval: 60; onTriggered: root.winPosRead() }   // refreshToplevels отвечает асинхронно
+    function winPosRefresh() { Hyprland.refreshToplevels(); winPosLater.restart(); }
+    Timer { id: winPosSoon; interval: 150; onTriggered: root.winPosRefresh() }
+    Timer { interval: 500; repeat: true; running: !stIdle.isIdle; triggeredOnStart: true; onTriggered: root.winPosRefresh() }
     Connections {
         target: Hyprland
         function onRawEvent(event) {
@@ -4254,6 +4252,7 @@ Scope {
                             // ---- значки приложений: свой список, закрытое приложение доигрывает рассыпание ----
                             ListModel { id: appModel }
                             readonly property var apps: root.wsApps(wsId)
+                            property real movedAt: 0     // когда значки переставили: их сдвиг в Row — переезд, а не рост соседа
                             onAppsChanged: syncApps()
                             function syncApps() {
                                 const want = {};
@@ -4281,7 +4280,7 @@ Scope {
                                     for (let i = pos; i < appModel.count; i++)
                                         if (appModel.get(i).key === a.key && !appModel.get(i).dying) { j = i; break; }
                                     if (j < 0) continue;
-                                    if (j !== pos) appModel.move(j, pos, 1);
+                                    if (j !== pos) { ws.movedAt = Date.now(); appModel.move(j, pos, 1); }
                                     pos++;
                                 }
                             }
@@ -4339,6 +4338,26 @@ Scope {
                                             property real r: 0      // 0 шум -> 1 значок
                                             readonly property real fullW: 6 + aiGlyph.implicitWidth + (count > 1 ? aiCount.implicitWidth : 0)
                                             width: fullW * g
+                                            // переезд при перестановке окон: значок едет со старого места на новое по дуге —
+                                            // кто вправо, тот поверх (вверх), кто влево — понизу, как перекладывают карты
+                                            property real lastX: 0
+                                            property real off: 0        // px до нового места
+                                            property real mt: 1         // 0..1 — ход дуги
+                                            property int dir: 0
+                                            transform: Translate { x: ai.off; y: ai.dir * 4 * Math.sin(Math.PI * ai.mt) }
+                                            onXChanged: {
+                                                if (Date.now() - wr.w.movedAt < 250 && Math.abs(x - lastX) > 1 && g >= 1) {
+                                                    off += lastX - x;
+                                                    dir = x > lastX ? -1 : 1;
+                                                    moveAnim.restart();
+                                                }
+                                                lastX = x;
+                                            }
+                                            ParallelAnimation {
+                                                id: moveAnim
+                                                NumberAnimation { target: ai; property: "off"; to: 0; duration: Fx.ms(380); easing.type: Easing.InOutCubic }
+                                                NumberAnimation { target: ai; property: "mt"; from: 0; to: 1; duration: Fx.ms(380); easing.type: Easing.InOutSine }
+                                            }
                                             height: parent.height
                                             clip: true
                                             property string noise: root.glitchChar()
@@ -4398,7 +4417,7 @@ Scope {
                                                 }
                                                 ScriptAction { script: { if (wr.master) wr.w.dropApp(ai.key); } }
                                             }
-                                            Component.onCompleted: aiIn.start()
+                                            Component.onCompleted: { lastX = x; aiIn.start(); }
                                             onDyingChanged: {
                                                 if (dying) { aiIn.stop(); aiOut.start(); }
                                                 else { aiOut.stop(); aiIn.start(); }
