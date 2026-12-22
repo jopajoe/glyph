@@ -42,6 +42,54 @@ def media(p):
 
 
 # ---------------- где обои ----------------
+def running(name):
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                with open(f"/proc/{pid}/comm") as f:
+                    if f.read().strip().startswith(name):
+                        return True
+            except Exception:
+                pass
+    return False
+
+
+def waywallen():
+    """waywallen: id текущих обоев в config.toml (last_wallpaper у экрана), путь — в его базе (только чтение)"""
+    conf = os.path.join(CONF, "waywallen", "config.toml")
+    db = os.path.join(os.environ.get("XDG_DATA_HOME", HOME + "/.local/share"), "waywallen", "waywallen-v2.db")
+    if not (os.path.isfile(conf) and os.path.isfile(db) and running("waywallen")):
+        return ""
+    ids, sect = [], ""
+    for line in open(conf, errors="ignore"):
+        t = line.strip()
+        if t.startswith("["):
+            sect = t
+        m = re.match(r'last_wallpaper\s*=\s*"?(\d+)"?', t)
+        if m:
+            # у экрана (display.layer-…) — точнее общего [global]
+            ids.insert(0, m.group(1)) if sect.startswith("[display") else ids.append(m.group(1))
+    if not ids:
+        return ""
+    try:
+        import sqlite3
+        c = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
+        for i in ids:
+            row = c.execute("select p.selected_path, l.path || '/' || it.path, l.path || '/' || coalesce(it.preview_path, '') "
+                            "from item it join library l on l.id = it.library_id left join item_probe p on p.item_id = it.id "
+                            "where it.id = ?", (int(i),)).fetchone()
+            for v in row or ():
+                if not v:
+                    continue
+                if media(v):
+                    return media(v)
+                if os.path.isfile(v) and media(os.path.dirname(v)):   # сцена (scene.pkg) — её превью
+                    return media(os.path.dirname(v))
+    except Exception:
+        pass
+    return ""
+
+
 def find_wallpaper():
     for q in ("awww", "swww"):   # «… currently displaying: image: /path»
         if shutil.which(q):
@@ -57,6 +105,9 @@ def find_wallpaper():
         for line in run(["hyprctl", "hyprpaper", "listactive"]).splitlines():
             if "=" in line and media(line.split("=", 1)[1]):
                 return media(line.split("=", 1)[1])
+    ww = waywallen()
+    if ww:
+        return ww
     # waypaper — оболочка над swww/swaybg/hyprpaper/mpvpaper: последний выбор в своём конфиге
     try:
         import configparser
