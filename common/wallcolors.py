@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Цвета обоев.
 
-  wallcolors.py scan [--file PATH]
+  wallcolors.py scan [--file PATH]       (watch [--every S] — висит и пишет строку при смене обоев)
       находит текущие обои (awww/swww, hyprpaper, swaybg, mpvpaper, waywallen, wpaperd),
       для видео берёт кадр через ffmpeg, печатает JSON:
       {"ok", "path", "hue", "sat", "light", "colors": [hex...]}
@@ -229,6 +229,21 @@ def scan(override):
 def main():
     a = sys.argv[1:]
     get = lambda k, d="": a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else d
+    if a and a[0] == "watch":
+        # один процесс: раз в --every с (1.5) ищет обои; строка JSON — только когда они сменились
+        import time
+        every = float(get("--every", "1.5"))
+        last = None
+        while True:
+            try:
+                r = scan(get("--file"))
+                k = (r.get("path"), r.get("ok"))
+                if k != last:
+                    last = k
+                    print(json.dumps(r), flush=True)
+            except Exception as e:
+                print(json.dumps({"ok": False, "error": str(e)[:200]}), flush=True)
+            time.sleep(every)
     print(json.dumps(scan(get("--file"))))
 
 

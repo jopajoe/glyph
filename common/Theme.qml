@@ -142,23 +142,22 @@ Singleton {
     property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
     readonly property bool wallWanted: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
                                        || String(Settings.fx("matugen")) === "on"
+    // один процесс, раз в 1.5 с (как замер под баром): строка приходит, только когда обои сменились
+    function onWall(d) {
+        if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
+        if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat || d.l !== theme.wall.l) theme.wall = d;
+    }
     Process {
         id: wallProc
-        command: ["python3", Quickshell.shellDir + "/common/wallcolors.py", "scan"]
-                 .concat(String(Settings.fx("wallFile") || "") ? ["--file", String(Settings.fx("wallFile"))] : [])
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const d = JSON.parse(text);
-                    if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
-                    if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat) theme.wall = d;
-                } catch (e) {}
-            }
-        }
+        running: theme.wallWanted
+        command: ["python3", Quickshell.shellDir + "/common/wallcolors.py", "watch", "--every", "1.5"]
+                 .concat(theme.wallFileSet ? ["--file", theme.wallFileSet] : [])
+        stdout: SplitParser { onRead: line => { try { theme.onWall(JSON.parse(line)); } catch (e) {} } }
+        onRunningChanged: if (!running && theme.wallWanted) wallRestart.restart()
     }
-    // обои могут смениться в любой момент: раз в 20 с (пока путь тот же — без ffmpeg, из кеша)
-    Timer { interval: 20000; running: theme.wallWanted; repeat: true; triggeredOnStart: true; onTriggered: wallProc.running = true }
+    Timer { id: wallRestart; interval: 3000; onTriggered: if (theme.wallWanted) wallProc.running = true }   // упал — поднять
     readonly property string wallFileSet: String(Settings.fx("wallFile") || "")
+    onWallFileSetChanged: if (wallWanted && wallProc.running) { wallProc.running = false; wallRestart.restart(); }   // свой файл — перезапуск
 
     // ---- matugen: цвет обоев (и у видео, и у сцен — его считает wallcolors.py) -> matugen color hex,
     // а matugen по своим шаблонам (~/.config/matugen/config.toml) красит приложения; светлая/тёмная — по теме ----
@@ -176,8 +175,6 @@ Singleton {
         matugenProc.running = true;
     } }
     Process { id: matugenProc; stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
-    onWallFileSetChanged: if (wallWanted) wallKick.restart()
-    Timer { id: wallKick; interval: 300; onTriggered: wallProc.running = true }
 
     readonly property var barTint: tintOf("bar")
     readonly property var winTint: String(Settings.fx("winTint")) === "same as bar" ? barTint : tintOf("win")
