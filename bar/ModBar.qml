@@ -28,6 +28,12 @@ Scope {
     readonly property string iconFont: "JetBrainsMono Nerd Font"
     // размер шрифта бара (Settings > Bar look): чётные 12..предел по экрану (Settings.maxBarFont); бар растёт вместе с ним
     readonly property int fontSize: Math.max(12, Math.min(Settings.maxBarFont, Math.round((Number(Settings.get("bar", "fontSize")) || 12) / 2) * 2))
+    // меню бара (CPU, GPU, звук, сеть...): свой размер шрифта — Look → bar → menu size; auto — как у бара
+    readonly property int menuFontSize: { const v = Number(Settings.get("bar", "menuSize")); return v >= 10 && v <= 32 ? v : fontSize; }
+    // заголовки меню и подзаголовки разделов — Pixelated Times New Roman (Look → bar → menu headings: serif / mono)
+    readonly property bool menuSerif: Settings.get("bar", "menuHeadings") !== "mono"
+    // пиксельный шрифт чёткий на кратных 16 — берём ближайший такой размер, но не меньше 16
+    readonly property int menuSerifSize: Math.max(16, Math.round(menuFontSize * 1.15 / 16) * 16)
     readonly property int barHeight: fontSize + 16
     readonly property int iconSize: Math.round(15 * fontSize / 12)
     readonly property int popupGap: 12   // отступ всех всплывающих окон от бара
@@ -1996,6 +2002,7 @@ Scope {
     // строка ASCII-меню: появляется с "шумом" по мере анимации
     component MenuLine: BarText {
         required property var popup
+        font.pixelSize: root.menuFontSize
         property int index: 0
         property string line: ""
         property string rich: ""      // StyledText-версия строки, показывается после проявления
@@ -2582,7 +2589,7 @@ Scope {
                 }
             }
 
-            BarText { id: cwProbe; visible: false; text: "M".repeat(100) }
+            BarText { id: cwProbe; visible: false; text: "M".repeat(100); font.pixelSize: root.menuFontSize }   // клетка меню
 
             // клик мимо меню закрывает его. Grab включаем с задержкой: если включить в момент
             // показа, поверхности popup ещё нет, и Hyprland считает клик по меню кликом "мимо"
@@ -3740,7 +3747,10 @@ Scope {
                             x: 0
                             height: menuPopup.lh
                             verticalAlignment: Text.AlignVCenter
-                            text: "[ " + menuPopup.title + " ]"
+                            font.pixelSize: root.menuSerif ? root.menuSerifSize : root.menuFontSize
+                            font.family: root.menuSerif ? Settings.serif : root.fontName
+                            font.bold: !root.menuSerif
+                            text: root.menuSerif ? " " + menuPopup.title + " " : "[ " + menuPopup.title + " ]"
                         }
                     }
                     // разделители — тонкие линии, вырастают от центра
@@ -3788,6 +3798,9 @@ Scope {
                             BarText {
                                 id: headText
                                 visible: sepItem.isHead
+                                font.pixelSize: root.menuSerif ? root.menuSerifSize : root.menuFontSize
+                                font.family: root.menuSerif ? Settings.serif : root.fontName
+                                font.bold: !root.menuSerif
                                 x: 4 * menuPopup.cw
                                 y: -Math.round(menuPopup.lh / 2)
                                 height: menuPopup.lh
@@ -3947,6 +3960,7 @@ Scope {
                                             BarText {
                                                 height: menuPopup.lh
                                                 verticalAlignment: Text.AlignVCenter
+                                                font.pixelSize: root.menuFontSize
                                                 color: "#000000"
                                                 text: row.d.hl ? row.middle.substr(row.d.hl.start, row.d.hl.len) : ""
                                             }
@@ -4162,7 +4176,7 @@ Scope {
                                                                  : menuPopup.scramble(blk.b.t || "", blk.p)
                                     color: blk.b.color === "#ffffff" || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : "#c4c4c4")
                                     font.family: mono || small ? root.fontName : dictLayer.serif
-                                    font.pixelSize: mono ? root.fontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)
+                                    font.pixelSize: mono ? root.menuFontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)
                                     font.italic: !!blk.b.italic && !small
                                     // заголовок слова — с разрядкой
                                     font.letterSpacing: blk.b.caps ? 1.5 : 0
