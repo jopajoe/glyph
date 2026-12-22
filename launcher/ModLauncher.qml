@@ -2665,7 +2665,7 @@ Scope {
                     Text {
                         text: depsCard.m.length ? depsCard.m.length + (depsCard.m.length === 1 ? " package missing" : " packages missing") : "all packages installed"
                         color: depsCard.m.length ? root.depsRed : root.dimColor
-                        font.family: root.fontName; font.pixelSize: 14
+                        font.family: root.fontName; font.pixelSize: 16
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
                     }
@@ -2689,7 +2689,7 @@ Scope {
                                 id: dpk
                                 text: "! " + parent.modelData.pkg + (parent.modelData.req ? "  (required)" : "")
                                 color: root.depsRed
-                                font.family: root.fontName; font.pixelSize: 15
+                                font.family: root.fontName; font.pixelSize: 16
                                 font.hintingPreference: Font.PreferFullHinting
                                 renderType: Text.NativeRendering
                             }
@@ -2701,7 +2701,7 @@ Scope {
                                 wrapMode: Text.Wrap
                                 text: parent.modelData.what
                                 color: root.dimColor
-                                font.family: root.fontName; font.pixelSize: 13
+                                font.family: root.fontName; font.pixelSize: 16
                                 font.hintingPreference: Font.PreferFullHinting
                                 renderType: Text.NativeRendering
                             }
@@ -2712,10 +2712,10 @@ Scope {
                     Text {
                         visible: depsCard.m.length > 0
                         width: parent.width
-                        wrapMode: Text.WrapAnywhere
+                        wrapMode: Text.Wrap
                         text: "$ " + root.deps.cmd
                         color: "#ffffff"
-                        font.family: root.fontName; font.pixelSize: 15
+                        font.family: root.fontName; font.pixelSize: 16
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
                     }
@@ -2723,7 +2723,7 @@ Scope {
                     Text {
                         text: depsCard.m.length ? "Enter: copy the command, then paste it into a terminal" : "type \"deps\" any time to check again"
                         color: root.dimColor
-                        font.family: root.fontName; font.pixelSize: 13
+                        font.family: root.fontName; font.pixelSize: 16
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
                     }
