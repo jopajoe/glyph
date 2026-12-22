@@ -2246,7 +2246,7 @@ Scope {
                     text: !root.tui ? root.scramble("> ", root.reveal)
                         : root.reveal < 1 ? root.scramble(root.userHost + " " + root.modePath + " " + root.promptChar + " ", root.reveal)
                         : "<font color='" + root.dimColor + "'>" + root.escH(root.userHost) + "</font> " + root.escH(root.modePath)
-                          + " <font color='" + root.dimColor + "'>" + root.escH(root.promptChar) + "</font> "
+                          + " <font color='" + root.dimColor + "'>" + root.escH(root.promptChar) + "</font>&nbsp;"   // обычный пробел в конце Qt съедает
                     color: root.tui ? root.fgColor : root.dimColor
                 }
                 Label { id: qMeasure; visible: false; text: root.queryShown }
