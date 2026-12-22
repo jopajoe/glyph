@@ -85,6 +85,12 @@ def gen(k, v):   # ключ в [%General]
 gen("composite", "true")                 # без него меню не бывают прозрачными
 gen("reduce_window_opacity", red)
 gen("reduce_menu_opacity", red)
+# чередующиеся строки списков (Dolphin) сплошные — та же прозрачность, что у окна: #AARRGGBB
+def alpha(k):
+    global s
+    m = re.search(r"(?m)^" + re.escape(k) + r"=#(?:[0-9a-fA-F]{2})?([0-9a-fA-F]{6})\s*$", s)
+    if m: s = s[:m.start()] + f"{k}=#{round(255 * (1 - red / 100)):02x}{m.group(1)}" + s[m.end():]
+for k in ("alt.base.color", "inactive.alt.base.color"): alpha(k)
 # углы меню/подсказок — картинки, растянутые на ширину рамки: рамка ~ радиус (+ тень)
 sh_m = 0 if rd <= 0 else 4
 fr_m = 2 if rd <= 0 else int(max(4, min(20, rd + sh_m)))
