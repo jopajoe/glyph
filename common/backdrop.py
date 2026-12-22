@@ -173,6 +173,7 @@ def main():
                         hi_lo.append(v)
                 if hi_lo:
                     out["winHi"], out["winLo"] = max(v[0] for v in hi_lo), min(v[1] for v in hi_lo)
+                    out["under"] = 1
             elif now >= next_win:
                 next_win = now + WIN_EVERY
                 img = None if params.get("pause") or own_window_open(mon.get("name")) else grab(f"{x + W // 4},{y + H // 5} {W // 2}x{H * 3 // 5}")
