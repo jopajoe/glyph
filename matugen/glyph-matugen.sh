@@ -70,11 +70,41 @@ EOF
             || printf '[General]\ntheme=matugen\n' > "$conf/Kvantum/kvantum.kvconfig"
     fi
     echo glyph ;;
-opacity)   # opacity 0..1 — плотность фона окон Glyph -> прозрачность фона Qt-окон (Kvantum; текст остаётся чётким)
+opacity)   # opacity 0..1 [скругление px] — как окна Glyph: фон Qt-окон, меню и подсказок полупрозрачный (Kvantum; текст
+           # чёткий), углы меню и подсказок — по decoration:rounding Hyprland (0 — квадратные)
     f="$conf/Kvantum/matugen/matugen.kvconfig"
     [ -f "$f" ] || exit 0
-    r=$(awk -v a="${2:-1}" 'BEGIN { r = int((1 - a) * 100 + 0.5); if (r < 0) r = 0; if (r > 90) r = 90; print r }')
-    sed -i "s/^reduce_window_opacity=.*/reduce_window_opacity=$r/" "$f" ;;
+    python3 - "$f" "${2:-1}" "${3:-0}" <<'PY'
+import re, sys
+f, a, rd = sys.argv[1], float(sys.argv[2]), float(sys.argv[3])
+red = max(0, min(90, round((1 - a) * 100)))
+s = open(f).read()
+def gen(k, v):   # ключ в [%General]
+    global s
+    s = re.sub(r"(?m)^" + re.escape(k) + r"=.*$", f"{k}={v}", s) if re.search(r"(?m)^" + re.escape(k) + "=", s) else s.replace("[%General]\n", f"[%General]\n{k}={v}\n", 1)
+gen("composite", "true")                 # без него меню не бывают прозрачными
+gen("reduce_window_opacity", red)
+gen("reduce_menu_opacity", red)
+# углы меню/подсказок — картинки, растянутые на ширину рамки: рамка ~ радиус (+ тень)
+sh_m = 0 if rd <= 0 else 4
+fr_m = 2 if rd <= 0 else int(max(4, min(20, rd + sh_m)))
+fr_t = 2 if rd <= 0 else int(max(3, min(16, rd)))
+gen("menu_shadow_depth", sh_m)
+gen("tooltip_shadow_depth", 0 if rd <= 0 else 2)
+def sect(name, kv):
+    global s
+    m = re.search(r"(?ms)^\[" + re.escape(name) + r"\]\n(.*?)(?=^\[|\Z)", s)
+    if not m: return
+    body = m.group(1)
+    for k, v in kv.items():
+        if re.search(r"(?m)^" + re.escape(k) + "=", body): body = re.sub(r"(?m)^" + re.escape(k) + r"=.*$", f"{k}={v}", body)
+        else: body = f"{k}={v}\n" + body
+    s = s[:m.start(1)] + body + s[m.end(1):]
+sect("Menu", {"frame.top": fr_m, "frame.bottom": fr_m, "frame.left": fr_m, "frame.right": fr_m})
+sect("ToolTip", {"frame.top": fr_t, "frame.bottom": fr_t, "frame.left": fr_t, "frame.right": fr_t, "frame.expansion": 0 if rd <= 0 else fr_t})
+open(f, "w").write(s)
+PY
+    ;;
 skip)  # skip dark|light "app1 app2": этим программам — не цвета обоев, а своя тема Kvantum (тёмная — твоя прежняя, светлая — KvAdapta)
     ours || exit 0
     [ -f "$conf/Kvantum/kvantum.kvconfig" ] || exit 0

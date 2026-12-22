@@ -171,7 +171,7 @@ Singleton {
         const v = autoOpacity ? Math.max(num("winOpacity", 0.6), 0.75 * num("autoMax", 0.85)) : num("winOpacity", 0.6);
         return Math.round(Math.max(0.1, Math.min(1, v)) * 20) / 20;
     }
-    readonly property string matugenKey: matugenOn && wallHex ? wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) : ""
+    readonly property string matugenKey: matugenOn && wallHex ? wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
     Timer { id: matugenTimer; interval: 1500; onTriggered: {
@@ -180,9 +180,9 @@ Singleton {
         theme.matugenDone = theme.matugenKey;
         // сначала наш конфиг с шаблонами (если своего у человека нет; бэкап «как было» — один раз), потом matugen
         // программы из «matugen: skip» — без цветов обоев: своя тема Kvantum, только светлая/тёмная
-        matugenProc.command = ["sh", "-c", 'command -v matugen >/dev/null || exit 0; "$1" on >/dev/null; "$1" skip "$3" "$4"; matugen color hex "$2" -m "$3" -q; "$1" opacity "$5"',
+        matugenProc.command = ["sh", "-c", 'command -v matugen >/dev/null || exit 0; "$1" on >/dev/null; "$1" skip "$3" "$4"; matugen color hex "$2" -m "$3" -q; "$1" opacity "$5" "$6"',
                                "sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.wallHex, theme.light ? "light" : "dark",
-                               String(Settings.fx("matugenSkip") || ""), String(theme.appsOpacity)];
+                               String(Settings.fx("matugenSkip") || ""), String(theme.appsOpacity), String(theme.hyprRounding)];
         matugenProc.running = true;
     } }
     // выключили — вернуть темы приложений как было до matugen (только если конфиг ставил Glyph)
