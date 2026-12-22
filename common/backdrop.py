@@ -10,7 +10,9 @@ QML вычитает сам — он знает, какая плотность �
 
 stdin (строки JSON, когда что-то меняется): {"barH": 34, "skip": [x0, x1], "pause": false}
   barH — высота бара в px; skip — доли ширины, которые в полосе бара не считать (картинка бара);
-  pause — открыто меню бара: середину не снимать (меню — попап, в списке слоёв Hyprland его нет).
+  pause — открыто меню бара: середину не снимать (меню — попап, в списке слоёв Hyprland его нет);
+  own — {монитор: [[x, y, w, h], ...]} открытые окна оболочки, A / Lb — плотность и яркость их фона:
+  тогда мерим под ними и вычитаем их фон.
 При полноэкранном окне (игра) ничего не снимает.
 """
 import json
@@ -25,8 +27,10 @@ BAR_EVERY = 1.0    # с: полоса бара
 WIN_EVERY = 1.5    # с: середина экрана (под окнами)
 AFTER_EVENT = 0.3  # с: после смены окна — замер почти сразу
 AFTER_WS = 1.3     # с: после смены воркспейса — когда доиграет анимация переключения
+OWN_EVERY = 0.7    # с: под открытыми окнами оболочки
+AFTER_OWN = 0.25   # с: окно открылось / сдвинулось — замер почти сразу
 
-params = {"barH": 34, "skip": None, "pause": False}
+params = {"barH": 34, "skip": None, "pause": False, "own": {}, "A": 0.0, "Lb": 0.0}
 
 # окна оболочки посреди экрана: пока какое-то открыто, середину не снимаем — в кадр попал бы
 # их собственный фон, и плотность гонялась бы сама за собой (окна моргали)
@@ -107,6 +111,28 @@ def median_lum(img, skip=None, sx=6, sy=1, q=None):
     return vals[len(vals) // 2] / 255
 
 
+def under_lum(img, A, Lb, q, sx=4, sy=4):
+    """яркость того, что ПОД нашим окном: на экране C = A*Lb + (1-A)*B, отсюда B. Текст и рамки окна
+    ярче (тёмная тема) или темнее (светлая) любого возможного фона — их отбрасываем"""
+    if A > 0.95:
+        return None
+    w, h, px = img
+    lo, hi = A * Lb, A * Lb + (1 - A)
+    vals = []
+    for y in range(0, h, sy):
+        row = y * w * 3
+        for x in range(0, w, sx):
+            i = row + x * 3
+            c = (0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255
+            if c > hi + 0.02 or c < lo - 0.02:
+                continue
+            vals.append(max(0.0, min(1.0, (c - lo) / (1 - A))))
+    if len(vals) < 20:
+        return None
+    vals.sort()
+    return [vals[min(len(vals) - 1, int(f * len(vals)))] for f in q]
+
+
 def main():
     so = events()
     buf = b""
@@ -134,7 +160,20 @@ def main():
                 img = grab(f"{x},{y} {W}x{max(4, int(params.get('barH') or 34))}")
                 if img:
                     out["bar"] = median_lum(img, params.get("skip"))
-            if now >= next_win:
+            own = (params.get("own") or {}).get(mon.get("name")) or []
+            if own and now >= next_win:
+                # окна оболочки открыты: мерим прямо под ними, вычитая их фон (как бар — себя)
+                next_win = now + OWN_EVERY
+                A, Lb = float(params.get("A") or 0), float(params.get("Lb") or 0)
+                hi_lo = []
+                for rx, ry, rw, rh in own:
+                    img = grab(f"{x + rx},{y + ry} {rw}x{rh}")
+                    v = img and under_lum(img, A, Lb, (0.85, 0.15))
+                    if v:
+                        hi_lo.append(v)
+                if hi_lo:
+                    out["winHi"], out["winLo"] = max(v[0] for v in hi_lo), min(v[1] for v in hi_lo)
+            elif now >= next_win:
                 next_win = now + WIN_EVERY
                 img = None if params.get("pause") or own_window_open(mon.get("name")) else grab(f"{x + W // 4},{y + H // 5} {W // 2}x{H * 3 // 5}")
                 if img:
@@ -148,7 +187,10 @@ def main():
         wait = max(0.05, min(next_bar, next_win) - time.monotonic())
         r = select.select([sys.stdin] + ([so] if so else []), [], [], wait)[0]
         if sys.stdin in r:
+            before = json.dumps(params.get("own"), sort_keys=True)
             read_params()
+            if json.dumps(params.get("own"), sort_keys=True) != before:
+                next_win = min(next_win, time.monotonic() + AFTER_OWN)
         if so and so in r:
             try:
                 chunk = so.recv(65536)

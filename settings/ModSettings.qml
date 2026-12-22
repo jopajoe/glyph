@@ -434,6 +434,11 @@ Scope {
             Item {
                 id: panel
                 width: 900
+                // для авто-прозрачности (common/Theme.qml): правая часть, без тёмной боковой колонки
+                readonly property var ownRect: root.open && root.roll >= 1 && !hideAnim.running && (x + y + width + height >= 0)
+                    ? (p => [p.x + sideW, p.y, width - sideW, height])(mapToItem(null, 0, 0)) : null
+                onOwnRectChanged: Theme.setOwnRect(win.screen ? win.screen.name : "", "settings", ownRect)
+                Component.onDestruction: Theme.setOwnRect(win.screen ? win.screen.name : "", "settings", null)
                 readonly property int sideW: 250
                 // высота постоянная (по колонке разделов): окно не растёт и не скачет при смене раздела,
                 // длинный раздел проматывается колесом / полосой справа

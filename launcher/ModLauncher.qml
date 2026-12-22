@@ -2079,6 +2079,11 @@ Scope {
         // ---------- рамка ----------
         Item {
             id: box
+            // где окно — для авто-прозрачности (common/Theme.qml); только раскрытое до конца
+            readonly property var ownRect: root.open && root.roll >= 1 && !hideAnim.running && (x + y + width + height >= 0)
+                ? (p => [p.x, p.y, width, height])(mapToItem(null, 0, 0)) : null
+            onOwnRectChanged: Theme.setOwnRect(win.screen ? win.screen.name : "", "launcher", ownRect)
+            Component.onDestruction: Theme.setOwnRect(win.screen ? win.screen.name : "", "launcher", null)
             readonly property int pad: Math.round(win.cw * 2)
             width: Math.ceil(root.cols * win.cw) + 2 * pad
             // TUI: поле сверху и снизу по 0.75 pad, подпись над списком — своя строка, перед статусной — 16 px с линией посередине

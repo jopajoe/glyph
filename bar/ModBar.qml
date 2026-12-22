@@ -2316,7 +2316,14 @@ Scope {
                 menuModel.append({ uid: menuSeq, kind: kind, x: x });
             }
             // пересчёт: что открыто, кто кого перекрывает (новое меню сверху, старые под ним)
-            function menusChanged() { Qt.callLater(bar.refreshMenus); }
+            function menusChanged() { Qt.callLater(bar.refreshMenus); Qt.callLater(bar.reportRects); }
+            // где сейчас меню (для авто-прозрачности окон, common/Theme.qml): только раскрытые до конца
+            function reportRects() {
+                const rs = menuList().filter(m => m.visible && !m.closing && m.heldH > 8)
+                    .map(m => [m.anchor.rect.x, m.anchor.rect.y + m.pushNow, m.implicitWidth, m.heldH]);
+                const name = bar.screen ? bar.screen.name : "";
+                for (let i = 0; i < 8; i++) Theme.setOwnRect(name, "menu" + i, rs[i] || null);
+            }
             function refreshMenus() {
                 const vis = menuList().filter(m => m.visible);
                 const has = k => vis.some(m => m.menuKind === k && !m.closing);
@@ -2688,6 +2695,10 @@ Scope {
                     onImplicitWidthChanged: bar.menusChanged()
                     onMenuXChanged: bar.menusChanged()
                     Component.onDestruction: bar.menusChanged()
+                    readonly property real heldH: menuH.value
+                    readonly property real pushNow: menuPush.value
+                    onHeldHChanged: Qt.callLater(bar.reportRects)
+                    onPushNowChanged: Qt.callLater(bar.reportRects)
                     Component { id: menuFx; ThemeFx { itemX: menuPopup.anchor.rect.x; screenW: bar.width } }
                     Binding { target: menuPopup.contentItem.layer; property: "effect"; value: menuFx }
                     // слой включаем только у показанного меню: на ещё не показанном окне эффект ломает первый показ

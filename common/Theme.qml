@@ -300,7 +300,30 @@ Singleton {
             if (Math.abs(d - autoWin) > 0.03) autoWin = d;
         }
     }
-    function sendBackdrop() { if (backdrop.running) backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, pause: barMenuOpen }) + "\n"); }
+    // открытые окна оболочки (меню бара, лаунчер, настройки): экран -> {ключ: [x, y, w, h]} в координатах экрана.
+    // Пока они есть, backdrop.py мерит прямо под ними и вычитает их фон (плотность winA, яркость winLb) — как у бара
+    property var ownRects: ({})
+    function setOwnRect(screen, key, r) {
+        if (!screen) return;
+        const s = Object.assign({}, ownRects[screen] || {});
+        const ok = r && r[2] > 8 && r[3] > 8, old = s[key];
+        const nr = ok ? r.map(v => Math.round(v)) : null;
+        if (old ? (nr && old.join() === nr.join()) : !nr) return;
+        if (nr) s[key] = nr; else delete s[key];
+        const o = Object.assign({}, ownRects); o[screen] = s; ownRects = o;
+    }
+    readonly property real winA: mix(dens("winOpacity", 0.6)).a
+    readonly property real winLb: tintLuma(winTint, toL > 0.5)
+    onOwnRectsChanged: backdropSend.restart()
+    onWinAChanged: backdropSend.restart()
+    onWinLbChanged: backdropSend.restart()
+    Timer { id: backdropSend; interval: 80; onTriggered: theme.sendBackdrop() }
+    function sendBackdrop() {
+        if (!backdrop.running) return;
+        const own = {};
+        for (const k in ownRects) { const v = Object.values(ownRects[k]); if (v.length) own[k] = v; }
+        backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, pause: barMenuOpen, own: own, A: winA, Lb: winLb }) + "\n");
+    }
     onBarPxChanged: sendBackdrop()
     onBarSkipChanged: sendBackdrop()
     onBarMenuOpenChanged: sendBackdrop()
