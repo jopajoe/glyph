@@ -244,6 +244,157 @@ def reload_kitty():
             pass
 
 
+# ---------------- Qt / KDE (Dolphin и др.): цветовая схема KDE + тема Kvantum ----------------
+STATE = os.path.join(CACHE, "apps-state.json")
+KV = os.path.join(CONF, "Kvantum")
+KVNAME = "GlyphTint"
+
+
+def state(upd=None):
+    try:
+        with open(STATE) as f:
+            st = json.load(f)
+    except Exception:
+        st = {}
+    if upd is not None:
+        st.update(upd)
+        write(STATE, json.dumps(st))
+    return st
+
+
+def rgb3(h):
+    return ",".join(str(int(h[i:i + 2], 16)) for i in (1, 3, 5))
+
+
+def kde_scheme(c, light, name):
+    a = c["ansi"]
+    red, green, yellow = a[1], a[2], a[3]
+    grp = lambda bgn, bga, fg: (f"BackgroundNormal={rgb3(bgn)}\nBackgroundAlternate={rgb3(bga)}\n"
+        f"ForegroundNormal={rgb3(fg)}\nForegroundActive={rgb3(c['acc'])}\nForegroundInactive={rgb3(c['dim'])}\n"
+        f"ForegroundLink={rgb3(c['acc'])}\nForegroundVisited={rgb3(a[5])}\nForegroundNegative={rgb3(red)}\n"
+        f"ForegroundNeutral={rgb3(yellow)}\nForegroundPositive={rgb3(green)}\n"
+        f"DecorationFocus={rgb3(c['acc'])}\nDecorationHover={rgb3(c['acc'])}\n")
+    out = ""
+    for g, (bn, ba, fg) in {"Window": (c["bg"], c["bg2"], c["fg"]), "View": (c["bg"], c["bg2"], c["fg"]),
+                            "Button": (c["bg2"], c["bg3"], c["fg"]), "Header": (c["bg2"], c["bg2"], c["fg"]),
+                            "Complementary": (c["bg2"], c["bg3"], c["fg"]), "Tooltip": (c["bg3"], c["bg3"], c["fg"]),
+                            "Selection": (c["acc"], c["acc"], c["acc_fg"])}.items():
+        out += f"[Colors:{g}]\n" + grp(bn, ba, fg) + "\n"
+    out += (f"[General]\nColorScheme={name}\nName=Glyph ({name[-1]})\n\n[KDE]\ncontrast=4\n\n"
+            f"[WM]\nactiveBackground={rgb3(c['bg2'])}\nactiveBlend={rgb3(c['bg2'])}\nactiveForeground={rgb3(c['fg'])}\n"
+            f"inactiveBackground={rgb3(c['bg'])}\ninactiveBlend={rgb3(c['bg'])}\ninactiveForeground={rgb3(c['dim'])}\n")
+    return out
+
+
+def kde_current():
+    try:
+        import configparser
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        cp.optionxform = str
+        cp.read(os.path.join(CONF, "kdeglobals"))
+        return cp.get("General", "ColorScheme", fallback="")
+    except Exception:
+        return ""
+
+
+def kv_current():
+    try:
+        for line in open(os.path.join(KV, "kvantum.kvconfig")):
+            if line.strip().startswith("theme="):
+                return line.split("=", 1)[1].strip()
+    except Exception:
+        pass
+    return ""
+
+
+def kv_set(theme):
+    f = os.path.join(KV, "kvantum.kvconfig")
+    try:
+        lines = open(f).read().splitlines()
+    except FileNotFoundError:
+        lines = ["[General]"]
+    if any(l.strip().startswith("theme=") for l in lines):
+        lines = [("theme=" + theme) if l.strip().startswith("theme=") else l for l in lines]
+    else:
+        i = lines.index("[General]") + 1 if "[General]" in lines else len(lines)
+        if "[General]" not in lines:
+            lines.append("[General]"); i = len(lines)
+        lines.insert(i, "theme=" + theme)
+    write(f, "\n".join(lines) + "\n")
+
+
+def kv_theme_files(name):
+    """kvconfig и svg темы Kvantum: свои (~/.config/Kvantum) или системные"""
+    dirs = [os.path.join(KV, name), f"/usr/share/Kvantum/{name}", os.path.join(KV, name.rstrip("#")), f"/usr/share/Kvantum/{name.rstrip('#')}"]
+    kvc = next((os.path.join(d, os.path.basename(d) + ".kvconfig") for d in dirs if os.path.isfile(os.path.join(d, os.path.basename(d) + ".kvconfig"))), "")
+    svg = next((os.path.join(d, os.path.basename(d) + ".svg") for d in dirs if os.path.isfile(os.path.join(d, os.path.basename(d) + ".svg"))), "")
+    return kvc, svg
+
+
+def kv_colors(c):
+    a = c["ansi"]
+    return {"window.color": c["bg"], "inactive.window.color": c["bg"], "base.color": c["bg"], "inactive.base.color": c["bg"],
+            "alt.base.color": c["bg2"], "inactive.alt.base.color": c["bg2"], "button.color": c["bg3"],
+            "light.color": c["bg3"], "mid.light.color": c["bg3"], "dark.color": c["bg"], "mid.color": c["bg2"],
+            "highlight.color": c["acc"], "inactive.highlight.color": c["acc"],
+            "text.color": c["fg"], "inactive.text.color": c["fg"], "window.text.color": c["fg"],
+            "inactive.window.text.color": c["dim"], "button.text.color": c["fg"], "disabled.text.color": c["dim"],
+            "tooltip.text.color": c["fg"], "highlight.text.color": c["acc_fg"], "link.color": c["acc"],
+            "link.visited.color": a[5], "progress.indicator.text.color": c["acc_fg"]}
+
+
+def apply_qt(c, light, on):
+    st = state()
+    have_kde = bool(shutil.which("plasma-apply-colorscheme"))
+    have_kv = os.path.isfile(os.path.join(KV, "kvantum.kvconfig")) or os.environ.get("QT_STYLE_OVERRIDE", "").lower() == "kvantum"
+    if on:
+        # ---- цветовая схема KDE: два имени по очереди (повторно ту же схему plasma-apply-colorscheme не применяет) ----
+        if have_kde:
+            cur = kde_current()
+            if not cur.startswith("Glyph") and cur:
+                st = state({"kde": cur})
+            name = "GlyphB" if cur == "GlyphA" else "GlyphA"
+            d = os.path.join(HOME, ".local/share/color-schemes")
+            write(os.path.join(d, name + ".colors"), kde_scheme(c, light, name))
+            run(["plasma-apply-colorscheme", name], timeout=10)
+        # ---- Kvantum: копия текущей темы со своими цветами (рисунок кнопок и рамок остаётся) ----
+        if have_kv:
+            cur = kv_current()
+            if cur and cur != KVNAME:
+                st = state({"kv": cur})
+            src = st.get("kv", "")
+            kvc, svg = kv_theme_files(src) if src else ("", "")
+            d = os.path.join(KV, KVNAME)
+            os.makedirs(d, exist_ok=True)
+            lines = open(kvc).read().splitlines() if kvc else ["[%General]"]
+            cols = kv_colors(c)
+            out, sect, done = [], "", False
+            for l in lines:
+                t = l.strip()
+                if t.startswith("["):
+                    if sect == "[GeneralColors]" and not done:
+                        out += [f"{k}={v}" for k, v in cols.items()]; done = True
+                    sect = t
+                if sect == "[GeneralColors]" and "=" in t and t.split("=", 1)[0] in cols:
+                    continue
+                out.append(l)
+            if not done:
+                if sect != "[GeneralColors]":
+                    out.append("[GeneralColors]")
+                out += [f"{k}={v}" for k, v in cols.items()]
+            write(os.path.join(d, KVNAME + ".kvconfig"), "\n".join(out) + "\n")
+            if svg:
+                shutil.copyfile(svg, os.path.join(d, KVNAME + ".svg"))
+            if cur != KVNAME:
+                kv_set(KVNAME)
+    else:
+        # выключено: вернуть то, что было до Glyph
+        if have_kde and kde_current().startswith("Glyph") and st.get("kde"):
+            run(["plasma-apply-colorscheme", st["kde"]], timeout=10)
+        if kv_current() == KVNAME and st.get("kv"):
+            kv_set(st["kv"])
+
+
 def apply(targets, bg, hue, sat, light):
     t = set(x for x in targets.split(",") if x)
     if t:
@@ -287,6 +438,8 @@ def apply(targets, bg, hue, sat, light):
     for v in ("gtk-3.0", "gtk-4.0"):
         hook(os.path.join(CONF, v, "gtk.css"),
              f'@import url("file://{CACHE}/gtk.css"); /* {MARK}: added by Glyph, remove to undo */', gtk_on, True)
+    # ---- Qt / KDE ----
+    apply_qt(c if "qt" in t else None, light, "qt" in t)
     if gtk_on and shutil.which("gsettings"):
         run(["gsettings", "set", "org.gnome.desktop.interface", "color-scheme", "prefer-light" if light else "prefer-dark"])
     print(json.dumps({"ok": True, "targets": sorted(t)}))

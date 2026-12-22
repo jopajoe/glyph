@@ -160,7 +160,9 @@ Singleton {
     Timer { id: wallKick; interval: 300; onTriggered: wallProc.running = true }
 
     // ---- тема для приложений: цвета окон (оттенок) -> kitty и GTK (common/wallcolors.py apply) ----
-    readonly property string appsTargets: ({ "kitty": "kitty", "gtk": "gtk", "kitty + gtk": "kitty,gtk" })[String(Settings.fx("themeApps"))] || ""
+    // "kitty + gtk" -> "kitty,gtk"; all = kitty, GTK и Qt/KDE (Dolphin…)
+    readonly property string appsTargets: { const v = String(Settings.fx("themeApps") || "off");
+        return v === "off" ? "" : v === "all" ? "kitty,gtk,qt" : v.split("+").map(x => x.trim()).filter(x => ["kitty", "gtk", "qt"].includes(x)).join(","); }
     function hex(c) { const h = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0"); return "#" + h(c.r) + h(c.g) + h(c.b); }
     // фон окон, каким его видно в текущей теме (в светлой — после шейдера)
     readonly property color appsBg: !light ? winTintRgb
