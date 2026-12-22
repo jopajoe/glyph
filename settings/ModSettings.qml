@@ -204,7 +204,10 @@ Scope {
               valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");
                                  return (v === "claude" ? "Claude" : v === "local" ? "local" : "not set") + (v && m ? " · " + m : ""); } },
             { kind: "act", label: "open chat", act: "aiOpen", valueText: () => "Super+I" },
-            { kind: "sw", sect: "launcher", key: "ai", label: "ask from launcher  (ai …)", tip: "start the query with  ai  to ask the model" } ] },
+            { kind: "sw", sect: "launcher", key: "ai", label: "ask from launcher  (ai …)", tip: "start the query with  ai  to ask the model" },
+            hd("dictionary"),
+            { kind: "txt", secret: "deepl", label: "DeepL key", placeholder: "optional: better phrases",
+              tip: "free key: deepl.com/pro-api (500k chars a month). Enter, Ctrl+V, Enter. Kept only in secrets/deepl.json. Words: Wiktionary, phrases: DeepL, else Google" } ] },
         { label: "System", hint: "weather, network, reset", rows: [
             hd("weather"),
             { kind: "ch", sect: "weather", key: "mode", label: "location", opts: ["auto", "manual"], tip: "auto = city by IP address" },
@@ -250,7 +253,35 @@ Scope {
         while (i >= 0 && i < rows.length && rows[i].kind === "hd") i += d;
         if (i >= 0 && i < rows.length) sel = i;
     }
-    function valueOf(r) { return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key); }
+    function valueOf(r) {
+        if (r.secret) return deeplKey ? deeplKey.slice(0, 4) + "…" + deeplKey.slice(-4) : "";   // ключ целиком не показываем
+        return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key);
+    }
+    // ключ DeepL: только в secrets/deepl.json (папка 700, файл 600), не в settings.json — та публикуется
+    property string deeplKey: ""
+    FileView {
+        id: deeplFile
+        path: Quickshell.shellDir + "/secrets/deepl.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { root.deeplKey = String(JSON.parse(text()).key || "").trim(); } catch (e) { root.deeplKey = ""; } }
+        onLoadFailed: root.deeplKey = ""
+    }
+    Process {
+        id: deeplSave
+        property string key: ""
+        // пустой ключ — удалить файл; иначе записать с правами 600
+        command: ["sh", "-c", 'd="$1/secrets"; umask 077; mkdir -p "$d"; if [ -z "$2" ]; then rm -f "$d/deepl.json"; '
+                  + 'else printf \'{"key": "%s"}\\n\' "$2" > "$d/deepl.json"; fi', "sh", Quickshell.shellDir, key]
+        onExited: deeplFile.reload()
+    }
+    // Ctrl+V в поле ввода: текст из буфера (wl-paste)
+    Process {
+        id: pasteProc
+        command: ["wl-paste", "-n"]
+        stdout: StdioCollector { onStreamFinished: if (root.editing) root.draft = (root.draft + this.text.replace(/[\r\n\t]+/g, " ").trim()).slice(0, 120) }
+    }
     function runAct(r) {
         if (r.act === "aiSetup") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "setup"]); }
         else if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — прячем на время диалога
@@ -279,12 +310,13 @@ Scope {
     // строка с текстом (город): Enter — править, Enter — сохранить, Esc — отменить
     property bool editing: false
     property string draft: ""
-    function startEdit(r) { draft = String(valueOf(r) || ""); editing = true; }
+    function startEdit(r) { draft = r.secret ? "" : String(valueOf(r) || ""); editing = true; }
     function endEdit(save) {
         if (!editing) return;
         const r = rows[sel];
         if (save && r && r.kind === "txt") {
-            if (!r.num) Settings.set(r.sect, r.key, draft.trim());
+            if (r.secret) { deeplSave.key = draft.replace(/[^A-Za-z0-9:\-]/g, ""); deeplSave.running = true; }
+            else if (!r.num) Settings.set(r.sect, r.key, draft.trim());
             else if (/^-?\d+$/.test(draft.trim())) Settings.set(r.sect, r.key, parseInt(draft.trim(), 10));   // только целые пиксели
         }
         editing = false;
@@ -358,7 +390,8 @@ Scope {
                         else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) root.endEdit(true);
                         else if (e.key === Qt.Key_Backspace) root.draft = root.draft.slice(0, -1);
                         else if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_U) root.draft = "";
-                        else if (e.text && e.text.length === 1 && e.text >= " " && root.draft.length < 60) root.draft += e.text;
+                        else if ((e.modifiers & Qt.ControlModifier) && e.key === Qt.Key_V) pasteProc.running = true;
+                        else if (e.text && e.text.length === 1 && e.text >= " " && root.draft.length < 120) root.draft += e.text;
                         e.accepted = true;
                         return;
                     }

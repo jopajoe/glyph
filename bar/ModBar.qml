@@ -958,13 +958,37 @@ Scope {
         if (!q) { dictQuery = ""; dictData = null; dictState = ""; dictPair = ""; dictArrived(); return; }
         dictQuery = q;
         dictState = "loading";
-        const done = (d, sl, tl) => {
+        const finish = (d, sl, tl) => {
             if (seq !== dictSeq) return;
             if (!d) { dictState = "error"; dictData = null; dictArrived(); return; }
             dictData = d;
             dictPair = String(sl || d[2] || "?").toUpperCase() + ">" + tl.toUpperCase();
             dictState = "ok";
             dictArrived();
+        };
+        // ответ Google есть (он же определил язык) — уточняем: слова на английский — Викисловарь,
+        // фразы — DeepL (если в настройках есть ключ); не вышло — остаётся Google
+        const done = (d, sl, tl) => {
+            if (seq !== dictSeq) return;
+            if (!d) { finish(d, sl, tl); return; }
+            const src = String(sl || d[2] || "").toLowerCase(), n = q.split(/\s+/).length;
+            const viaDeepl = () => {
+                if (!dictDeeplOk(src, tl)) { finish(d, sl, tl); return; }
+                dictDeepl(q, src, tl, (txt, err) => {
+                    if (seq !== dictSeq) return;
+                    if (err) dictNote = "DeepL: " + err + " · showing Google";
+                    finish(txt ? dictWithDeepl(d, txt, q) : d, sl, tl);
+                });
+            };
+            if (n <= 2 && tl === "en" && dictWiktKey(src)) {
+                dictWikt(q, src, senses => {
+                    if (seq !== dictSeq) return;
+                    if (senses) finish(dictWithWikt(d, senses, q), sl, tl);
+                    else if (n > 1) viaDeepl();
+                    else finish(d, sl, tl);
+                });
+            } else if (n > 1) viaDeepl();
+            else finish(d, sl, tl);
         };
         // куда переводить: авто — русское в EN, остальное в RU; в тот же язык не переводим
         const pickTl = src => {
@@ -986,6 +1010,108 @@ Scope {
             if (d && tl !== first) dictFetch(dictUrl(q, tl, src || "auto"), d2 => done(d2, src, tl));
             else done(d, src, first);
         });
+    }
+    // ---- Викисловарь (en.wiktionary): толкует слова любых языков по-английски — для перевода НА английский
+    // это лучший словарь: все значения, разговорные тоже («прикол» — joke, punch line; не «Funny», как у Google)
+    function dictWiktKey(c) { return ({ sr: "sh", "zh-cn": "zh" })[c] || (/^[a-z]{2,3}$/.test(c) && c !== "en" ? c : ""); }
+    function dictWiktClean(h) {
+        return String(h || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, "\"")
+            .replace(/&#0?39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+    }
+    // короткий вариант из толкования: без помет в скобках, до «;» («(colloquial) joke, gag; prank» -> «joke, gag»)
+    function dictWiktGloss(t) {
+        let g = String(t).replace(/^(\([^)]*\)\s*)+/, "").split(/;|:/)[0].trim();
+        if (g.length > 32) g = g.split(",")[0].trim();
+        return g.replace(/[.]$/, "");
+    }
+    function dictWikt(q, src, cb) {
+        const key = dictWiktKey(src);
+        const tryWord = (w, next, depth) => {
+            const x = new XMLHttpRequest();
+            x.onreadystatechange = () => {
+                if (x.readyState !== XMLHttpRequest.DONE) return;
+                let d = null;
+                try { d = x.status === 200 ? JSON.parse(x.responseText) : null; } catch (e) {}
+                const ents = d && d[key] ? d[key] : [];
+                // части речи по порядку важности; формы слова («genitive of …») не считаем значениями
+                const order = ["Noun", "Verb", "Adjective", "Adverb", "Pronoun", "Phrase", "Idiom", "Interjection"];
+                const senses = ents.map(e => ({
+                    pos: e.partOfSpeech,
+                    defs: (e.definitions || []).filter(df => !/form-of-definition/.test(df.definition))
+                        .map(df => {
+                            const ex = (df.parsedExamples || [])[0];
+                            return { text: root.dictWiktClean(df.definition),
+                                     ex: ex ? root.dictWiktClean(ex.example) + (ex.translation ? " — " + root.dictWiktClean(ex.translation) : "") : "" };
+                        }).filter(df => df.text)
+                })).filter(sn => sn.defs.length)
+                   .sort((a, b) => { const i = v => { const k = order.indexOf(v); return k < 0 ? 99 : k; }; return i(a.pos) - i(b.pos); });
+                if (senses.length) { cb(senses); return; }
+                // только формы слова («plural of прико́л»): идём к начальной форме по ссылке из толкования
+                if (!depth) {
+                    for (const e of ents) for (const df of (e.definitions || [])) {
+                        const m = /form-of-definition-link[\s\S]*?href="\/wiki\/([^"#]+)/.exec(df.definition);   // ссылка на само слово, не на глоссарий
+                        if (m) { tryWord(decodeURIComponent(m[1]).replace(/_/g, " "), next, 1); return; }
+                    }
+                }
+                next();
+            };
+            x.open("GET", "https://en.wiktionary.org/api/rest_v1/page/definition/" + encodeURIComponent(w));
+            x.setRequestHeader("Api-User-Agent", "Glyph/1.0 (https://github.com/jopajoe/glyph)");
+            x.send();
+        };
+        const low = q.toLowerCase();
+        tryWord(low, () => low !== q ? tryWord(q, () => cb(null)) : cb(null));
+    }
+    // ответ Викисловаря — в форме ответа Google (её и рисует окно): d[0] перевод, d[1] варианты, d[12] толкования
+    function dictWithWikt(d, senses, q) {
+        const nd = d.slice();
+        const uniq = a => a.filter((v, i) => v && a.findIndex(w => w.toLowerCase() === v.toLowerCase()) === i);
+        nd[0] = [[dictWiktGloss(senses[0].defs[0].text), q]].concat((d[0] || []).filter(x => x && x[3]));   // транскрипцию Google оставляем
+        nd[1] = senses.slice(0, 3).map(sn => [sn.pos.toLowerCase(), uniq(sn.defs.map(df => dictWiktGloss(df.text))).slice(0, 5)]);
+        nd[12] = senses.slice(0, 2).map(sn => [sn.pos.toLowerCase(), sn.defs.slice(0, 2).map(df => [df.text, "", df.ex || null])]);
+        nd[11] = null;
+        nd.via = "wiktionary";
+        return nd;
+    }
+    // ---- DeepL: фразы переводит лучше всех; ключ — Settings → Apps → dictionary (secrets/deepl.json) ----
+    property string deeplKey: ""
+    FileView {
+        path: Quickshell.shellDir + "/secrets/deepl.json"
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: { try { root.deeplKey = String(JSON.parse(text()).key || "").trim(); } catch (e) { root.deeplKey = ""; } }
+        onLoadFailed: root.deeplKey = ""
+    }
+    readonly property var deeplLangs: ["ar", "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hu", "id", "it", "ja", "ko",
+                                       "lt", "lv", "nb", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "zh-cn", "zh"]
+    function dictDeeplOk(src, tl) { return !!deeplKey && deeplLangs.includes(String(tl).toLowerCase()) && (!src || deeplLangs.includes(src)); }
+    function dictDeepl(q, src, tl, cb) {
+        const t = String(tl).toLowerCase();
+        const target = t === "en" ? "EN-US" : t === "pt" ? "PT-BR" : t.startsWith("zh") ? "ZH-HANS" : t.toUpperCase();
+        const body = { text: [q], target_lang: target };
+        if (src) body.source_lang = src.startsWith("zh") ? "ZH" : src.toUpperCase();
+        const x = new XMLHttpRequest();
+        x.onreadystatechange = () => {
+            if (x.readyState !== XMLHttpRequest.DONE) return;
+            let d = null;
+            try { d = x.status === 200 ? JSON.parse(x.responseText) : null; } catch (e) {}
+            if (d && d.translations && d.translations[0]) cb(d.translations[0].text, "");
+            else cb("", x.status === 403 ? "wrong key" : x.status === 456 ? "monthly limit reached" : x.status ? "error " + x.status : "no connection");
+        };
+        x.open("POST", deeplKey.endsWith(":fx") ? "https://api-free.deepl.com/v2/translate" : "https://api.deepl.com/v2/translate");
+        x.setRequestHeader("Authorization", "DeepL-Auth-Key " + deeplKey);
+        x.setRequestHeader("Content-Type", "application/json");
+        x.send(JSON.stringify(body));
+    }
+    // перевод DeepL — главным, вариант Google — в «or:» (если другой)
+    function dictWithDeepl(d, txt, q) {
+        const nd = d.slice(), g = dictMain(d).trim();
+        nd[0] = [[txt, q]].concat((d[0] || []).filter(x => x && x[3]));
+        const alts = d[5] && d[5].length === 1 && d[5][0] && d[5][0][2] ? d[5][0][2] : [];
+        nd[5] = [[q, null, (g && g.toLowerCase() !== txt.trim().toLowerCase() ? [[g]] : []).concat(alts)]];
+        nd.via = "deepl";
+        return nd;
     }
     function dictCycleTarget() { dictSetTarget(dictTargets[(dictTargets.indexOf(dictTarget) + 1) % dictTargets.length]); }
     function dictCycleSource() { dictSetSource(dictTargets[(dictTargets.indexOf(dictSource) + 1) % dictTargets.length]); }
@@ -2814,7 +2940,7 @@ Scope {
                         // подзаголовок: транскрипция · языки
                         const tr = (d[0] || []).find(x => x[3]);
                         const src = String(d[2] || "?").toUpperCase(), dst = root.dictPair.split(">")[1] || "";
-                        const sub = (tr && tr[3] && src !== "RU" ? "[" + tr[3] + "]   ·   " : "") + src + " → " + dst;
+                        const sub = (tr && tr[3] && src !== "RU" ? "[" + tr[3] + "]   ·   " : "") + src + " → " + dst + "   ·   " + (d.via || "google");
                         out.push({ t: sub, size: 14, color: dim, italic: true, gap: 6 });
                         out.push({ sep: true });
 
