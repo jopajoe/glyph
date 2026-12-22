@@ -850,7 +850,7 @@ Scope {
     readonly property var selRow: results[sel] || null
     readonly property bool previewOn: live && selRow !== null
                                       && ((mode === "clip" || mode === "sym" || mode === "file") && (selRow.kind === "clip" || selRow.kind === "sym" || selRow.kind === "file")
-                                          || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update" || selRow.kind === "updated"
+                                          || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "deps"
                                           || selRow.kind === "color" || selRow.kind === "media") || dictShown || aiPane
     property string previewImg: ""       // file:// картинки из буфера
     property string previewText: ""      // полный текст записи буфера
@@ -1063,9 +1063,9 @@ Scope {
     property string cardKey: ""           // что сейчас грузится/показано
     // карточка той строки, что выбрана сейчас (а не той, что грузилась последней)
     readonly property var card: webSel ? cardCache[selRow.label.toLowerCase()] || null : null
-    readonly property bool updSel: live && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated")
+    readonly property bool updSel: live && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "deps")
     // выбрана строка со своей карточкой справа — словарная статья её не перекрывает
-    readonly property bool ownCard: live && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "media" || selRow.kind === "color")
+    readonly property bool ownCard: live && selRow !== null && (selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "deps" || selRow.kind === "media" || selRow.kind === "color")
     readonly property bool webSel: live && Settings.launcher("wiki") !== false && selRow !== null && selRow.kind === "web"
     onWebSelChanged: cardDelay.restart()
     Timer {
@@ -1271,6 +1271,34 @@ Scope {
     }
     Timer { interval: 60000; running: true; onTriggered: root.updCheck() }
     Timer { interval: 6 * 3600 * 1000; running: true; repeat: true; onTriggered: root.updCheck() }
+    // ================= пакеты: common/deps.sh check — чего не хватает (тот же список, что у install.sh) =================
+    // проверка при старте и при каждом открытии (не чаще раза в 10 с): ~30 мс, без сети
+    property var deps: ({ missing: [], pkgs: "", cmd: "" })
+    property real depsAt: 0
+    readonly property color depsRed: "#ff5f5f"
+    Process {
+        id: depsProc
+        command: ["bash", Quickshell.shellDir + "/common/deps.sh", "check"]
+        running: true
+        stdout: StdioCollector { onStreamFinished: { try { root.deps = JSON.parse(text); } catch (e) {} root.depsAt = Date.now(); } }
+    }
+    function depsCheck() { if (!depsProc.running && Date.now() - depsAt > 10000) depsProc.running = true; }
+    function depsRows(raw) {
+        const m = deps.missing || [];
+        if (raw && !/^(deps?|depend|missing|packages?|pkg)/i.test(raw)) return [];
+        if (!m.length) return raw ? [{ kind: "deps", sign: "!", at: -1, len: 0, label: "Glyph: all packages installed", desc: "nothing to install" }] : [];
+        const req = m.filter(x => x.req).length;
+        return [{ kind: "deps", sign: "!", red: true, at: -1, len: 0,
+                  label: "missing: " + m.map(x => x.pkg).join(", ") + (req ? " (required)" : ""),
+                  desc: "enter: copy the install command" }];
+    }
+    function depsCopy() {
+        if (!deps.cmd) return;
+        Quickshell.execDetached(["wl-copy", deps.cmd]);
+        Quickshell.execDetached(["notify-send", "-a", "Glyph", "-t", "4000", "Install command copied", deps.cmd + "\n\npaste it into a terminal"]);
+        hide();
+    }
+
     // ================= после обновления: что вошло (common/update.sh apply пишет glyph-updated.json) =================
     property var updDone: null            // { from, to, t, log: [{ s, t }], notified, seen }
     property bool updDoneShown: false     // строку «обновлено» уже видели в этом открытии
@@ -1300,10 +1328,12 @@ Scope {
             if (!d || d.notified) return;
             const n = d.log.length;
             const body = d.log.slice(0, 5).map(x => "• " + x.s).join("\n") + (n > 5 ? "\n+ " + (n - 5) + " more" : "");
+            const dm = root.deps.missing || [];
+            const body2 = body + (dm.length ? "\n\n! missing packages: " + dm.map(x => x.pkg).join(", ") + "\nopen the launcher: Enter copies the install command" : "");
             Quickshell.execDetached(["sh", "-c",
                 'for i in $(seq 30); do busctl --user status org.freedesktop.Notifications 2>/dev/null | grep -qx "Comm=qs" '
                 + '&& exec notify-send -a Glyph "$1" "$2"; sleep 1; done', "sh",
-                "Glyph updated · " + n + (n === 1 ? " change" : " changes"), body]);
+                "Glyph updated · " + n + (n === 1 ? " change" : " changes"), body2]);
             root.updDoneMark({ notified: true });
         }
     }
@@ -1563,7 +1593,7 @@ Scope {
         const raw = query.trim();
         const q = raw.toLowerCase();
         const u = usageView;
-        if (!q) return updDoneRows().concat(updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
+        if (!q) return depsRows("").concat(updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
                            .sort((a, b) => (u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const out = [];
         for (const e of apps) {
@@ -1573,7 +1603,7 @@ Scope {
         // при равном совпадении — что запускают чаще
         out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const dr = dictRows(raw);
-        const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(fxRows(raw), timerRows(raw), updRows(raw),
+        const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(depsRows(raw), fxRows(raw), timerRows(raw), updRows(raw),
                                                                                     colorRows(raw), tzRows(), mediaRows(raw));
         // порядок жёсткий: все совпадения по приложениям (с начала, с середины, по второму слову) → перевод → поиск в вебе.
         // Перевод и подсказки приходят из сети позже — встают только под приложения, список сверху не прыгает
@@ -1628,6 +1658,7 @@ Scope {
         open = true;
         refreshRates();
         if (Date.now() - updAt > 3600 * 1000) updCheck();
+        depsCheck();
     }
     function hide() { if (updDoneShown) { updDoneShown = false; updDoneMark({ seen: true }); } shiftOff(); open = false; aiStep = ""; aiDraft = ({}); }
     // бар узнаёт, что лаунчер открыт (отпускает свою клавиатуру), и сообщает, где его окна
@@ -1687,6 +1718,7 @@ Scope {
         case "media": mediaDo(r.op); return;   // окно не закрываем: видно, что трек сменился
         case "timerStop": stopTimer(r); hide(); return;
         case "update": updApply(); return;
+        case "deps": depsCopy(); return;
         case "updated": updDoneMark({ seen: true }); return;
         case "updCheck": updCheck(); return;
         case "clip": sh('printf "%s" "$1" | cliphist decode | wl-copy', r.line); hide(); pasteLater.restart(); return;
@@ -2060,7 +2092,7 @@ Scope {
             // доп. высота под словарную статью: вниз, плавно; что не влезло — листается колесом
             readonly property real extraWant: !root.previewOn ? 0
                 : root.webSel ? Math.max(0, Math.min(box.extraCap, cardCol.implicitHeight + 8 - root.visRows * win.lh))
-                : root.updSel ? Math.max(0, Math.min(box.extraCap, updCard.implicitHeight + 8 - root.visRows * win.lh))
+                : root.updSel ? Math.max(0, Math.min(box.extraCap, (depsCard.visible ? depsCard : updCard).implicitHeight + 8 - root.visRows * win.lh))
                 : root.selRow && root.selRow.kind === "media" ? Math.max(0, Math.min(box.extraCap, mediaCard.implicitHeight + 8 - root.visRows * win.lh))
                 : root.selRow && root.selRow.kind === "color" ? Math.max(0, Math.min(box.extraCap, colorCard.implicitHeight + 8 - root.visRows * win.lh))
                 : (root.dictShown || (root.selRow && root.selRow.kind === "dict"))
@@ -2367,7 +2399,7 @@ Scope {
                                 Rectangle {
                                     width: parent.width * row.hp
                                     height: parent.height
-                                    color: root.fgColor
+                                    color: row.r && row.r.red ? root.depsRed : root.fgColor   // «не хватает пакетов» — красная плашка
                                     visible: row.hp > 0
                                 }
 
@@ -2399,7 +2431,7 @@ Scope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     horizontalAlignment: Text.AlignHCenter
                                     visible: row.r !== null && row.r.kind !== "app" && row.r.kind !== "appact" && !(row.r.kind === "x" && row.r.e)
-                                    color: row.r && row.r.swatch ? row.r.swatch : row.hp > 0.5 ? "#000000" : root.fgColor
+                                    color: row.r && row.r.swatch ? row.r.swatch : row.hp > 0.5 ? "#000000" : row.r && row.r.red ? root.depsRed : root.fgColor
                                     // значок из Nerd Font — его шрифтом; эмодзи шрифт найдёт сам (Noto Color Emoji)
                                     font.family: row.r && row.r.nerd ? "JetBrainsMono Nerd Font" : root.fontName
                                     font.bold: !(row.r && row.r.kind === "sym")
@@ -2412,7 +2444,7 @@ Scope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: Math.min(implicitWidth, listArea.elideW * 0.6)
                                     elide: Text.ElideRight
-                                    color: row.hp > 0.5 ? "#000000" : root.fgColor
+                                    color: row.hp > 0.5 ? "#000000" : row.r && row.r.red ? root.depsRed : root.fgColor
                                     // совпадение подсвечиваем подчёркиванием, пока строка не в шуме
                                     // условие считаем прямо по row.r в каждой привязке: textFormat может ещё быть старым
                                     textFormat: row.p >= 1 && row.r && row.r.at >= 0 ? Text.StyledText : Text.PlainText
@@ -2467,7 +2499,7 @@ Scope {
             // ---- предпросмотр справа (буфер: картинка / полный текст; значки: крупно) ----
             Item {
                 id: previewPane
-                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update" || r.kind === "updated" || r.kind === "media")) ? root.dictCols : root.previewCols
+                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update" || r.kind === "updated" || r.kind === "deps" || r.kind === "media")) ? root.dictCols : root.previewCols
                 readonly property real room: root.previewOn ? Math.ceil(pcols * win.cw) : 0
                 property real shown: root.previewOn ? 1 : 0
                 Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -2620,6 +2652,80 @@ Scope {
                         text: "Enter: run the selected action, the launcher stays open"
                         color: root.dimColor
                         font.family: root.fontName; font.pixelSize: 13
+                    }
+                }
+                // ---- не хватает пакетов: что не работает и чем поставить ----
+                Column {
+                    id: depsCard
+                    visible: previewPane.r !== null && previewPane.r.kind === "deps"
+                    readonly property var m: root.deps.missing || []
+                    x: 4; y: 0
+                    width: parent.width - 8
+                    spacing: 6
+                    Text {
+                        text: depsCard.m.length ? depsCard.m.length + (depsCard.m.length === 1 ? " package missing" : " packages missing") : "all packages installed"
+                        color: depsCard.m.length ? root.depsRed : root.dimColor
+                        font.family: root.fontName; font.pixelSize: 14
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                    Text {
+                        text: "Glyph"
+                        color: "#ffffff"
+                        font.family: Settings.serif; font.pixelSize: 64
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                        lineHeightMode: Text.FixedHeight; lineHeight: 50
+                    }
+                    Item { width: 1; height: 2 }
+                    SectionRule { width: parent.width; text: "not working without them"; dim: root.dimColor; visible: depsCard.m.length > 0 }
+                    Repeater {
+                        model: depsCard.m
+                        Item {
+                            required property var modelData
+                            width: depsCard.width
+                            height: Math.max(dpk.implicitHeight, dwh.implicitHeight)
+                            Text {
+                                id: dpk
+                                text: "! " + parent.modelData.pkg + (parent.modelData.req ? "  (required)" : "")
+                                color: root.depsRed
+                                font.family: root.fontName; font.pixelSize: 15
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                            Text {
+                                id: dwh
+                                anchors.right: parent.right
+                                width: Math.max(0, parent.width - dpk.implicitWidth - 16)
+                                horizontalAlignment: Text.AlignRight
+                                wrapMode: Text.Wrap
+                                text: parent.modelData.what
+                                color: root.dimColor
+                                font.family: root.fontName; font.pixelSize: 13
+                                font.hintingPreference: Font.PreferFullHinting
+                                renderType: Text.NativeRendering
+                            }
+                        }
+                    }
+                    Item { width: 1; height: 4; visible: depsCard.m.length > 0 }
+                    SectionRule { width: parent.width; text: "install"; dim: root.dimColor; visible: depsCard.m.length > 0 }
+                    Text {
+                        visible: depsCard.m.length > 0
+                        width: parent.width
+                        wrapMode: Text.WrapAnywhere
+                        text: "$ " + root.deps.cmd
+                        color: "#ffffff"
+                        font.family: root.fontName; font.pixelSize: 15
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                    Item { width: 1; height: 6 }
+                    Text {
+                        text: depsCard.m.length ? "Enter: copy the command, then paste it into a terminal" : "type \"deps\" any time to check again"
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 13
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
                     }
                 }
                 // ---- обновление Glyph: заголовок как у словаря, ниже — что нового (коммиты с GitHub) ----

@@ -54,36 +54,14 @@ if [ ! -e "$src/shell.qml" ]; then
 fi
 
 # ---------- 1. dependencies ----------
-# command:package (Arch). Required: without them part of the shell does not work.
-req=(
-  qs:quickshell hyprctl:hyprland wpctl:wireplumber pw-play:pipewire pw-dump:pipewire pactl:libpulse
-  jq:jq wl-copy:wl-clipboard notify-send:libnotify python3:python flock:util-linux busctl:systemd
-  fuser:psmisc nmcli:networkmanager git:git
-)
-# optional: without them one feature is missing
-opt=(
-  grim:grim magick:imagemagick wf-recorder:wf-recorder   # screenshots and screen recording
-  cava:cava                                              # audio visualizer in the bar
-  wtype:wtype cliphist:cliphist                          # emoji typing and clipboard history in the launcher
-  bluetoothctl:bluez-utils                               # bluetooth in the bar (the daemon is the bluez package)
-  ffmpeg:ffmpeg                                          # tint from a video wallpaper (a frame of it)
-)
-fonts=("JetBrainsMono Nerd Font:ttf-jetbrains-mono-nerd")   # Terminus (TTF) ships in fonts/ and is installed below
-
-miss_req=() miss_opt=()
-for p in "${req[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_req+=("${p#*:}"); done
-for p in "${opt[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_opt+=("${p#*:}"); done
-python3 -c "import PIL" >/dev/null 2>&1 || miss_opt+=(python-pillow)   # tint from the wallpaper's colours
-for f in "${fonts[@]}"; do fc-list : family | grep -qiF "${f%%:*}" || miss_req+=("${f#*:}"); done
-# icon theme: without one, tray and app icons are not found
-ls /usr/share/icons/{Papirus,Papirus-Dark,breeze,breeze-dark,Adwaita}/index.theme >/dev/null 2>&1 \
-  || miss_opt+=(papirus-icon-theme)
-[ -e /usr/lib/xdg-desktop-portal-hyprland ] || command -v xdg-desktop-portal-hyprland >/dev/null 2>&1 \
-  || miss_req+=(xdg-desktop-portal-hyprland)
-mapfile -t miss_req < <(printf '%s\n' "${miss_req[@]}" | awk 'NF && !s[$0]++')
-mapfile -t miss_opt < <(printf '%s\n' "${miss_opt[@]}" | awk 'NF && !s[$0]++')
-
+# the list lives in common/deps.sh: the shell checks the same list on start and shows what is missing in the launcher
 say "== Dependencies"
+miss_req=() miss_opt=()
+while IFS='|' read -r lvl pkg what; do
+  [ -n "$pkg" ] || continue
+  if [ "$lvl" = req ]; then miss_req+=("$pkg"); else miss_opt+=("$pkg"); fi
+  printf '  missing %-28s %s\n' "$pkg" "($what)"
+done < <(bash "$src/common/deps.sh" list)
 if ((${#miss_req[@]} + ${#miss_opt[@]} == 0)); then
   echo "all present"
 else
