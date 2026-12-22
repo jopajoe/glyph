@@ -547,6 +547,7 @@ Scope {
                                 opacity: rp
                                 transform: Translate { x: Math.round(-12 * (1 - si.rp)) }
                                 Text {
+                                    id: siLabel
                                     x: si.cur ? 6 : 0
                                     Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                                     anchors.verticalCenter: parent.verticalCenter
@@ -557,12 +558,15 @@ Scope {
                                     font.hintingPreference: Font.PreferFullHinting
                                     renderType: Text.NativeRendering
                                 }
-                                Text {
-                                    anchors.right: parent.right; anchors.rightMargin: 4
-                                    anchors.verticalCenter: parent.verticalCenter
+                                Text {   // клавиша раздела: на линии текста названия, не у самого края
+                                    anchors.right: parent.right; anchors.rightMargin: 14
+                                    anchors.baseline: siLabel.baseline
                                     text: String(si.index + 1)
-                                    color: root.dimColor; opacity: si.cur ? 1 : 0.5
-                                    font.family: root.fontName; font.pixelSize: 12
+                                    color: si.cur ? "#ffffff" : root.dimColor; opacity: si.cur ? 0.9 : 0.45
+                                    Behavior on opacity { NumberAnimation { duration: 140 } }
+                                    font.family: root.fontName; font.pixelSize: 14
+                                    font.hintingPreference: Font.PreferFullHinting
+                                    renderType: Text.NativeRendering
                                 }
                                 MouseArea {
                                     id: siMa
