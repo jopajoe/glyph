@@ -187,7 +187,7 @@ Scope {
               dep: () => String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper" || String(Settings.fx("matugen")) === "on",
               tip: "found by itself (awww, swww, hyprpaper, swaybg, mpvpaper, waypaper, wpaperd, waywallen); type a path if not" },
             { kind: "ch", sect: "fx", key: "matugen", label: "matugen", opts: ["off", "on"],
-              tip: "the wallpaper's colour (video wallpapers too) goes to matugen, which paints apps by its templates in ~/.config/matugen" },
+              tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar; off brings back what you had. Needs matugen" },
             { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner brackets" },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1, tip: "2 = twice as fast, 0.5 = twice as slow" },
             hd("fonts"),

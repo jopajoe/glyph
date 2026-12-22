@@ -1,0 +1,2 @@
+Templates from https://github.com/InioX/matugen-themes (MIT, see LICENSE).
+kitty-colors.conf: without color232-255 (p10k uses 254/255 for the prompt).

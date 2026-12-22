@@ -23,10 +23,12 @@ Run it without sudo. It downloads the shell, installs missing packages, adds the
 ### All dependencies in one command (Arch)
 
 ```sh
-sudo pacman -S --needed git quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme
+sudo pacman -S --needed git quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme python-pillow ffmpeg matugen
 ```
 
 Everything is in the official repositories, no AUR needed. You can skip this: the installer checks the packages and offers to install missing ones.
+The shell checks the same list (`common/deps.sh`) on start: if something is missing, the launcher shows a red line at the top,
+what stops working without it, and Enter copies the `pacman` command.
 
 What each is for:
 
@@ -46,6 +48,8 @@ What each is for:
 | wtype, cliphist | typing symbols and clipboard history in the launcher |
 | bluez, bluez-utils | bluetooth in the bar |
 | papirus-icon-theme (or any full theme: breeze, Adwaita) | icons in the tray, launcher and notifications; without a theme, font glyphs are shown |
+| python-pillow, ffmpeg | bar / window tint from the wallpaper (ffmpeg: video wallpapers) |
+| matugen | kitty, GTK and Qt/KDE apps in the wallpaper's colours |
 
 **Heading font** "Pixelated Times New Roman" is not bundled: it has its own license.
 Without it, headings use a regular serif. For the look in the screenshots, install it yourself into `~/.local/share/fonts`.
@@ -110,6 +114,12 @@ Type `/` in the launcher for the list of prefixes.
   (kitty, foot, alacritty, wezterm, ghostty, konsole…).
 - Weather finds your city by IP (several services) or uses the city set in Settings → Weather; the forecast comes from open-meteo.com.
 - GPU in the bar: NVIDIA (nvidia-smi) and AMD. On Intel there is no GPU button.
+- Tint from the wallpaper (Look → tint → wallpaper): the wallpaper is found by itself (awww/swww, hyprpaper, swaybg,
+  mpvpaper, waypaper, wpaperd, waywallen / Wallpaper Engine, video too), or set a file by hand.
+- matugen (Look → windows → matugen): paints kitty, GTK and Qt/KDE apps in the wallpaper's colours, light/dark like the bar.
+  If you have no `~/.config/matugen/config.toml`, Glyph puts its own (templates from matugen-themes) and saves your
+  kitty theme, Kvantum theme, KDE colour scheme and GTK colour scheme; turning it off brings them back.
+  Your own matugen config is never touched: Glyph only gives it the wallpaper colour.
 
 ## Updates
 

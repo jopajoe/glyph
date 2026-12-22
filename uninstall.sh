@@ -64,7 +64,13 @@ if [ -e "$xdph" ] && grep -q 'quickshell/sharepicker/pick.sh' "$xdph"; then
   systemctl --user try-restart xdg-desktop-portal-hyprland.service 2>/dev/null || true
 fi
 
-# ---------- 3. small files the installer and the shell put around ----------
+# ---------- 3. app themes: matugen set up by Glyph -> back to what was before ----------
+if [ -x "$dst/matugen/glyph-matugen.sh" ] && [ "$(sh "$dst/matugen/glyph-matugen.sh" status)" = glyph ]; then
+  sh "$dst/matugen/glyph-matugen.sh" off >/dev/null && echo "app themes (kitty, GTK, Qt) restored to what they were before matugen"
+fi
+rm -rf "$state/glyph/matugen-backup"; rmdir "$state/glyph" 2>/dev/null || true
+
+# ---------- 4. small files the installer and the shell put around ----------
 say "== Files"
 rm -f "$data/applications/glyph-settings.desktop"
 if [ -d "$data/fonts/glyph" ]; then
@@ -77,7 +83,7 @@ shopt -u nullglob
 if ((${#st[@]})); then rm -rf "${st[@]}"; echo "removed saved state (${#st[@]} files: history, theme, screen time...)"; fi
 if [ -d "$data/glyph" ] && ask "Remove the AI chat Python SDK ($data/glyph)?"; then rm -rf "$data/glyph"; echo "removed"; fi
 
-# ---------- 4. the shell itself ----------
+# ---------- 5. the shell itself ----------
 say "== Shell folder"
 if ((is_glyph)); then
   if [ -e "$dst/settings.json" ] || [ -d "$dst/secrets" ]; then

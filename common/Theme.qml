@@ -171,9 +171,14 @@ Singleton {
         if (!theme.matugenKey || theme.matugenKey === theme.matugenDone) return;
         if (matugenProc.running) { restart(); return; }
         theme.matugenDone = theme.matugenKey;
-        matugenProc.command = ["matugen", "color", "hex", theme.wallHex, "-m", theme.light ? "light" : "dark", "-q"];
+        // сначала наш конфиг с шаблонами (если своего у человека нет; бэкап «как было» — один раз), потом matugen
+        matugenProc.command = ["sh", "-c", 'command -v matugen >/dev/null || exit 0; "$1" on >/dev/null; exec matugen color hex "$2" -m "$3" -q',
+                               "sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.wallHex, theme.light ? "light" : "dark"];
         matugenProc.running = true;
     } }
+    // выключили — вернуть темы приложений как было до matugen (только если конфиг ставил Glyph)
+    onMatugenOnChanged: if (ready && !matugenOn) { matugenDone = ""; matugenOff.running = true; }
+    Process { id: matugenOff; command: ["sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", "off"] }
     Process { id: matugenProc; stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
 
     readonly property var barTint: tintOf("bar")
@@ -313,6 +318,7 @@ Singleton {
         loadHours(hoursFile.text());
         fromL = toL = wantLight ? 1 : 0;   // при старте — без анимации
         ready = true;
+        matugenTimer.restart();   // при запуске — по текущим обоям (если matugen включён)
     }
     onWantLightChanged: {
         if (!ready) return;
