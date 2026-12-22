@@ -66,9 +66,29 @@ EOF
     # Kvantum: тема matugen
     if [ -d "$conf/Kvantum" ] || [ "${QT_STYLE_OVERRIDE:-}" = kvantum ]; then
         mkdir -p "$conf/Kvantum"
-        printf '[General]\ntheme=matugen\n' > "$conf/Kvantum/kvantum.kvconfig"
+        [ -f "$conf/Kvantum/kvantum.kvconfig" ] && grep -q "^theme=matugen" "$conf/Kvantum/kvantum.kvconfig" \
+            || printf '[General]\ntheme=matugen\n' > "$conf/Kvantum/kvantum.kvconfig"
     fi
     echo glyph ;;
+skip)  # skip dark|light "app1 app2": этим программам — не цвета обоев, а своя тема Kvantum (тёмная — твоя прежняя, светлая — KvAdapta)
+    ours || exit 0
+    [ -f "$conf/Kvantum/kvantum.kvconfig" ] || exit 0
+    mode=${2:-dark}; apps=$(printf '%s' "$3" | tr ', ' '\n\n' | grep -v '^$' | paste -sd, -)
+    own=$(sed -n 's/^theme=//p' "$B/kvantum.kvconfig" 2>/dev/null | head -n1)
+    # прежняя тема светлая или тёмная — по цвету окна в её kvconfig
+    kvc=""; for d in "$conf/Kvantum/$own" "/usr/share/Kvantum/$own"; do [ -f "$d/$own.kvconfig" ] && { kvc="$d/$own.kvconfig"; break; }; done
+    wc=$(sed -n 's/^window.color=#\?\([0-9a-fA-F]\{6\}\).*/\1/p' "$kvc" 2>/dev/null | head -n1)
+    ownDark=1
+    if [ -n "$wc" ]; then
+        l=$(( (0x${wc%????} * 2126 + 0x$(printf '%s' "$wc" | cut -c3-4) * 7152 + 0x${wc#????} * 722) / 10000 ))
+        [ "$l" -gt 128 ] && ownDark=0
+    fi
+    if [ "$mode" = light ]; then t=$([ "$ownDark" = 0 ] && [ -n "$own" ] && echo "$own" || echo KvAdapta)
+    else t=$([ "$ownDark" = 1 ] && [ -n "$own" ] && echo "$own" || echo KvAdaptaDark); fi
+    f="$conf/Kvantum/kvantum.kvconfig"
+    { printf '[General]\ntheme=matugen\n'; [ -n "$apps" ] && printf '\n[Applications]\n%s=%s\n' "$t" "$apps"; } > "$f.tmp"
+    cmp -s "$f.tmp" "$f" && rm -f "$f.tmp" || mv "$f.tmp" "$f"
+    ;;
 off)
     ours || { echo "not ours: nothing to undo"; exit 0; }
     if [ -d "$B" ]; then

@@ -164,7 +164,7 @@ Singleton {
     readonly property bool matugenOn: String(Settings.fx("matugen")) === "on"
     readonly property string wallHex: wall.ok ? hex(Qt.hsla(wall.hue / 360, wall.sat, wall.l !== undefined ? wall.l : 0.5, 1)) : ""
     function hex(c) { const h = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0"); return "#" + h(c.r) + h(c.g) + h(c.b); }
-    readonly property string matugenKey: matugenOn && wallHex ? wallHex + "|" + (light ? "light" : "dark") : ""
+    readonly property string matugenKey: matugenOn && wallHex ? wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
     Timer { id: matugenTimer; interval: 1500; onTriggered: {
@@ -172,8 +172,10 @@ Singleton {
         if (matugenProc.running) { restart(); return; }
         theme.matugenDone = theme.matugenKey;
         // сначала наш конфиг с шаблонами (если своего у человека нет; бэкап «как было» — один раз), потом matugen
-        matugenProc.command = ["sh", "-c", 'command -v matugen >/dev/null || exit 0; "$1" on >/dev/null; exec matugen color hex "$2" -m "$3" -q',
-                               "sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.wallHex, theme.light ? "light" : "dark"];
+        // программы из «matugen: skip» — без цветов обоев: своя тема Kvantum, только светлая/тёмная
+        matugenProc.command = ["sh", "-c", 'command -v matugen >/dev/null || exit 0; "$1" on >/dev/null; "$1" skip "$3" "$4"; exec matugen color hex "$2" -m "$3" -q',
+                               "sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.wallHex, theme.light ? "light" : "dark",
+                               String(Settings.fx("matugenSkip") || "")];
         matugenProc.running = true;
     } }
     // выключили — вернуть темы приложений как было до matugen (только если конфиг ставил Glyph)
