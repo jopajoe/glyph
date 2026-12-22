@@ -118,16 +118,65 @@ Singleton {
     function tintOf(p) {
         const num = (k, d) => { const v = Number(Settings.fx(p + k)); return isFinite(v) ? v : d; };
         const t = String(Settings.fx(p + "Tint"));
-        const hue = t === "custom" ? ((num("TintHue", 0) % 360) + 360) % 360 : tintHues[t] !== undefined ? tintHues[t] : -1;
+        const fromWall = t === "wallpaper";
+        const hue = t === "custom" ? ((num("TintHue", 0) % 360) + 360) % 360
+                  : fromWall ? (wall.ok ? wall.hue : -1)
+                  : tintHues[t] !== undefined ? tintHues[t] : -1;
         const on = hue >= 0;
-        const pos = Math.max(0, Math.min(1, num("TintL", 0.25))), sat = Math.max(0, Math.min(1, num("TintSat", 0.75)));
+        const pos = Math.max(0, Math.min(1, num("TintL", 0.25)));
+        // по обоям: насыщенность — как у обоев, ползунок её усиливает (0.5 — ровно как на обоях)
+        const sat = fromWall ? Math.min(1, wall.sat * 2 * Math.max(0, Math.min(1, num("TintSat", 0.75))))
+                             : Math.max(0, Math.min(1, num("TintSat", 0.75)));
         const L = pos < 0.5 ? pos * 0.6 : 0.65 + (pos - 0.5) * 0.6;
         const light = on && pos >= 0.5;                                   // к какой теме цвет относится
         const pick = Qt.hsla(Math.max(0, hue) / 360, sat, L, 1);          // как выглядит в своей теме
         // что рисует QML (тёмная сторона пары); без оттенка — чёрный
         const rgb = !on ? Qt.rgba(0, 0, 0, 1) : light ? Qt.hsla(pick.hslHue, pick.hslSaturation, 1 - Math.pow(L, 1 / 1.8), 1) : pick;
-        return { on: on, light: light, rgb: rgb };
+        return { on: on, light: light, rgb: rgb, hue: Math.max(0, hue), sat: on ? sat : 0 };
     }
+
+    // ---- оттенок по обоям: common/wallcolors.py находит обои (awww/swww, hyprpaper, swaybg, mpvpaper,
+    // waypaper, wpaperd, waywallen / Wallpaper Engine), у видео берёт кадр, считает преобладающий цвет ----
+    property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
+    readonly property bool wallWanted: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
+    Process {
+        id: wallProc
+        command: ["python3", Quickshell.shellDir + "/common/wallcolors.py", "scan"]
+                 .concat(String(Settings.fx("wallFile") || "") ? ["--file", String(Settings.fx("wallFile"))] : [])
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const d = JSON.parse(text);
+                    if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
+                    if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat) theme.wall = d;
+                } catch (e) {}
+            }
+        }
+    }
+    // обои могут смениться в любой момент: раз в 20 с (пока путь тот же — без ffmpeg, из кеша)
+    Timer { interval: 20000; running: theme.wallWanted; repeat: true; triggeredOnStart: true; onTriggered: wallProc.running = true }
+    readonly property string wallFileSet: String(Settings.fx("wallFile") || "")
+    onWallFileSetChanged: if (wallWanted) wallKick.restart()
+    Timer { id: wallKick; interval: 300; onTriggered: wallProc.running = true }
+
+    // ---- тема для приложений: цвета окон (оттенок) -> kitty и GTK (common/wallcolors.py apply) ----
+    readonly property string appsTargets: ({ "kitty": "kitty", "gtk": "gtk", "kitty + gtk": "kitty,gtk" })[String(Settings.fx("themeApps"))] || ""
+    function hex(c) { const h = v => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0"); return "#" + h(c.r) + h(c.g) + h(c.b); }
+    // фон окон, каким его видно в текущей теме (в светлой — после шейдера)
+    readonly property color appsBg: !light ? winTintRgb
+        : Qt.hsla(Math.max(0, winTintRgb.hslHue), winTintRgb.hslSaturation, Math.pow(1 - winTintRgb.hslLightness, 1.8), 1)
+    readonly property string appsKey: appsTargets + "|" + hex(appsBg) + "|" + winTint.hue + "|" + winTint.sat.toFixed(3) + "|" + light
+    property string appsDone: ""
+    onAppsKeyChanged: if (ready) appsTimer.restart()
+    Timer { id: appsTimer; interval: 1200; onTriggered: theme.applyApps() }   // ползунки тянут — не дёргать kitty каждый шаг
+    function applyApps() {
+        if (appsKey === appsDone || appsProc.running) { if (appsProc.running) appsTimer.restart(); return; }
+        appsDone = appsKey;
+        appsProc.command = ["python3", Quickshell.shellDir + "/common/wallcolors.py", "apply", "--targets", appsTargets,
+                            "--bg", hex(appsBg), "--hue", String(winTint.hue), "--sat", String(winTint.sat)].concat(light ? ["--light"] : []);
+        appsProc.running = true;
+    }
+    Process { id: appsProc }
     readonly property var barTint: tintOf("bar")
     readonly property var winTint: String(Settings.fx("winTint")) === "same as bar" ? barTint : tintOf("win")
     readonly property bool barTinted: barTint.on
@@ -265,6 +314,7 @@ Singleton {
         loadHours(hoursFile.text());
         fromL = toL = wantLight ? 1 : 0;   // при старте — без анимации
         ready = true;
+        appsTimer.restart();   // тема для приложений — по текущим цветам (или убрать, если выключена)
     }
     onWantLightChanged: {
         if (!ready) return;

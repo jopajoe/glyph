@@ -66,12 +66,14 @@ opt=(
   cava:cava                                              # audio visualizer in the bar
   wtype:wtype cliphist:cliphist                          # emoji typing and clipboard history in the launcher
   bluetoothctl:bluez-utils                               # bluetooth in the bar (the daemon is the bluez package)
+  ffmpeg:ffmpeg                                          # tint from a video wallpaper (a frame of it)
 )
 fonts=("JetBrainsMono Nerd Font:ttf-jetbrains-mono-nerd")   # Terminus (TTF) ships in fonts/ and is installed below
 
 miss_req=() miss_opt=()
 for p in "${req[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_req+=("${p#*:}"); done
 for p in "${opt[@]}"; do command -v "${p%%:*}" >/dev/null 2>&1 || miss_opt+=("${p#*:}"); done
+python3 -c "import PIL" >/dev/null 2>&1 || miss_opt+=(python-pillow)   # tint from the wallpaper's colours
 for f in "${fonts[@]}"; do fc-list : family | grep -qiF "${f%%:*}" || miss_req+=("${f#*:}"); done
 # icon theme: without one, tray and app icons are not found
 ls /usr/share/icons/{Papirus,Papirus-Dark,breeze,breeze-dark,Adwaita}/index.theme >/dev/null 2>&1 \
