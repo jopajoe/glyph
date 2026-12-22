@@ -494,19 +494,28 @@ Scope {
                     PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
                 }
             }
-            // заголовок висит на линии рамки: над рамкой фона нет — даём ему свою подложку
-            Rectangle {
-                x: titleTag.x - 3
-                y: titleTag.y
-                width: titleTag.width + 6
-                height: -titleTag.y
-                color: root.bgColor
-            }
-            Label {
-                id: titleTag
-                x: 24
-                y: -height / 2
-                text: root.scramble("[ WINDOWS " + root.list.length + " ]", root.reveal)
+            // заголовок — вне обрезки окна: при разворачивании (roll) окно режется по своему краю,
+            // а заголовок висит над ним на линии рамки (как у лаунчера)
+            Item {
+                parent: box.parent
+                x: box.x; y: box.y; z: box.z + 5
+                width: box.width; height: box.height
+                opacity: box.opacity; visible: box.visible
+                // заголовок висит на линии рамки: над рамкой фона нет — даём ему свою подложку
+                Rectangle {
+                    x: titleTag.x - 3
+                    y: titleTag.y
+                    width: titleTag.width + 6
+                    height: -titleTag.y
+                    topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
+                    color: root.bgColor
+                }
+                Label {
+                    id: titleTag
+                    x: 24
+                    y: -height / 2
+                    text: root.scramble("[ WINDOWS " + root.list.length + " ]", root.reveal)
+                }
             }
 
             // ---- строка поиска ----

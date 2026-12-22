@@ -302,25 +302,34 @@ Scope {
                 }
             }
 
-            // заголовок на линии — как «[ RUN ]» у лаунчера: 16 px и своя подложка над рамкой
-            Rectangle {
-                x: titleTag.x - 3
-                y: titleTag.y
-                z: 2
-                width: titleTag.width + 6
-                height: -titleTag.y
-                color: Theme.bg(0.6)
-            }
-            Text {
-                id: titleTag
-                x: frame.tx0 + 3
-                y: -Math.round(implicitHeight / 2)
-                z: 3
-                text: Fx.scramble("[ " + (root.step ? "AI SETUP" : "AI  " + root.provLabel).toUpperCase() + " ]", root.rv, "aiTag")
-                color: root.fgColor
-                font.family: root.fontName; font.pixelSize: 16; font.bold: true
-                font.hintingPreference: Font.PreferFullHinting
-                renderType: Text.NativeRendering
+            // заголовок — вне обрезки окна: при разворачивании (roll) окно режется по своему краю,
+            // а заголовок висит над ним на линии рамки (как у лаунчера)
+            Item {
+                parent: panel.parent
+                x: panel.x; y: panel.y; z: panel.z + 5
+                width: panel.width; height: panel.height
+                opacity: panel.opacity; visible: panel.visible
+                // заголовок на линии — как «[ RUN ]» у лаунчера: 16 px и своя подложка над рамкой
+                Rectangle {
+                    x: titleTag.x - 3
+                    y: titleTag.y
+                    z: 2
+                    width: titleTag.width + 6
+                    height: -titleTag.y
+                    topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
+                    color: Theme.bg(0.6)
+                }
+                Text {
+                    id: titleTag
+                    x: frame.tx0 + 3
+                    y: -Math.round(implicitHeight / 2)
+                    z: 3
+                    text: Fx.scramble("[ " + (root.step ? "AI SETUP" : "AI  " + root.provLabel).toUpperCase() + " ]", root.rv, "aiTag")
+                    color: root.fgColor
+                    font.family: root.fontName; font.pixelSize: 16; font.bold: true
+                    font.hintingPreference: Font.PreferFullHinting
+                    renderType: Text.NativeRendering
+                }
             }
 
             // поле ввода сверху, как у словаря: «>» + жирный Terminus 24

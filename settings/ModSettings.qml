@@ -617,6 +617,7 @@ Scope {
                     visible: root.tui
                     x: tTitle.x - 3; y: tTitle.y
                     width: tTitle.width + 6; height: -tTitle.y
+                    topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
                     color: Theme.bg(0.6)
                 }
                 Text {   // заголовок на верхней линии рамки
@@ -624,7 +625,7 @@ Scope {
                     visible: root.tui
                     x: tframe.tx0 + 3
                     y: -Math.round(implicitHeight / 2)
-                    text: root.scr(" glyph · settings ", root.rv)
+                    text: root.scr("[ GLYPH · SETTINGS ]", root.rv)
                     color: root.fgColor
                     font.family: root.fontName; font.pixelSize: root.fs; font.bold: true
                 }

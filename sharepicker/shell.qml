@@ -164,6 +164,7 @@ ShellRoot {
                 y: titleTag.y
                 width: titleTag.width + 6
                 height: -titleTag.y
+                topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
                 color: root.bgColor
             }
             Label {

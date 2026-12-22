@@ -2255,14 +2255,16 @@ Scope {
                     y: titleTag.y
                     width: titleTag.width + 6
                     height: -titleTag.y
+                    topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
                     color: Theme.bg(0.6)
                 }
                 Label {
                     id: titleTag
                     x: box.pad
                     y: -height / 2
-                    text: root.flash ? (root.tui ? " " + root.flash + " " : "[ " + root.flash.toUpperCase() + " ]")
-                        : root.tui ? root.scramble(" glyph · " + root.modeName + " ", root.reveal) : root.scramble(root.modeTitle, root.reveal)
+                    // в скобках, как у меню бара (словарь и т.д.)
+                    text: root.flash ? "[ " + root.flash.toUpperCase() + " ]"
+                        : root.tui ? root.scramble("[ GLYPH · " + root.modeName.toUpperCase() + " ]", root.reveal) : root.scramble(root.modeTitle, root.reveal)
                 }
             }
 

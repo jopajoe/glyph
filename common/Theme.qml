@@ -215,7 +215,7 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const objs = this.text.split(/\n(?=\{)/).map(t => { try { return JSON.parse(t); } catch (e) { return null; } });
-                if (objs[0] && objs[0].int !== undefined) theme.hyprRounding = Math.max(0, objs[0].int);
+                if (objs[0] && objs[0].int !== undefined) theme.hyprRounding = Math.max(0, Math.min(15, objs[0].int));   // больше 15 ломает края окон и рамок
                 if (objs[1] && objs[1].float !== undefined) theme.hyprRoundPower = Math.max(1, objs[1].float);
             }
         }
