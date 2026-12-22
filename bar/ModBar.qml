@@ -1018,12 +1018,15 @@ Scope {
     // это лучший словарь: все значения, разговорные тоже («прикол» — joke, punch line; не «Funny», как у Google)
     function dictWiktKey(c) { return ({ sr: "sh", "zh-cn": "zh" })[c] || (/^[a-z]{2,3}$/.test(c) && c !== "en" ? c : ""); }
     function dictWiktClean(h) {
-        return String(h || "").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, "\"")
+        // <style>/<script> — вместе с содержимым (Викисловарь вставляет CSS прямо в толкование), потом теги
+        return String(h || "").replace(/<(style|script)\b[\s\S]*?<\/\1>/gi, "").replace(/<[^>]+>/g, "")
+            .replace(/(\.mw-[\w-]+[^{}]*)?\{[^{}]*\}/g, "")   // CSS, если тег уже срезан
+            .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, "\"")
             .replace(/&#0?39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
     }
     // короткий вариант из толкования: без помет в скобках, до «;» («(colloquial) joke, gag; prank» -> «joke, gag»)
     function dictWiktGloss(t) {
-        let g = String(t).replace(/^(\([^)]*\)\s*)+/, "").split(/;|:/)[0].trim();
+        let g = String(t).replace(/^(\([^)]*\)\s*)+/, "").replace(/\s*\[[^\]]*\]/g, "").split(/;|:/)[0].trim();   // и без «[with над …]»
         if (g.length > 32) g = g.split(",")[0].trim();
         return g.replace(/[.]$/, "");
     }
