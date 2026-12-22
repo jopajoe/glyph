@@ -421,8 +421,9 @@ Scope {
                 id: panel
                 width: 900
                 readonly property int sideW: 250
-                // высота — по выбранному разделу, при смене раздела плавно перетекает; верх окна стоит на месте
-                readonly property real wantH: Math.min(win.height - 80, root.sectH(root.sect))
+                // высота постоянная (по колонке разделов): окно не растёт и не скачет при смене раздела,
+                // длинный раздел проматывается колесом / полосой справа
+                readonly property real wantH: Math.min(win.height - 80, root.sideH)
                 property real fullH: wantH
                 Behavior on fullH { enabled: root.p >= 1; NumberAnimation { duration: Fx.ms(260); easing.type: Easing.OutCubic } }
                 height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
@@ -1069,7 +1070,7 @@ Scope {
                     y: flick.y
                     width: 12
                     height: flick.height
-                    opacity: need ? (hot || flick.moving || sbFlash.running ? 1 : 0.55) * root.sp : 0
+                    opacity: need ? (hot || flick.moving || sbFlash.running ? 1 : 0.8) * root.sp : 0
                     Behavior on opacity { NumberAnimation { duration: 200 } }
                     visible: opacity > 0.01
                     // крутанули колесом / сменили строку — полоса ненадолго ярче
