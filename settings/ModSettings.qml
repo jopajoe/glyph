@@ -227,7 +227,7 @@ Scope {
     readonly property var rows: sections[sect].rows
     function sectY(i) { return i * 40; }
     // высоты: строка 30, подзаголовок 34; окно — по разделу (не ниже колонки слева)
-    function rowH(r) { return r.kind === "hd" ? 34 : 30; }
+    function rowH(r) { return r.kind === "hd" ? 48 : 30; }   // подзаголовок крупный (serif 32) — выше строки
     function bodyH(i) { return sections[i].rows.reduce((a, r) => a + rowH(r), 0); }
     // вид «TUI» (Look → windows → style, общий с лаунчером): моноширинные разделы, заголовок строкой,
     // рамка со скруглением как у окон Hyprland, статусная строка с клавишами внизу
@@ -778,11 +778,14 @@ Scope {
                                 Text {
                                     id: hdTag
                                     visible: row.isHead
-                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 4
+                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 2
                                     x: 8
                                     text: row.isHead ? root.scr(row.r.label, row.rp) : ""
-                                    color: root.dimColor
-                                    font.family: root.fontName; font.pixelSize: 12
+                                    color: "#ffffff"
+                                    // пиксельный serif, как заголовки, но вдвое меньше главного (64): чёткий на кратных 16
+                                    font.family: root.serif; font.pixelSize: 32
+                                    font.hintingPreference: Font.PreferFullHinting
+                                    renderType: Text.NativeRendering
                                 }
                                 Rectangle {
                                     visible: row.isHead
