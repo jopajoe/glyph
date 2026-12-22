@@ -124,11 +124,13 @@ Singleton {
                   : tintHues[t] !== undefined ? tintHues[t] : -1;
         const on = hue >= 0;
         const pos = Math.max(0, Math.min(1, num("TintL", 0.25)));
-        // по обоям: насыщенность — как у обоев, ползунок её усиливает (0.5 — ровно как на обоях)
-        const sat = fromWall ? Math.min(1, wall.sat * 2 * Math.max(0, Math.min(1, num("TintSat", 0.75))))
-                             : Math.max(0, Math.min(1, num("TintSat", 0.75)));
-        const L = pos < 0.5 ? pos * 0.6 : 0.65 + (pos - 0.5) * 0.6;
-        const light = on && pos >= 0.5;                                   // к какой теме цвет относится
+        const sp = Math.max(0, Math.min(1, num("TintSat", 0.75)));
+        // по обоям — сам цвет обоев (оттенок, насыщенность, яркость); ползунки сдвигают его, 0.5 — ровно как на обоях
+        const wl = wall.l !== undefined ? wall.l : 0.25;
+        const sat = fromWall ? Math.min(1, wall.sat * 2 * sp) : sp;
+        const L = fromWall ? Math.max(0.02, Math.min(0.97, wl + (pos - 0.5) * 0.6))
+                : pos < 0.5 ? pos * 0.6 : 0.65 + (pos - 0.5) * 0.6;
+        const light = on && (fromWall ? L >= 0.5 : pos >= 0.5);           // к какой теме цвет относится
         const pick = Qt.hsla(Math.max(0, hue) / 360, sat, L, 1);          // как выглядит в своей теме
         // что рисует QML (тёмная сторона пары); без оттенка — чёрный
         const rgb = !on ? Qt.rgba(0, 0, 0, 1) : light ? Qt.hsla(pick.hslHue, pick.hslSaturation, 1 - Math.pow(L, 1 / 1.8), 1) : pick;

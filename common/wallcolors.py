@@ -188,8 +188,13 @@ def palette(im):
     best = max(cols, key=score)
     if score(best) < 0.03:   # обои серые: оттенок есть, но насыщенность почти ноль
         best = max(cols, key=lambda c: c["share"])
+    # цвет — не одна плашка, а все близкие по оттенку (±25°, не серые): их средние яркость и насыщенность
+    near = [c for c in cols if c["s"] > 0.25 and abs(((c["h"] - best["h"] + 540) % 360) - 180) <= 25] or [best]
+    w = sum(c["share"] for c in near)
+    l = sum(c["l"] * c["share"] for c in near) / w
+    s = sum(c["s"] * c["share"] for c in near) / w
     avg_l = sum(c["l"] * c["share"] for c in cols)
-    return {"hue": round(best["h"]) % 360, "sat": round(min(1.0, best["s"]), 3),
+    return {"hue": round(best["h"]) % 360, "sat": round(min(1.0, s), 3), "l": round(l, 3),
             "light": round(avg_l, 3), "colors": [c["hex"] for c in cols]}
 
 
@@ -207,7 +212,7 @@ def scan(override):
     try:
         with open(cf) as f:
             c = json.load(f)
-        if c.get("key") == key:
+        if c.get("key") == key and "l" in c:
             return c
     except Exception:
         pass
