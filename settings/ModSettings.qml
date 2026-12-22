@@ -747,11 +747,19 @@ Scope {
                     boundsBehavior: Flickable.StopAtBounds
                     // выбранная строка всегда в кадре
                     function ensure(it) { if (it) ensureY(it.y, it.height); }
+                    // плавно — только сама подкрутка к выбранной строке; колесо и полоса двигают напрямую
+                    // (Behavior на contentY спорил с прокруткой Flickable: полоса и строки расходились)
                     function ensureY(y, h) {
-                        if (y < contentY) contentY = y;
-                        else if (y + h > contentY + height) contentY = y + h - height;
+                        const max = Math.max(0, contentHeight - height);
+                        let to = contentY;
+                        if (y < contentY) to = y;
+                        else if (y + h > contentY + height) to = y + h - height;
+                        to = Math.max(0, Math.min(max, to));
+                        if (to === contentY) return;
+                        ensureAnim.stop(); ensureAnim.to = to; ensureAnim.start();
                     }
-                    Behavior on contentY { enabled: !sbMa.pressed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }   // тянут полосу — без задержки
+                    NumberAnimation { id: ensureAnim; target: flick; property: "contentY"; duration: 160; easing.type: Easing.OutCubic }
+                    onMovementStarted: ensureAnim.stop()
 
                     Column {
                         id: body
@@ -1089,8 +1097,10 @@ Scope {
                     // крутанули колесом / сменили строку — полоса ненадолго ярче
                     Connections { target: flick; function onContentYChanged() { sbFlash.restart(); } }
                     Timer { id: sbFlash; interval: 700 }
-                    readonly property real thumbH: Math.max(24, height * flick.height / Math.max(1, flick.contentHeight))
-                    readonly property real thumbY: need ? (height - thumbH) * Math.max(0, Math.min(1, flick.contentY / over)) : 0
+                    readonly property real thumbH: Math.max(24, height * Math.min(1, flick.visibleArea.heightRatio))
+                    // доля прокрутки — по самому Flickable: 0 вверху, 1 — упёрлись в низ
+                    readonly property real frac: need ? Math.max(0, Math.min(1, flick.contentY / over)) : 0
+                    readonly property real thumbY: (height - thumbH) * frac
                     Rectangle {   // дорожка
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: 1; height: parent.height
@@ -1119,6 +1129,7 @@ Scope {
                         property real grab: -1       // где схватили ползунок (px от его верха); -1 — клик мимо
                         function toY(my) {
                             const f = (my - 4 - grab) / Math.max(1, sbar.height - sbar.thumbH);
+                            ensureAnim.stop();
                             flick.contentY = Math.max(0, Math.min(1, f)) * sbar.over;
                         }
                         onPressed: m => {
