@@ -42,6 +42,9 @@ apply)
                   | jq -R 'split("\t") | {t: (.[0] | tonumber), s: (.[1:] | join("\t"))}' | jq -sc .)
             printf '{"from":"%s","to":"%s","t":%s,"log":%s}\n' "$old" "$new" "$(date +%s)" "${log:-[]}" > "$st/glyph-updated.json"
         fi
+        # новые ярлыки Glyph в лаунчере (Glyph settings, Keybinds…) — как ставит install.sh
+        apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
+        [ -d applications ] && mkdir -p "$apps" && cp applications/*.desktop "$apps"/ 2>/dev/null
         echo; echo "done, restarting the shell"
         pkill -x qs
     else

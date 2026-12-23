@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Keybinds
+Comment=All Hyprland keybinds and what they do
+Exec=qs ipc call keybinds open
+Icon=preferences-desktop-keyboard-shortcuts
+Terminal=false
+Categories=Settings;
+Keywords=keybinds;binds;hotkeys;shortcuts;keys;hyprland;glyph;бинды;горячие клавиши;

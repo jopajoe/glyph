@@ -72,7 +72,7 @@ rm -rf "$state/glyph/matugen-backup"; rmdir "$state/glyph" 2>/dev/null || true
 
 # ---------- 4. small files the installer and the shell put around ----------
 say "== Files"
-rm -f "$data/applications/glyph-settings.desktop"
+rm -f "$data"/applications/glyph-*.desktop
 if [ -d "$data/fonts/glyph" ]; then
   rm -rf "$data/fonts/glyph"; fc-cache -f >/dev/null 2>&1 || true; echo "removed the Terminus (TTF) font copy"
 fi

@@ -104,10 +104,10 @@ Packages stay installed.
 | Print | screenshot, screen recording |
 
 Type `/` in the launcher for the list of prefixes.
-`!` lists your Hyprland keybinds with what each one does (Enter runs it). The list comes from `hyprctl binds`;
-the meaning is worked out from the action in your config (`hyprland.lua` or `hyprland.conf`): a bind's own
-description (`bindd`, `description = "…"`) wins, then a built-in rule for the action, then the comment at the end of
-the line. Session exit, sleep, screen power and mouse binds are listed but not run from the launcher.
+The "Keybinds" app (Super+R → keybinds) lists all your Hyprland keybinds and what each one does, with a filter
+and scrolling. The list comes from `hyprctl binds`, so a new bind shows up right away; the meaning is worked out from
+the action in your config (`hyprland.lua` or `hyprland.conf`): a bind's own description (`bindd`,
+`description = "…"`) wins, then a built-in rule for the action, then the comment at the end of the line.
 
 ## Settings
 

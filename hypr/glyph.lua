@@ -27,7 +27,7 @@ end)
 -- blur under the shell's panels
 hl.layer_rule({
     name = "glyph-blur",
-    match = {namespace = "qs-bar|qs-bar-menu|qs-bar-lyrics|qs-bar-edge|qs-notifications|qs-layout-osd|qs-layout-plate|qs-launcher|qs-desk-cards|qs-sharepicker|qs-windows|qs-settings|qs-ai|volume-osd"},
+    match = {namespace = "qs-bar|qs-bar-menu|qs-bar-lyrics|qs-bar-edge|qs-notifications|qs-layout-osd|qs-layout-plate|qs-launcher|qs-desk-cards|qs-sharepicker|qs-windows|qs-settings|qs-ai|qs-keybinds|volume-osd"},
     blur = true,
     ignore_alpha = 0.3,
     blur_popups = true,
@@ -35,7 +35,7 @@ hl.layer_rule({
 -- these windows animate themselves (otherwise they "blink" when closing)
 hl.layer_rule({
     name = "glyph-noanim",
-    match = {namespace = "qs-settings|qs-ai"},
+    match = {namespace = "qs-settings|qs-ai|qs-keybinds"},
     no_anim = true,
 })
 -- screenshot, screen-share picker and launcher overlays: fade only

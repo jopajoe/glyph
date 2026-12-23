@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Бинды Hyprland с описаниями — для лаунчера (режим «!»).
+"""Бинды Hyprland с описаниями — для окна Keybinds (keybinds/ModKeybinds.qml).
 
 Список берём у самого Hyprland (hyprctl binds -j): он полный и ровно такой, какой сейчас работает.
 Что бинд делает, Hyprland с Lua-конфигом не говорит (вместо команды — номер), поэтому читаем и конфиг
@@ -472,6 +472,28 @@ def conf_describe(disp, arg):
 
 
 # ---------------- сборка ----------------
+GROUPS = ["apps", "Glyph", "windows", "layout", "workspaces", "media & system", "other"]
+
+
+def group_of(desc, cmd):
+    d = desc.lower()
+    if d.startswith("glyph:"):
+        return "Glyph"
+    if d.startswith(("open ", "run ")):
+        return "apps"
+    if d.startswith("pin window"):
+        return "windows"
+    if "workspace" in d or "scratchpad" in d:
+        return "workspaces"
+    if re.search(r"layout|split|column", d):
+        return "layout"
+    if re.search(r"volume|mute|brightness|media:|\bscreen\b|log out|screenshot|zoom|sound|microphone|suspend|reboot|poweroff|lock", d):
+        return "media & system"
+    if re.search(r"window|focus|floating|fullscreen|pin|pseudotile|swap", d):
+        return "windows"
+    return "other"
+
+
 def pick_desc(rule, comment):
     """правило уверено — его фраза (комментарии в конфигах часто заметки: «dwindle only»), иначе комментарий"""
     if not rule.startswith(WEAK):
@@ -547,7 +569,8 @@ def main():
         if re.search(r"\bexit\b|hyprshutdown|poweroff|reboot|suspend|hibernate|dpms|\block|screen o", (cmd or "") + " " + (desc or "") + " " + disp, re.I):
             runv = None   # выход из сессии, сон, экран (DPMS), блокировка — только руками
         out.append({"keys": show_keys(mods, key) + (" (release)" if rel else ""), "desc": desc, "cmd": cmd,
-                    "run": runv, "submap": b.get("submap", "")})
+                    "run": runv, "submap": b.get("submap", ""), "group": group_of(desc, cmd)})
+    out.sort(key=lambda b: GROUPS.index(b["group"]))   # по разделам; внутри — как в конфиге (sort устойчивый)
     print(json.dumps(out, ensure_ascii=False))
 
 

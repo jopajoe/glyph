@@ -110,7 +110,7 @@ if ! fc-list : family | grep -qiF "Terminus (TTF)"; then
   echo "Terminus (TTF) font installed to $fdir"
 fi
 
-# "Glyph settings" entry in the launcher
+# "Glyph settings" and "Keybinds" entries in the launcher
 apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 mkdir -p "$apps" && cp "$dst"/applications/*.desktop "$apps"/
 
