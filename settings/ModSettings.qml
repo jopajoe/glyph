@@ -237,8 +237,11 @@ Scope {
     property int sect: 0
     // «settings for: dark / light»: строки perTheme пишут в ключи своей темы (светлая — с суффиксом Light)
     property bool editLight: false
-    readonly property var rows: sections[sect].rows.map(r => !r.perTheme || !editLight ? r
-        : Object.assign({}, r, { key: r.key + "Light", dep: typeof r.dep === "string" ? r.dep.replace(/^(\w+)/, "$1Light") : r.dep }))
+    // список строк — те же объекты (новый массив пересоздал бы все строки, и значения проигрывали бы шум заново);
+    // ключ под тему подставляется при чтении и записи: keyOf(r)
+    readonly property var rows: sections[sect].rows
+    function keyOf(r) { return r.perTheme && editLight ? r.key + "Light" : r.key; }
+    function depOf(r) { return r.perTheme && editLight && typeof r.dep === "string" ? r.dep.replace(/^(\w+)/, "$1Light") : r.dep; }
     function autoFor() { return String(Settings.fx(editLight ? "opacityModeLight" : "opacityMode")) !== "manual"; }
     function sectY(i) { return i * 40; }
     // высоты: строка 30, подзаголовок 34; окно — по разделу (не ниже колонки слева)
@@ -291,7 +294,7 @@ Scope {
     function valueOf(r) {
         if (r.local === "editTheme") return editLight ? "light" : "dark";
         if (r.secret) return deeplKey ? deeplKey.slice(0, 4) + "…" + deeplKey.slice(-4) : "";   // ключ целиком не показываем
-        return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key);
+        return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, keyOf(r));
     }
     // ключ DeepL: только в secrets/deepl.json (папка 700, файл 600), не в settings.json — та публикуется
     property string deeplKey: ""
@@ -331,7 +334,7 @@ Scope {
     function cycle(r, d) {
         if (r.local === "editTheme") { editLight = !editLight; return; }
         const o = r.opts, i = o.indexOf(String(valueOf(r)));
-        Settings.set(r.sect, r.key, o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
+        Settings.set(r.sect, keyOf(r), o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
         tintTheme(r);
     }
     // оттенок бара сам выбирает тему: светлый цвет — светлая, тёмный — тёмная;
@@ -390,11 +393,11 @@ Scope {
     }
     // ползунок; у авто-прозрачности минимум и максимум толкают друг друга — коридор не переворачивается
     function setSlider(r, v) {
-        Settings.set(r.sect, r.key, v);
+        Settings.set(r.sect, keyOf(r), v);
         tintTheme(r);
         if (r.sect !== "fx") return;
         const num = k => Number(Settings.fx(k));
-        const suf = /Light$/.test(r.key) ? "Light" : "", base = r.key.replace(/Light$/, "");
+        const suf = /Light$/.test(keyOf(r)) ? "Light" : "", base = r.key;
         if (base === "autoMax") {
             for (const k of ["barOpacity", "winOpacity"]) if (num(k + suf) > v) Settings.set("fx", k + suf, v);
         } else if ((base === "barOpacity" || base === "winOpacity") && autoFor() && v > num("autoMax" + suf)) {
@@ -811,13 +814,14 @@ Scope {
                                 readonly property bool isHead: r.kind === "hd"
                                 readonly property bool cur: root.sel === index
                                 readonly property bool active: {
-                                    if (!r.dep) return true;
-                                    if (typeof r.dep === "function") return r.dep();
-                                    const ne = r.dep.indexOf("!=");
-                                    if (ne > 0) return String(Settings.get(r.sect, r.dep.slice(0, ne))) !== r.dep.slice(ne + 2);
-                                    const eq = r.dep.indexOf("=");
-                                    if (eq > 0) return String(Settings.get(r.sect, r.dep.slice(0, eq))) === r.dep.slice(eq + 1);
-                                    return Settings.get(r.sect, r.dep) !== false;
+                                    const dep = root.depOf(r);   // у строк «по теме» — ключ своей темы
+                                    if (!dep) return true;
+                                    if (typeof dep === "function") return dep();
+                                    const ne = dep.indexOf("!=");
+                                    if (ne > 0) return String(Settings.get(r.sect, dep.slice(0, ne))) !== dep.slice(ne + 2);
+                                    const eq = dep.indexOf("=");
+                                    if (eq > 0) return String(Settings.get(r.sect, dep.slice(0, eq))) === dep.slice(eq + 1);
+                                    return Settings.get(r.sect, dep) !== false;
                                 }
                                 width: body.width
                                 height: root.rowH(r)
