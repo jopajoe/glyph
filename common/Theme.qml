@@ -319,7 +319,7 @@ Singleton {
         if (nr) s[key] = nr; else delete s[key];
         const o = Object.assign({}, ownRects); o[screen] = s; ownRects = o;
     }
-    readonly property real winA: mix(dens("winOpacity", 0.6)).a
+    readonly property real winA: { const a = mix(dens("winOpacity", 0.6)).a; return isFinite(a) ? a : 0.6; }   // до загрузки настроек — undefined
     readonly property real winLb: tintLuma(winTint, toL > 0.5)
     onOwnRectsChanged: backdropSend.restart()
     onWinAChanged: backdropSend.restart()
