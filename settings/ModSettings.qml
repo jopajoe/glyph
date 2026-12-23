@@ -169,7 +169,8 @@ Scope {
             { kind: "sl", sect: "fx", key: "barTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "barTint=custom",
               tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
             { kind: "sl", sect: "fx", key: "barTintL", label: "  brightness", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
-              tip: "below 0.5 a dark colour (dark theme), from 0.5 a light one (light theme); with wallpaper: 0.5 = as on the wallpaper" },
+              perTheme: true, perDep: false, tintL: "barTint",
+              tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper, kept on the theme's side" },
             { kind: "sl", sect: "fx", key: "barTintSat", label: "  saturation", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
               tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
@@ -188,7 +189,8 @@ Scope {
               tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
             { kind: "sl", sect: "fx", key: "winTintL", label: "  brightness", from: 0, to: 1, step: 0.05,
               dep: () => !["none", "same as bar"].includes(String(Settings.fx("winTint"))),
-              tip: "below 0.5 a dark colour (dark theme), from 0.5 a light one (light theme); with wallpaper: 0.5 = as on the wallpaper" },
+              perTheme: true, perDep: false, tintL: "winTint",
+              tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper, kept on the theme's side" },
             { kind: "sl", sect: "fx", key: "winTintSat", label: "  saturation", from: 0, to: 1, step: 0.05,
               dep: () => !["none", "same as bar"].includes(String(Settings.fx("winTint"))),
               tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
@@ -246,7 +248,10 @@ Scope {
     // ключ под тему подставляется при чтении и записи: keyOf(r)
     readonly property var rows: sections[sect].rows
     function keyOf(r) { return r.perTheme && editLight ? r.key + "Light" : r.key; }
-    function depOf(r) { return r.perTheme && editLight && typeof r.dep === "string" ? r.dep.replace(/^(\w+)/, "$1Light") : r.dep; }
+    // яркость тинта: в тёмной теме 0..0.45, в светлой 0.5..1 (у тинта по обоям — сдвиг, весь 0..1)
+    function fromOf(r) { return r.tintL && String(Settings.fx(r.tintL)) !== "wallpaper" ? (editLight ? 0.5 : 0) : (r.from || 0); }
+    function toOf(r) { return r.tintL && String(Settings.fx(r.tintL)) !== "wallpaper" ? (editLight ? 1 : 0.45) : (r.to === undefined ? 1 : r.to); }
+    function depOf(r) { return r.perTheme && r.perDep !== false && editLight && typeof r.dep === "string" ? r.dep.replace(/^(\w+)/, "$1Light") : r.dep; }
     function autoFor() { return String(Settings.fx(editLight ? "opacityModeLight" : "opacityMode")) !== "manual"; }
     function sectY(i) { return i * 40; }
     // высоты: строка 30, подзаголовок 34; окно — по разделу (не ниже колонки слева)
@@ -348,14 +353,10 @@ Scope {
         const k = String(r.key);
         if (r.sect !== "fx" || !(k.startsWith("barTint") || k.startsWith("winTint"))) return;
         // выбрали «wallpaper» — ползунки сами встают на «как на обоях» (0.5); дальше их можно двигать
+        // тему тинт больше не переключает: его яркость сама держится стороны темы (Theme.tintOf)
         if ((k === "barTint" || k === "winTint") && String(Settings.fx(k)) === "wallpaper") {
-            Settings.set("fx", k + "L", 0.5); Settings.set("fx", k + "Sat", 0.5);
+            for (const s of ["L", "LLight", "Sat"]) Settings.set("fx", k + s, 0.5);
         }
-        if (Theme.mode === "auto") return;
-        Qt.callLater(() => {
-            const t = k.startsWith("win") ? Theme.winTint : Theme.barTint;
-            if (t.on) Theme.setMode(t.light ? "light" : "dark");
-        });
     }
     // строка с текстом (город): Enter — править, Enter — сохранить, Esc — отменить
     property bool editing: false
@@ -393,7 +394,7 @@ Scope {
         if (r.kind === "ch") { cycle(r, d); return; }
         if (r.kind === "sw") { Settings.set(r.sect, r.key, d > 0); return; }
         if (r.kind === "act" || r.kind === "txt" || r.kind === "hd") return;
-        const v = Math.max(r.from, Math.min(r.to, Math.round((Number(valueOf(r)) + d * r.step) * 100) / 100));
+        const v = Math.max(fromOf(r), Math.min(toOf(r), Math.round((Number(valueOf(r)) + d * r.step) * 100) / 100));
         setSlider(r, v);
     }
     // ползунок; у авто-прозрачности минимум и максимум толкают друг друга — коридор не переворачивается
@@ -967,7 +968,7 @@ Scope {
                                     visible: row.r.kind === "sl"
                                     anchors.right: parent.right; anchors.rightMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
-                                    from: row.r.from || 0; to: row.r.to || 1; step: row.r.step || 0.05
+                                    from: root.fromOf(row.r); to: root.toOf(row.r); step: row.r.step || 0.05
                                     value: row.r.kind === "sl" ? Number(root.valueOf(row.r)) : 0
                                     hot: row.cur
                                     fg: root.fgColor; fontName: root.fontName; fontSize: root.fs

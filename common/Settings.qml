@@ -54,8 +54,8 @@ Singleton {
             opacityModeLight: "auto", autoMaxLight: 1, barOpacityLight: 0.9, winOpacityLight: 0.9,   // autoMax — предел авто-плотности; auto — фон плотнее, когда под ним светло (ползунки — минимум); manual — как на ползунках
             barOpacity: 0.6,   // плотность фона бара (0 — прозрачный, 1 — сплошной)
             // оттенок фона бара: пресет или custom (hue 0..360); яркость (с 0.5 — светлый цвет, светлая тема), насыщенность
-            barTint: "none", barTintHue: 200, barTintL: 0.25, barTintSat: 0.75,
-            winTint: "none", winTintHue: 200, winTintL: 0.25, winTintSat: 0.75,   // то же для окон; "same as bar" — как у бара
+            barTint: "none", barTintHue: 200, barTintL: 0.25, barTintLLight: 0.75, barTintSat: 0.75,
+            winTint: "none", winTintHue: 200, winTintL: 0.25, winTintLLight: 0.75, winTintSat: 0.75,   // то же для окон; "same as bar" — как у бара
             wallFile: "",       // для оттенка "wallpaper": свой файл, если обои не нашлись сами
             matugenSkip: "qbittorrent",   // этим программам matugen цвета не меняет: только светлая/тёмная (через Kvantum)
             matugen: "off",     // on — цвет обоев (и видео) отдавать matugen: приложения по его шаблонам

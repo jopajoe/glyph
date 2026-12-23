@@ -139,14 +139,18 @@ Singleton {
                   : fromWall ? (wall.ok ? wall.hue : -1)
                   : tintHues[t] !== undefined ? tintHues[t] : -1;
         const on = hue >= 0;
-        const pos = Math.max(0, Math.min(1, num("TintL", 0.25)));
+        // яркость — своя у тёмной и светлой (…TintL / …TintLLight) и всегда на стороне текущей темы
+        const lt = toL > 0.5;
+        const pos0 = Math.max(0, Math.min(1, num(lt ? "TintLLight" : "TintL", lt ? 0.75 : 0.25)));
+        const pos = fromWall ? pos0 : lt ? Math.max(0.5, pos0) : Math.min(0.45, pos0);
         const sp = Math.max(0, Math.min(1, num("TintSat", 0.75)));
         // по обоям — сам цвет обоев (оттенок, насыщенность, яркость); ползунки сдвигают его, 0.5 — ровно как на обоях
         const wl = wall.l !== undefined ? wall.l : 0.25;
         const sat = fromWall ? Math.min(1, wall.sat * 2 * sp) : sp;
-        const L = fromWall ? Math.max(0.02, Math.min(0.97, wl + (pos - 0.5) * 0.6))
+        const Lw = Math.max(0.02, Math.min(0.97, wl + (pos - 0.5) * 0.6));
+        const L = fromWall ? (lt ? Math.max(0.65, Lw) : Math.min(0.3, Lw))   // обои: прижать к стороне темы
                 : pos < 0.5 ? pos * 0.6 : 0.65 + (pos - 0.5) * 0.6;
-        const light = on && (fromWall ? L >= 0.5 : pos >= 0.5);           // к какой теме цвет относится
+        const light = on && lt;                                           // цвет всегда той же светлоты, что и тема
         const pick = Qt.hsla(Math.max(0, hue) / 360, sat, L, 1);          // как выглядит в своей теме
         // что рисует QML (тёмная сторона пары); без оттенка — чёрный
         const rgb = !on ? Qt.rgba(0, 0, 0, 1) : light ? Qt.hsla(pick.hslHue, pick.hslSaturation, 1 - Math.pow(L, 1 / 1.8), 1) : pick;
