@@ -133,7 +133,7 @@ skip)  # skip dark|light "app1 app2": этим программам — не ц�
     cmp -s "$f.tmp" "$f" && rm -f "$f.tmp" || mv "$f.tmp" "$f"
     ;;
 plain)  # plain dark|light: тинт не по обоям — цветов обоев нигде нет, только светлая/тёмная.
-        # Прежние темы (из бэкапа) — если подходят по светлоте; если нет — Breeze + KvGnome; kitty — пара своей темы.
+        # Прежние темы (из бэкапа) — если подходят по светлоте; если нет — Breeze + KvGnome. kitty — своя тема.
         # matugen включается обратно тем же on + matugen color: всё снова получает цвета обоев
     ours || exit 0
     mode=${2:-dark}
@@ -166,27 +166,14 @@ plain)  # plain dark|light: тинт не по обоям — цветов об�
         t=$([ "$mode" = light ] && echo KvGnome || echo KvGnomeDark)
         [ -d "/usr/share/Kvantum/$t" ] || [ -d "$conf/Kvantum/$t" ] || t=$([ "$mode" = light ] && echo KvAdapta || echo KvAdaptaDark)
     fi
-    # kitty: своя тема (как было до matugen); не той светлоты — её пара из kitty-flip.py (серые вывернуты,
-    # цветные того же оттенка). Своей темы не было — пара от стандартных цветов kitty, а в её светлоте — без темы
-    kc="$conf/kitty"; kt="$kc/current-theme.conf"; src=""
-    [ -f "$B/kitty-current-theme.conf" ] && src="$B/kitty-current-theme.conf"
-    ownLight=""; bgk=$(sed -n 's/^[[:space:]]*background[[:space:]]\{1,\}#\{0,1\}\([0-9a-fA-F]\{6\}\).*/\1/p' "${src:-/dev/null}" | head -n1)
-    [ -n "$bgk" ] && isLight "$bgk" && ownLight=1
-    if { [ "$mode" = light ] && [ -z "$ownLight" ]; } || { [ "$mode" != light ] && [ -n "$ownLight" ]; }; then
-        if [ -d "$kc" ] && command -v python3 >/dev/null && python3 -I "$here/kitty-flip.py" "$mode" $src > "$kt.tmp"; then
-            cmp -s "$kt.tmp" "$kt" && rm -f "$kt.tmp" || { mv "$kt.tmp" "$kt"; ch=1; }
-            # своей темы не было — include тоже ставим сами (снимает его off по kitty-no-theme)
-            [ -f "$kc/kitty.conf" ] && ! grep -q "^include current-theme.conf" "$kc/kitty.conf" \
-                && printf '\n# BEGIN_KITTY_THEME\n# Glyph\ninclude current-theme.conf\n# END_KITTY_THEME\n' >> "$kc/kitty.conf" && ch=1
-        else rm -f "$kt.tmp"; fi
-    elif [ -n "$src" ]; then
-        cmp -s "$src" "$kt" || { cp "$src" "$kt"; ch=1; }
-    elif [ -f "$B/kitty-no-theme" ] && [ -f "$kt" ]; then
-        rm -f "$kt"
-        [ -f "$kc/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$kc/kitty.conf"
-        ch=1
+    # kitty — как было до matugen (своих светлой/тёмной у него нет)
+    if [ -f "$B/kitty-current-theme.conf" ]; then
+        cmp -s "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" || { cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf"; pkill -USR1 -x kitty; }
+    elif [ -f "$B/kitty-no-theme" ] && [ -f "$conf/kitty/current-theme.conf" ]; then
+        rm -f "$conf/kitty/current-theme.conf"
+        [ -f "$conf/kitty/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$conf/kitty/kitty.conf"
+        pkill -USR1 -x kitty
     fi
-    [ -n "$ch" ] && pkill -USR1 -x kitty
     # GTK: без своих цветов (colors.css пустой), светлая/тёмная — color-scheme
     for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/colors.css" ] && : > "$conf/$v/colors.css"; done
     "$0" gtk "$mode"
