@@ -3165,7 +3165,7 @@ Scope {
                     // тема: режим + расписание авто-режима (шаг 30 мин: клик по < > или колесо)
                     function themeRows() {
                         const out = [];
-                        for (const m of [["auto", "auto  (by schedule)"], ["light", "light"], ["dark", "dark"]]) {
+                        for (const m of [["auto", "auto  (by schedule)"], ["light", "light"], ["dark", "dark"], ["wallpaper", "by wallpaper"]]) {
                             const mode = m[0];
                             out.push({ kind: "entry", mark: Theme.mode === mode ? "(*) " : "( ) ", label: m[1], keep: true,
                                        act: () => Theme.setMode(mode) });
@@ -3177,9 +3177,13 @@ Scope {
                         out.push({ kind: "nav", wheel: true, label: "dark at   " + Theme.fmtHour(t),
                                    prev: () => Theme.setHours(f, t - 0.5), next: () => Theme.setHours(f, t + 0.5) });
                         out.push({ kind: "sep" });
-                        out.push({ kind: "text", dim: true, label: Theme.mode === "auto"
+                        out.push({ kind: "text", dim: true, label: Theme.mode === "wallpaper"
+                            ? (Theme.wall.ok && Theme.wall.light !== undefined ? "wallpaper " + Math.round(Theme.wall.light * 100) + "% bright → " + (Theme.light ? "light" : "dark")
+                                                                               : "looking at the wallpaper…")
+                            : Theme.mode === "auto"
                             ? "now " + (Theme.day ? "light" : "dark") + ", " + (Theme.day ? "dark" : "light") + " at " + Theme.fmtHour(Theme.day ? t : f)
                             : "schedule works in auto mode" });
+                        if (Theme.mode === "wallpaper") out.push({ kind: "text", dim: true, label: "light above 55%, dark below 45%" });
                         out.push({ kind: "text", dim: true, label: "< > or wheel: 30 min" });
                         return out;
                     }
@@ -4433,7 +4437,7 @@ Scope {
                             anchors.verticalCenter: parent.verticalCenter
                             idlePhase: 56
                             glyph: String.fromCodePoint(Theme.mode === "light" ? 0xF0599
-                                                      : Theme.mode === "dark" ? 0xF0594 : 0xF1A77)
+                                                      : Theme.mode === "dark" ? 0xF0594 : Theme.mode === "wallpaper" ? 0xF02E9 : 0xF1A77)
                         }
                     }
                     MouseArea {
@@ -5799,6 +5803,7 @@ Scope {
         function light(): void { Theme.setMode("light"); }
         function dark(): void { Theme.setMode("dark"); }
         function auto(): void { Theme.setMode("auto"); }
+        function wallpaper(): void { Theme.setMode("wallpaper"); }
         function toggle(): void { Theme.toggle(); }
         function cycle(): void { Theme.cycle(); }
         function state(): string { return Theme.mode + " light=" + Theme.light + " hour=" + Theme.hour.toFixed(2)

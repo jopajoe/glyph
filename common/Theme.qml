@@ -17,10 +17,27 @@ Singleton {
     readonly property int wipeMs: 1400    // длительность перекраски
     readonly property real band: 160      // ширина полосы волны (халфтон-точки растут), px
 
-    // ---- режим: auto | light | dark ----
+    // ---- режим: auto | light | dark | wallpaper ----
+    // wallpaper — по обоям: светлые обои -> светлая тема, тёмные -> тёмная (средняя яркость из wallcolors.py)
+    readonly property var modes: ["auto", "light", "dark", "wallpaper"]
     property string mode: "auto"
-    function setMode(m) { mode = m; modeFile.setText(m + "\n"); }
-    function cycle() { setMode(mode === "auto" ? "light" : mode === "light" ? "dark" : "auto"); }
+    // файл: режим, а для wallpaper ещё и последняя тема по обоям — чтобы при запуске не мигать, пока обои считаются
+    function saveMode() { modeFile.setText(mode + (mode === "wallpaper" ? " " + (wallLight ? "light" : "dark") : "") + "\n"); }
+    function setMode(m) { mode = m; saveMode(); }
+    function cycle() { setMode(modes[(modes.indexOf(mode) + 1) % modes.length]); }
+    function readMode(t) {
+        const w = String(t).trim().split(/\s+/);
+        if (modes.includes(w[0])) mode = w[0];
+        if (w[0] === "wallpaper" && (w[1] === "light" || w[1] === "dark")) wallLight = w[1] === "light";
+    }
+    // светлые ли обои: с запасом (0.45..0.55 — остаётся как было), чтобы средние обои не дёргали тему
+    property bool wallLight: false
+    function updWallLight() {
+        if (!wall.ok || wall.light === undefined) return;
+        const v = wall.light > 0.55 ? true : wall.light < 0.45 ? false : wallLight;
+        if (v !== wallLight) { wallLight = v; if (mode === "wallpaper") saveMode(); }
+    }
+    onWallChanged: updWallLight()
     function toggle() { setMode(light ? "dark" : "light"); }
     FileView {
         id: modeFile
@@ -29,10 +46,7 @@ Singleton {
         blockLoading: true        // режим известен сразу при старте — без лишней анимации
         printErrors: false
         onFileChanged: reload()
-        onLoaded: {
-            const m = text().trim();
-            if (m === "auto" || m === "light" || m === "dark") theme.mode = m;
-        }
+        onLoaded: theme.readMode(text())
     }
 
     // часы общие для всех qs-процессов, как и режим: файл "8 20"
@@ -62,7 +76,7 @@ Singleton {
     readonly property bool day: lightFrom === lightTo ? false
         : lightFrom < lightTo ? hour >= lightFrom && hour < lightTo
         : hour >= lightFrom || hour < lightTo
-    readonly property bool wantLight: mode === "light" || (mode === "auto" && day)
+    readonly property bool wantLight: mode === "light" || (mode === "auto" && day) || (mode === "wallpaper" && wallLight)
     readonly property bool light: toL > 0.5          // куда идём / где стоим
 
     property real fromL: 0
@@ -161,11 +175,11 @@ Singleton {
     // ---- оттенок по обоям: common/wallcolors.py находит обои (awww/swww, hyprpaper, swaybg, mpvpaper,
     // waypaper, wpaperd, waywallen / Wallpaper Engine), у видео берёт кадр, считает преобладающий цвет ----
     property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
-    readonly property bool wallWanted: wallTint   // и matugen берёт цвет обоев, только когда тинт по обоям
+    readonly property bool wallWanted: wallTint || mode === "wallpaper"   // и matugen берёт цвет обоев, только когда тинт по обоям
     // один процесс, раз в 1.5 с (как замер под баром): строка приходит, только когда обои сменились
     function onWall(d) {
         if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
-        if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat || d.l !== theme.wall.l) theme.wall = d;
+        if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat || d.l !== theme.wall.l || d.light !== theme.wall.light) theme.wall = d;
     }
     Process {
         id: wallProc
@@ -393,8 +407,7 @@ Singleton {
     property bool ready: false
     Component.onCompleted: {
         tick();
-        const m = modeFile.text().trim();
-        if (m === "auto" || m === "light" || m === "dark") mode = m;
+        readMode(modeFile.text());
         loadHours(hoursFile.text());
         fromL = toL = wantLight ? 1 : 0;   // при старте — без анимации
         ready = true;
