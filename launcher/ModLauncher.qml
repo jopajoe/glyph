@@ -1811,9 +1811,8 @@ Scope {
 
     // горячая клавиша приходит прямо в процесс (hl.dsp.global), без запуска `qs ipc`
     GlobalShortcut { appid: "qs"; name: "launcher"; onPressed: root.toggle() }
-    // буфер обмена сразу (Win+Alt+V): лаунчер в режиме «;» — Enter вставляет выбранное туда, где был курсор
+    // буфер обмена сразу (qs ipc call launcher clipboard): лаунчер в режиме «;» — Enter вставляет выбранное
     function clipboard() { if (open && mode === "clip") { hide(); return; } show(); query = ";"; }
-    GlobalShortcut { appid: "qs"; name: "clipboard"; onPressed: root.clipboard() }
 
     IpcHandler {
         target: "launcher"

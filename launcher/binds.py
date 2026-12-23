@@ -504,7 +504,6 @@ def pick_desc(rule, comment):
 # бинды, без которых шелл неполный: что делает, клавиши по умолчанию (как в hypr/glyph.lua), как узнать среди биндов
 NEEDED = [
     ("launcher", "SUPER + R", "qs:launcher", r"qs:launcher\b|ipc call launcher (toggle|open)\b"),
-    ("clipboard", "SUPER + ALT + V", "qs:clipboard", r"qs:clipboard\b|ipc call launcher clipboard\b"),
     ("all windows", "SUPER + A", "qs:windows", r"qs:windows\b|ipc call windows\b"),
     ("dictionary", "SUPER + D", "qs:dict", r"qs:dict\b|ipc call bar open dict\b"),
     ("AI chat", "SUPER + I", "qs:ai", r"qs:ai\b|ipc call ai\b"),

@@ -72,7 +72,7 @@ The script:
 3. installs the Terminus (TTF) font and the "Glyph settings" launcher entry;
 4. sets up the screen-share window picker (`~/.config/hypr/xdph.conf`);
 5. optionally installs the Python SDK for the Claude AI chat;
-6. shows what it adds to Hyprland ([hypr/glyph.lua](hypr/glyph.lua): autostart, Super+R/A/D/I/X/W, Super+Alt+V (clipboard) and Print, blur and animation rules),
+6. shows what it adds to Hyprland ([hypr/glyph.lua](hypr/glyph.lua): autostart, Super+R/A/D/I/X/W and Print, blur and animation rules),
    warns about keys already taken in your config, and lets you choose: paste it into `hyprland.lua`,
    put it in its own `~/.config/hypr/glyph.lua` loaded with one `dofile` line, or skip. `hyprland.lua` is backed up first;
 7. starts the shell right away.
@@ -108,7 +108,7 @@ The "Keybinds" app (Super+R → keybinds) lists all your Hyprland keybinds and w
 and scrolling. The list comes from `hyprctl binds`, so a new bind shows up right away; the meaning is worked out from
 the action in your config (`hyprland.lua` or `hyprland.conf`): a bind's own description (`bindd`,
 `description = "…"`) wins, then a built-in rule for the action, then the comment at the end of the line.
-If a shell keybind is missing (launcher, clipboard, windows, dictionary, AI, screenshot), the launcher says so in red;
+If a shell keybind is missing (launcher, windows, dictionary, AI, screenshot), the launcher says so in red;
 Enter copies the lines to add to your Hyprland config.
 
 ## Settings
