@@ -74,6 +74,47 @@ Scope {
         if (!sec) return "never";
         return sec < 3600 ? (sec / 60) + " min" : (sec / 3600) + " h";
     }
+    // текущая палитра KDE (её пишет matugen или своя схема): акцент и текст — для symbolic-иконок трея
+    property string kdeAccent: ""
+    property string kdeText: ""
+    property string kdeIcons: ""   // [Icons] Theme из kdeglobals; пусто — breeze, как у Qt с платформой kde
+    readonly property string trayCacheDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/glyph/tray"
+    // argv: имя иконки, куда положить, цвет текста, акцент, тема иконок. Ищем SVG сами (iconPath отдаёт
+    // image://icon/..., который рисует Qt): своя тема из kdeglobals, потом breeze и hicolor; нет — код 1
+    readonly property string trayRecolorPy: "import re,sys,os,glob\n"
+        + "name,out,txt,acc,th=sys.argv[1:6]\n"
+        + "dirs=[d+'/icons' for d in [os.path.expanduser('~/.local/share')]+os.environ.get('XDG_DATA_DIRS','/usr/local/share:/usr/share').split(':')]\n"
+        + "src=None\n"
+        + "for t in [x for x in [th,'breeze','hicolor'] if x]:\n"
+        + "  c=[f for d in dirs for f in glob.glob(d+'/'+t+'/**/'+name+'.svg',recursive=True)]\n"
+        + "  if c: src=sorted(c,key=lambda f:(0 if '/22/' in f else 1 if '/24/' in f else 2,f))[0]; break\n"
+        + "if not src: sys.exit(1)\n"
+        + "s=open(src).read()\n"
+        + "s=re.sub(r'(\\.ColorScheme-Text\\s*\\{[^}]*?color:\\s*)#[0-9a-fA-F]{3,8}',lambda m:m.group(1)+txt,s)\n"
+        + "s=re.sub(r'(\\.ColorScheme-(?:Accent|Highlight)\\s*\\{[^}]*?color:\\s*)#[0-9a-fA-F]{3,8}',lambda m:m.group(1)+acc,s)\n"
+        + "os.makedirs(os.path.dirname(out),exist_ok=True)\n"
+        + "[os.remove(f) for f in glob.glob(os.path.dirname(out)+'/'+name+'-*.svg') if f!=out]\n"
+        + "open(out,'w').write(s)\n"
+    function kdeHex(v) {
+        v = String(v || "").trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toLowerCase();
+        const m = /^(\d+),(\d+),(\d+)/.exec(v);
+        return m ? "#" + [m[1], m[2], m[3]].map(x => (+x).toString(16).padStart(2, "0")).join("") : "";
+    }
+    function parseKde(t) {
+        const sec = n => { const i = t.indexOf("[" + n + "]\n"); if (i < 0) return ""; const j = t.indexOf("\n[", i + 1); return t.slice(i, j < 0 ? t.length : j); };
+        const val = (b, k) => { const m = new RegExp("^" + k + "=(.*)$", "m").exec(b); return m ? kdeHex(m[1]) : ""; };
+        kdeAccent = val(sec("Colors:Selection"), "BackgroundNormal");
+        kdeText = val(sec("Colors:Window"), "ForegroundNormal");
+        const ti = /^Theme=(.*)$/m.exec(sec("Icons"));
+        kdeIcons = ti ? ti[1].trim() : "";
+    }
+    FileView {
+        path: Quickshell.env("HOME") + "/.config/kdeglobals"
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.parseKde(text())
+    }
     FileView {
         id: sleepFile
         path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/qs-sleep.json"
@@ -5446,19 +5487,13 @@ Scope {
                         // иконка по имени ищется в теме иконок; нет её там (на системе без KDE/GNOME тема — голый
                         // hicolor) — пробуем похожие имена и id приложения, потом значок из шрифта вместо
                         // чёрно-розовой клетки. Картинки от приложения (qspixmap) и имена со своим ?path= — как есть.
-                        // «требует внимания» (непрочитанное и т.п.): у таких иконок в теме (Breeze) кружок цвета
-                        // акцента палитры — а её Qt читает один раз при запуске, после смены обоев (matugen) он
-                        // оставался старого цвета. Берём обычную иконку, а внимание рисуем своей точкой
-                        readonly property bool attention: /^image:\/\/icon\/[^?]*-attention/.test(String(modelData.icon || ""))
-                            || modelData.status === Status.NeedsAttention
                         readonly property string src: {
                             const ic = String(modelData.icon || "");
                             const m = /^image:\/\/icon\/([^?]+)$/.exec(ic);
                             if (!m) return ic;
                             const name = decodeURIComponent(m[1]);
                             const id = String(modelData.id || "").toLowerCase();
-                            const plain = name.replace(/-attention(-symbolic)?$/, "$1");
-                            const cands = [plain, plain.replace(/-symbolic$/, ""), name, name.replace(/-symbolic$/, ""),
+                            const cands = [name, name.replace(/-symbolic$/, ""),
                                            name.replace(/-(attention|panel|tray|status|notification)(-symbolic)?$/, ""),
                                            id, id.replace(/_status_icon_\d+$/, "")];
                             for (const c of cands) {
@@ -5468,11 +5503,37 @@ Scope {
                             }
                             return "";
                         }
+                        // symbolic-иконки темы (Breeze: классы ColorScheme-Text / -Accent — кружок «непрочитано» и т.п.)
+                        // Qt красит палитрой, прочитанной при запуске, и после смены обоев (matugen) цвета были старые.
+                        // Перекрашиваем SVG сами по текущей палитре KDE и кладём копию в кэш
+                        readonly property string iconName: (m => m ? decodeURIComponent(m[1]) : "")(/^image:\/\/icon\/([^?]+-symbolic)$/.exec(src))
+                        readonly property string recolorKey: iconName && root.kdeAccent && root.kdeText
+                            ? iconName + "|" + root.kdeAccent + "|" + root.kdeText + "|" + root.kdeIcons : ""
+                        property string recolored: ""
+                        Component.onCompleted: if (recolorKey) recolorNow()   // начальное значение сигнал не шлёт
+                        // палитра при смене темы меняется дважды подряд (matugen ставит BreezeDark, потом свою) — ждём
+                        onRecolorKeyChanged: { if (!recolorKey) recolored = ""; recolorWait.restart(); }
+                        Timer {
+                            id: recolorWait
+                            interval: 700
+                            onTriggered: if (recolorProc.running) restart(); else trayItem.recolorNow()
+                        }
+                        function recolorNow() {
+                            if (!recolorKey) return;
+                            recolorProc.out = root.trayCacheDir + "/" + iconName + "-" + root.kdeAccent.slice(1) + "-" + root.kdeText.slice(1) + ".svg";
+                            recolorProc.command = ["python3", "-c", root.trayRecolorPy, iconName, recolorProc.out, root.kdeText, root.kdeAccent, root.kdeIcons];
+                            recolorProc.running = true;
+                        }
+                        Process {
+                            id: recolorProc
+                            property string out: ""
+                            onExited: code => { if (code === 0 && trayItem.recolorKey) trayItem.recolored = "file://" + out; }
+                        }
                         IconImage {
                             id: trayIcon
                             anchors.fill: parent
                             visible: trayItem.src !== ""
-                            source: trayItem.src
+                            source: trayItem.recolored || trayItem.src
                             layer.enabled: Theme.fxActive
                             layer.effect: ThemeKeep { src: trayIcon; screenW: bar.width }
                         }
@@ -5481,12 +5542,6 @@ Scope {
                             visible: trayItem.src === ""
                             text: root.appGlyph(String(trayItem.modelData.id || "").toLowerCase())
                             color: trayItem.containsMouse ? "#ffffff" : root.fgColor
-                        }
-                        Rectangle {   // своя точка «внимание» (не акцент палитры Qt): красная, как рисуют сами Discord / Viber
-                            visible: trayItem.attention
-                            width: 7; height: 7; radius: 3.5
-                            x: parent.width - 6; y: parent.height - 6   // справа внизу
-                            color: "#f23f43"
                         }
                     }
 
