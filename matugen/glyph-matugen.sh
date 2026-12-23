@@ -9,6 +9,38 @@ M="$conf/matugen"
 B="${XDG_STATE_HOME:-$HOME/.local/state}/glyph/matugen-backup"
 MARK="glyph-matugen"
 ours() { [ -f "$M/config.toml" ] && grep -q "$MARK" "$M/config.toml"; }
+# что красить (Look -> matugen): GLYPH_MATUGEN="kitty gtk qt"; выключенное возвращается как было до matugen
+has() { case " ${GLYPH_MATUGEN-kitty gtk qt} " in *" $1 "*) return 0 ;; esac; return 1; }
+restore_kitty() {
+    if [ -f "$B/kitty-current-theme.conf" ]; then
+        cmp -s "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" || { cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf"; pkill -USR1 -x kitty; }
+    elif [ -f "$B/kitty-no-theme" ] && [ -f "$conf/kitty/current-theme.conf" ]; then   # своей темы не было — снять и include
+        rm -f "$conf/kitty/current-theme.conf"
+        [ -f "$conf/kitty/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$conf/kitty/kitty.conf"
+        pkill -USR1 -x kitty
+    fi
+}
+restore_gtk() {
+    for v in gtk-3.0 gtk-4.0; do
+        f="$conf/$v/gtk.css"
+        if [ -f "$f" ] && grep -q "$MARK" "$f"; then
+            grep -v "$MARK" "$f" > "$f.tmp"; mv "$f.tmp" "$f"
+            [ -s "$f" ] || [ -f "$B/$v-had-css" ] || rm -f "$f"
+        fi
+        rm -f "$conf/$v/colors.css"
+    done
+    g=$(cat "$B/gtk-color-scheme" 2>/dev/null)
+    if [ -n "$g" ] && command -v gsettings >/dev/null; then
+        [ "$(gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'")" = "$g" ] || gsettings set org.gnome.desktop.interface color-scheme "$g"
+    fi
+}
+restore_qt() {
+    [ -f "$B/kvantum.kvconfig" ] && { cmp -s "$B/kvantum.kvconfig" "$conf/Kvantum/kvantum.kvconfig" || cp "$B/kvantum.kvconfig" "$conf/Kvantum/kvantum.kvconfig"; }
+    s=$(cat "$B/kde-scheme" 2>/dev/null)
+    cur=$(sed -n 's/^ColorScheme=//p' "$conf/kdeglobals" 2>/dev/null | head -n1)
+    [ -n "$s" ] && [ "$s" != "$cur" ] && command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1
+    return 0
+}
 
 case "$1" in
 status)
@@ -27,15 +59,17 @@ on)
     fi
     mkdir -p "$M"
     T="$here/templates"
-    cat > "$M/config.toml" <<EOF
-# $MARK: made by Glyph (Look -> windows -> matugen). Turning it off there brings back what was before.
-# Glyph runs: matugen color hex <wallpaper colour> -m light|dark
-[config]
+    {
+        printf '# %s: made by Glyph (Look -> windows -> matugen). Turning it off there brings back what was before.\n' "$MARK"
+        printf '# Glyph runs: matugen color hex <wallpaper colour> -m light|dark\n[config]\n'
+        has kitty && cat <<EOF
 
 [templates.kitty]
 input_path = '$T/kitty-colors.conf'
 output_path = '$conf/kitty/themes/Matugen.conf'
 post_hook = 'command -v kitten >/dev/null && kitten themes Matugen; pkill -USR1 -x kitty; true'
+EOF
+        has gtk && cat <<EOF
 
 [templates.gtk3]
 input_path = '$T/gtk-colors.css'
@@ -45,6 +79,8 @@ output_path = '$conf/gtk-3.0/colors.css'
 input_path = '$T/gtk-colors.css'
 output_path = '$conf/gtk-4.0/colors.css'
 post_hook = '$here/glyph-matugen.sh gtk {{mode}}'
+EOF
+        has qt && cat <<EOF
 
 [templates.kde]
 input_path = '$T/Matugen.colors'
@@ -59,20 +95,28 @@ output_path = '$conf/Kvantum/matugen/matugen.kvconfig'
 input_path = '$T/kvantum-colors.svg'
 output_path = '$conf/Kvantum/matugen/matugen.svg'
 EOF
+        true
+    } > "$M/config.toml.tmp"
+    cmp -s "$M/config.toml.tmp" "$M/config.toml" && rm -f "$M/config.toml.tmp" || mv "$M/config.toml.tmp" "$M/config.toml"
     # GTK: одна строка с пометкой в gtk.css
-    for v in gtk-3.0 gtk-4.0; do
+    has gtk && for v in gtk-3.0 gtk-4.0; do
         f="$conf/$v/gtk.css"; mkdir -p "$conf/$v"
         grep -q "$MARK" "$f" 2>/dev/null || { { echo "@import 'colors.css'; /* $MARK */"; cat "$f" 2>/dev/null || true; } > "$f.tmp" && mv "$f.tmp" "$f"; }
     done
     # Kvantum: тема matugen
-    if [ -d "$conf/Kvantum" ] || [ "${QT_STYLE_OVERRIDE:-}" = kvantum ]; then
+    if has qt && { [ -d "$conf/Kvantum" ] || [ "${QT_STYLE_OVERRIDE:-}" = kvantum ]; }; then
         mkdir -p "$conf/Kvantum"
         [ -f "$conf/Kvantum/kvantum.kvconfig" ] && grep -q "^theme=matugen" "$conf/Kvantum/kvantum.kvconfig" \
             || printf '[General]\ntheme=matugen\n' > "$conf/Kvantum/kvantum.kvconfig"
     fi
+    # выключенное в настройках — как было до matugen
+    has kitty || restore_kitty
+    has gtk || restore_gtk
+    has qt || restore_qt
     echo glyph ;;
 opacity)   # opacity 0..1 [скругление px] — Qt-окна, меню и подсказки сплошные (прозрачность сквозь обои выглядела грязно;
            # первый аргумент оставлен ради совместимости), углы меню и подсказок — по decoration:rounding Hyprland (0 — квадратные)
+    has qt || exit 0
     f="$conf/Kvantum/matugen/matugen.kvconfig"
     [ -f "$f" ] || exit 0
     python3 - "$f" "${2:-1}" "${3:-0}" <<'PY'
@@ -114,7 +158,7 @@ open(f, "w").write(s)
 PY
     ;;
 skip)  # skip dark|light "app1 app2": этим программам — не цвета обоев, а своя тема Kvantum (тёмная — твоя прежняя, светлая — KvAdapta)
-    ours || exit 0
+    ours && has qt || exit 0
     [ -f "$conf/Kvantum/kvantum.kvconfig" ] || exit 0
     mode=${2:-dark}; apps=$(printf '%s' "$3" | tr ', ' '\n\n' | grep -v '^$' | paste -sd, -)
     own=$(sed -n 's/^theme=//p' "$B/kvantum.kvconfig" 2>/dev/null | head -n1)
@@ -167,16 +211,14 @@ plain)  # plain dark|light: тинт не по обоям — цветов об�
         [ -d "/usr/share/Kvantum/$t" ] || [ -d "$conf/Kvantum/$t" ] || t=$([ "$mode" = light ] && echo KvAdapta || echo KvAdaptaDark)
     fi
     # kitty — как было до matugen (своих светлой/тёмной у него нет)
-    if [ -f "$B/kitty-current-theme.conf" ]; then
-        cmp -s "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" || { cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf"; pkill -USR1 -x kitty; }
-    elif [ -f "$B/kitty-no-theme" ] && [ -f "$conf/kitty/current-theme.conf" ]; then
-        rm -f "$conf/kitty/current-theme.conf"
-        [ -f "$conf/kitty/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$conf/kitty/kitty.conf"
-        pkill -USR1 -x kitty
-    fi
-    # GTK: без своих цветов (colors.css пустой), светлая/тёмная — color-scheme
-    for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/colors.css" ] && : > "$conf/$v/colors.css"; done
-    "$0" gtk "$mode"
+    restore_kitty
+    # GTK: без своих цветов (colors.css пустой), светлая/тёмная — color-scheme; выключен — как было
+    if has gtk; then
+        for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/colors.css" ] && : > "$conf/$v/colors.css"; done
+        "$0" gtk "$mode"
+    else restore_gtk; fi
+    # Qt/KDE: выключен — как было
+    if ! has qt; then restore_qt; echo "plain $mode"; exit 0; fi
     cur=$(sed -n 's/^ColorScheme=//p' "$conf/kdeglobals" 2>/dev/null | head -n1)
     if [ "$cur" != "$s" ]; then command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1; fi
     if [ -n "$hasKv" ]; then

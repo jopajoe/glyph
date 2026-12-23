@@ -195,8 +195,11 @@ Singleton {
     readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-tonal-spot"
     // тинт бара/окон не по обоям — и приложениям цветов обоев не надо: только светлая/тёмная (glyph-matugen.sh plain)
     readonly property bool wallTint: String(fxT("barTint")) === "wallpaper" || String(fxT("winTint")) === "wallpaper"
-    readonly property string matugenKey: matugenOn && !wallTint ? "plain|" + (light ? "light" : "dark") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding
-                                       : matugenOn && wallHex ? matugenType + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
+    // что matugen красит (Look -> matugen): выключенное возвращается как было
+    readonly property string matugenTargets: [["kitty", "matugenKitty"], ["gtk", "matugenGtk"], ["qt", "matugenQt"]]
+        .filter(x => Settings.fx(x[1]) !== false).map(x => x[0]).join(" ")
+    readonly property string matugenKey: matugenTargets === "" && matugenOn ? "none" : matugenOn && !wallTint ? "plain|" + matugenTargets + "|" + (light ? "light" : "dark") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding
+                                       : matugenOn && wallHex ? matugenType + "|" + matugenTargets + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
     Timer { id: matugenTimer; interval: 1500; onTriggered: {
@@ -205,6 +208,11 @@ Singleton {
         theme.matugenDone = theme.matugenKey;
         // сначала наш конфиг с шаблонами (если своего у человека нет; бэкап «как было» — один раз), потом matugen
         // программы из «matugen: skip» — без цветов обоев: своя тема Kvantum, только светлая/тёмная
+        if (theme.matugenKey === "none") {   // всё выключено — вернуть всё как было, matugen не звать
+            matugenProc.command = ["sh", "-c", '"$1" on >/dev/null', "sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh"];
+            matugenProc.running = true;
+            return;
+        }
         if (theme.matugenKey.startsWith("plain|")) {
             matugenProc.command = ["sh", "-c", '"$1" on >/dev/null; "$1" plain "$2" "$3" "$4" >/dev/null', "sh",
                                    Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.light ? "light" : "dark",
@@ -220,7 +228,7 @@ Singleton {
     // выключили — вернуть темы приложений как было до matugen (только если конфиг ставил Glyph)
     onMatugenOnChanged: if (ready && !matugenOn) { matugenDone = ""; matugenOff.running = true; }
     Process { id: matugenOff; command: ["sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", "off"] }
-    Process { id: matugenProc; stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
+    Process { id: matugenProc; environment: ({ GLYPH_MATUGEN: theme.matugenTargets }); stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
 
     readonly property var barTint: tintOf("bar")
     readonly property var winTint: String(fxT("winTint")) === "same as bar" ? barTint : tintOf("win")
