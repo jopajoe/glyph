@@ -50,7 +50,7 @@ Scope {
         const sh = String(Quickshell.env("SHELL") || "").split("/").pop();
         return ({ zsh: "%", fish: ">", nu: ">", nushell: ">", elvish: ">", xonsh: "$" })[sh] || "$";
     }
-    readonly property string modeName: ({ help: "help", clip: "clipboard", sym: "symbols", cmd: "command", web: "web", file: "files" })[mode] || "run"
+    readonly property string modeName: ({ help: "help", clip: "clipboard", sym: "symbols", cmd: "command", web: "web", file: "files", keys: "keys" })[mode] || "run"
     // путь в приглашении — только настоящий: в поиске файлов — папка выбранного файла, иначе домашняя
     readonly property string modePath: mode === "file" && selRow && selRow.kind === "file" ? selRow.desc : "~"
     function escH(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -476,9 +476,10 @@ Scope {
     //   без префикса: "5m чай" / "1h30m" — таймер (отсчёт и уведомление — в баре)
     readonly property string webSearch: "https://www.google.com/search?q="
     readonly property string mode: query.startsWith("/") ? "help" : query.startsWith(";") ? "clip" : query.startsWith(":") && Settings.launcher("symbols") !== false ? "sym"
-                                 : query.startsWith(">") ? "cmd" : query.startsWith("?") ? "web" : query.startsWith("~") ? "file" : ""
+                                 : query.startsWith(">") ? "cmd" : query.startsWith("?") ? "web" : query.startsWith("~") ? "file"
+                                 : query.startsWith("!") ? "keys" : ""
     readonly property string modeQuery: mode ? query.slice(1).trim() : ""
-    readonly property string modeTitle: ({ help: "[ HELP ]", clip: "[ CLIPBOARD ]", sym: "[ SYMBOLS ]", cmd: "[ COMMAND ]", web: "[ WEB ]", file: "[ FILES ]" })[mode] || "[ RUN ]"
+    readonly property string modeTitle: ({ help: "[ HELP ]", clip: "[ CLIPBOARD ]", sym: "[ SYMBOLS ]", cmd: "[ COMMAND ]", web: "[ WEB ]", file: "[ FILES ]", keys: "[ KEYS ]" })[mode] || "[ RUN ]"
     readonly property string stateDir: Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")
     // ---- / гайд: что и как писать. Enter на строке подставляет префикс ----
     // гайд: слева — что писать, рядом — что это; справа серым — что сделает Enter
@@ -489,6 +490,7 @@ Scope {
         { ex: "> kill",  what: "processes",   fill: "> kill " },
         { ex: "?",       what: "search",      fill: "?" },
         { ex: "~",       what: "files · recent", fill: "~" },
+        { ex: "!",       what: "keybinds",    fill: "!" },
         { ex: "ai",      what: "AI",          fill: "ai " },
         { ex: "5m",      what: "timer",       fill: "" },
         { ex: "timer",   what: "timers",      fill: "timer " },
@@ -529,7 +531,31 @@ Scope {
         }
     }
     function refreshClips() { clipList.running = false; clipList.running = true; }
-    onModeChanged: if (mode === "clip") refreshClips()
+    onModeChanged: { if (mode === "clip") refreshClips(); if (mode === "keys") refreshBinds(); }
+    // ---- ! бинды Hyprland: список у самого Hyprland, что делают — по конфигу и таблице правил (launcher/binds.py) ----
+    property var binds: []
+    property bool bindsLoaded: false
+    Process {
+        id: bindsProc
+        command: ["python3", Quickshell.shellDir + "/launcher/binds.py"]
+        stdout: StdioCollector {
+            onStreamFinished: { try { root.binds = JSON.parse(this.text); } catch (e) { root.binds = []; } root.bindsLoaded = true; }
+        }
+    }
+    function refreshBinds() { bindsProc.running = false; bindsProc.running = true; }
+    function bindRows(q) {
+        if (!binds.length) return hint(bindsLoaded ? "no keybinds (hyprctl binds is empty)" : "loading...");
+        const words = q.toLowerCase().split(/\s+/).filter(w => w);
+        const w = Math.max(12, ...binds.map(b => b.keys.length)) + 2;
+        const out = [];
+        for (const b of binds) {
+            const hay = (b.keys + " " + b.desc + " " + b.cmd + " " + b.submap).toLowerCase();
+            if (!words.every(x => hay.includes(x))) continue;
+            out.push({ kind: "bind", sign: b.run ? "!" : " ", label: b.keys.padEnd(w) + b.desc,
+                       desc: (b.submap ? "[" + b.submap + "] " : "") + oneLine(b.cmd, 48), run: b.run, at: -1, len: 0 });
+        }
+        return out.length ? out : hint("nothing matches");
+    }
     function clipRows(q) {
         if (!clips.length) return hint(clipsLoaded ? "clipboard history is empty" : "loading...");
         const ql = q.toLowerCase();
@@ -1585,6 +1611,7 @@ Scope {
         switch (mode) {
         case "help": return guideRows();
         case "clip": return clipRows(modeQuery);
+        case "keys": return bindRows(modeQuery);
         case "sym": return symRows(modeQuery);
         case "cmd": return cmdRows(modeQuery);
         case "web": return webRows(modeQuery);
@@ -1694,6 +1721,8 @@ Scope {
         case "aimodel": aiFinish(r.label); return;
         case "dictwait": return;
         case "guide": query = r.fill; return;   // подставляем префикс и остаёмся в лаунчере
+        // бинд: выполнить его действие (hyprctl dispatch); выход, сон, экран и мышиные — нельзя, их run = null
+        case "bind": if (r.run) { hide(); Quickshell.execDetached(r.run); } return;
         case "cmd": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold", r.label]); hide(); return;
         case "kill": Quickshell.execDetached(["kill", r.pid]); killRefresh.restart(); return;   // окно не закрываем
         case "web": {
@@ -2199,6 +2228,7 @@ Scope {
                     id: tr
                     required property int index
                     readonly property string ltext: index ? "" : root.mode === "help" ? "guide" : root.mode === "clip" ? "history"
+                                                             : root.mode === "keys" ? "keybinds"
                                                              : root.mode === "file" ? "entries" : "results"
                     readonly property string rtext: index ? "" : root.results.length + (root.results.length === 1 ? " item" : " items")
                     x: 0; y: Math.round(index ? footer.y - 8 : listArea.y - win.lh / 2)
@@ -3226,7 +3256,7 @@ Scope {
                     Item { width: 2 * win.cw; height: 1 }
                     Repeater {
                         // клавиша — яркая, что делает — серым
-                        model: [["enter", root.mode === "help" ? "go" : "open"], ["↑↓", "move"], ["shift", "more"], ["/", "help"], ["esc", "close"]]
+                        model: [["enter", root.mode === "help" ? "go" : root.mode === "keys" ? "run" : "open"], ["↑↓", "move"], ["shift", "more"], ["/", "help"], ["esc", "close"]]
                             .filter(k => k[1] !== "more" || (root.selRow !== null && root.extrasFor(root.selRow).length > 0))
                             .filter(k => k[1] !== "help" || root.mode !== "help")
                         Row {
