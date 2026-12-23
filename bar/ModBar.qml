@@ -1640,7 +1640,12 @@ Scope {
     }
     // пауза/играть: по плееру в баре пробегает шум, на пике цвет меняется (пауза — красный)
     readonly property bool playPaused: player !== null && !player.isPlaying
-    property real pauseK: playPaused ? 1 : 0     // 0 обычный цвет .. 1 красный
+    property real pauseK: playPaused ? 1 : 0     // 0 обычный цвет .. 1 цвет паузы
+    // как выглядит пауза (Settings > Visualizer > paused): dim — тускнеет (по умолчанию), red — красным, none — никак
+    readonly property string pauseLook: { const v = String(Settings.get("cava", "paused") ?? "dim"); return ["dim", "red", "none"].includes(v) ? v : "dim"; }
+    readonly property real pauseKr: pauseLook === "red" ? pauseK : 0     // доля красного
+    readonly property real pauseKd: pauseLook === "dim" ? pauseK : 0     // доля тусклости
+    readonly property color pauseColor: pauseLook === "red" ? warnColor : pauseLook === "dim" ? dimColor : fgColor
     property real pauseNoise: 0                  // 0 чисто .. 1 весь в шуме
     Behavior on pauseK { NumberAnimation { duration: 140 } }
     onPlayPausedChanged: pauseDelay.restart()
@@ -4804,8 +4809,9 @@ Scope {
                         if (root.pauseNoise > 0 && Fx.glitchOn && Math.random() < root.pauseNoise) bits = Math.floor(Math.random() * 256);   // шум паузы
                         const v = 0x90 + (0xff - 0x90) * Math.min(1, Math.max(a, b) * 1.8);   // ярче: тихие точки уже светло-серые
                         // пауза: серый -> красный (как warnColor), тишину подсвечиваем ярче, чтобы красный читался
-                        const k = root.pauseK, rv = Math.max(v, 0xc0);
-                        const col = hx(v + (rv - v) * k) + hx(v + (rv * 0.48 - v) * k) + hx(v + (rv * 0.48 - v) * k);
+                        // пауза «dim» — серый темнеет вдвое
+                        const k = root.pauseKr, rv = Math.max(v, 0xc0), dv = v * (1 - 0.5 * root.pauseKd);
+                        const col = hx(dv + (rv - dv) * k) + hx(dv + (rv * 0.48 - dv) * k) + hx(dv + (rv * 0.48 - dv) * k);
                         if (col !== runCol) {
                             if (run) o += "<font color=\"#" + runCol + "\">" + run + "</font>";
                             run = ""; runCol = col;
@@ -4842,7 +4848,7 @@ Scope {
                 readonly property string blank: "\u2800".repeat(Math.floor(root.cava.length / 2))
                 // ---- стили из прямоугольников: та же ширина, что у брайля; яркость — от громкости, пауза — красным ----
                 function barColor(v) {
-                    const g = 0.56 + 0.44 * Math.min(1, v * 1.8), k = root.pauseK, r = Math.max(g, 0.75);
+                    const g = (0.56 + 0.44 * Math.min(1, v * 1.8)) * (1 - 0.5 * root.pauseKd), k = root.pauseKr, r = Math.max(g, 0.75);
                     return Qt.rgba(g + (r - g) * k, g + (r * 0.48 - g) * k, g + (r * 0.48 - g) * k, 1);
                 }
                 Item {
@@ -4946,7 +4952,7 @@ Scope {
                         anchors.verticalCenter: parent.verticalCenter
                         x: marquee.fits ? Math.round((marquee.width - implicitWidth) / 2) : Math.round(4 - marquee.off)
                         text: root.scramble(marquee.shownLabel, 1 - root.pauseNoise)
-                        color: root.mixColor(root.fgColor, root.warnColor, root.pauseK)
+                        color: root.mixColor(root.fgColor, root.pauseColor, root.pauseK)
                     }
                     BarText {   // вторая копия для бесшовного круга
                         anchors.verticalCenter: parent.verticalCenter
