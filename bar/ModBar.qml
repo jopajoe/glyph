@@ -5485,7 +5485,7 @@ Scope {
                         Rectangle {   // своя точка «внимание» — цвета текста бара, не палитры Qt
                             visible: trayItem.attention
                             width: 6; height: 6; radius: 3
-                            x: parent.width - 5; y: -1
+                            x: parent.width - 5; y: parent.height - 5   // справа внизу
                             color: root.fgColor
                             border.width: 1; border.color: root.bgColor.a > 0.3 ? Qt.rgba(0, 0, 0, 0.8) : "transparent"
                         }
