@@ -156,8 +156,7 @@ Singleton {
     // ---- оттенок по обоям: common/wallcolors.py находит обои (awww/swww, hyprpaper, swaybg, mpvpaper,
     // waypaper, wpaperd, waywallen / Wallpaper Engine), у видео берёт кадр, считает преобладающий цвет ----
     property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
-    readonly property bool wallWanted: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
-                                       || String(Settings.fx("matugen")) === "on"
+    readonly property bool wallWanted: wallTint   // и matugen берёт цвет обоев, только когда тинт по обоям
     // один процесс, раз в 1.5 с (как замер под баром): строка приходит, только когда обои сменились
     function onWall(d) {
         if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
@@ -189,7 +188,10 @@ Singleton {
     }
     // почти серые обои: обычная схема Material You сама добавляет цвета (из серого выходил рыжий / голубой) — монохромная
     readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-tonal-spot"
-    readonly property string matugenKey: matugenOn && wallHex ? matugenType + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
+    // тинт бара/окон не по обоям — и приложениям цветов обоев не надо: только светлая/тёмная (glyph-matugen.sh plain)
+    readonly property bool wallTint: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
+    readonly property string matugenKey: matugenOn && !wallTint ? "plain|" + (light ? "light" : "dark")
+                                       : matugenOn && wallHex ? matugenType + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
     Timer { id: matugenTimer; interval: 1500; onTriggered: {
@@ -198,6 +200,12 @@ Singleton {
         theme.matugenDone = theme.matugenKey;
         // сначала наш конфиг с шаблонами (если своего у человека нет; бэкап «как было» — один раз), потом matugen
         // программы из «matugen: skip» — без цветов обоев: своя тема Kvantum, только светлая/тёмная
+        if (theme.matugenKey.startsWith("plain|")) {
+            matugenProc.command = ["sh", "-c", '"$1" on >/dev/null; "$1" plain "$2"', "sh",
+                                   Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.light ? "light" : "dark"];
+            matugenProc.running = true;
+            return;
+        }
         matugenProc.command = ["sh", "-c", 'command -v matugen >/dev/null || exit 0; "$1" on >/dev/null; "$1" skip "$3" "$4"; matugen color hex "$2" -m "$3" -t "$7" -q; "$1" opacity "$5" "$6"',
                                "sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.wallHex, theme.light ? "light" : "dark",
                                String(Settings.fx("matugenSkip") || ""), String(theme.appsOpacity), String(theme.hyprRounding), theme.matugenType];
