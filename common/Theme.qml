@@ -132,8 +132,9 @@ Singleton {
     // в другой теме — его пара того же оттенка (пастельный голубой <-> тёмно-синий).
     readonly property var tintHues: ({ red: 0, orange: 25, yellow: 50, green: 130, teal: 175, blue: 215, violet: 270, pink: 320 })
     function tintOf(p) {
-        const num = (k, d) => { const v = Number(Settings.fx(p + k)); return isFinite(v) ? v : d; };
-        const t = String(Settings.fx(p + "Tint"));
+        // тинт свой у тёмной и светлой темы (ключи светлой — с суффиксом Light)
+        const num = (k, d) => { const v = Number(fxT(p + k)); return isFinite(v) ? v : d; };
+        const t = String(fxT(p + "Tint"));
         const fromWall = t === "wallpaper";
         const hue = t === "custom" ? ((num("TintHue", 0) % 360) + 360) % 360
                   : fromWall ? (wall.ok ? wall.hue : -1)
@@ -141,7 +142,7 @@ Singleton {
         const on = hue >= 0;
         // яркость — своя у тёмной и светлой (…TintL / …TintLLight) и всегда на стороне текущей темы
         const lt = toL > 0.5;
-        const pos0 = Math.max(0, Math.min(1, num(lt ? "TintLLight" : "TintL", lt ? 0.75 : 0.25)));
+        const pos0 = Math.max(0, Math.min(1, num("TintL", lt ? 0.75 : 0.25)));
         const pos = fromWall ? pos0 : lt ? Math.max(0.5, pos0) : Math.min(0.45, pos0);
         const sp = Math.max(0, Math.min(1, num("TintSat", 0.75)));
         // по обоям — сам цвет обоев (оттенок, насыщенность, яркость); ползунки сдвигают его, 0.5 — ровно как на обоях
@@ -193,7 +194,7 @@ Singleton {
     // почти серые обои: обычная схема Material You сама добавляет цвета (из серого выходил рыжий / голубой) — монохромная
     readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-tonal-spot"
     // тинт бара/окон не по обоям — и приложениям цветов обоев не надо: только светлая/тёмная (glyph-matugen.sh plain)
-    readonly property bool wallTint: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
+    readonly property bool wallTint: String(fxT("barTint")) === "wallpaper" || String(fxT("winTint")) === "wallpaper"
     readonly property string matugenKey: matugenOn && !wallTint ? "plain|" + (light ? "light" : "dark") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding
                                        : matugenOn && wallHex ? matugenType + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
@@ -222,7 +223,7 @@ Singleton {
     Process { id: matugenProc; stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
 
     readonly property var barTint: tintOf("bar")
-    readonly property var winTint: String(Settings.fx("winTint")) === "same as bar" ? barTint : tintOf("win")
+    readonly property var winTint: String(fxT("winTint")) === "same as bar" ? barTint : tintOf("win")
     readonly property bool barTinted: barTint.on
     readonly property bool barTintLight: barTint.light
     readonly property color barTintRgb: barTint.rgb

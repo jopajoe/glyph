@@ -151,9 +151,9 @@ Scope {
             { kind: "sl", sect: "cava", key: "lowCut", label: "low cutoff, Hz", from: 20, to: 1000, step: 10, tip: "lowest frequency shown (left edge)" },
             { kind: "sl", sect: "cava", key: "highCut", label: "high cutoff, Hz", from: 1000, to: 20000, step: 100, tip: "highest frequency shown (right edge)" } ] },
         { label: "Look", hint: "transparency, bar, windows, fonts and decorations", rows: [
+            { kind: "ch", local: "editTheme", seg: true, label: "settings for", opts: ["dark", "light"],
+              tip: "the dark and light themes keep their own transparency and tints: pick which one the rows below change" },
             hd("transparency"),
-            { kind: "ch", local: "editTheme", label: "settings for", opts: ["dark", "light"],
-              tip: "the light and dark themes keep their own transparency: pick which one the rows below change" },
             { kind: "ch", sect: "fx", key: "opacityMode", perTheme: true, label: "mode", opts: ["auto", "manual"],
               tip: "auto = the shell picks the opacity between your minimum and the limit so text stays readable; manual = exactly the sliders" },
             { kind: "sl", sect: "fx", key: "barOpacity", perTheme: true, label: "bar", labelAuto: "bar, at least", from: 0, to: 1, step: 0.05,
@@ -163,15 +163,15 @@ Scope {
             { kind: "sl", sect: "fx", key: "autoMax", perTheme: true, label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
               tip: "auto: on a bright backdrop the background gets denser, but never above this" },
             hd("bar"),
-            { kind: "ch", sect: "fx", key: "barTint", label: "tint", swatch: "bar",
+            { kind: "ch", sect: "fx", key: "barTint", perTheme: true, label: "tint", swatch: "bar",
               opts: ["none", "wallpaper", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
               tip: "colour of the bar background; wallpaper = the main colour of your wallpaper (videos too), follows it when it changes" },
-            { kind: "sl", sect: "fx", key: "barTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "barTint=custom",
+            { kind: "sl", sect: "fx", key: "barTintHue", perTheme: true, label: "  hue", from: 0, to: 360, step: 5, dep: "barTint=custom",
               tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
             { kind: "sl", sect: "fx", key: "barTintL", label: "  brightness", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
-              perTheme: true, perDep: false, tintL: "barTint",
+              perTheme: true, tintL: "barTint",
               tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper, kept on the theme's side" },
-            { kind: "sl", sect: "fx", key: "barTintSat", label: "  saturation", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
+            { kind: "sl", sect: "fx", key: "barTintSat", perTheme: true, label: "  saturation", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
               tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
               tip: "text size in the bar; the largest size depends on the screen" },
@@ -182,20 +182,20 @@ Scope {
             hd("windows"),
             { kind: "ch", sect: "launcher", key: "style", label: "launcher style", opts: ["tui", "classic"],
               tip: "tui = a terminal program: prompt, line numbers, status line; classic = the old look" },
-            { kind: "ch", sect: "fx", key: "winTint", label: "tint", swatch: "win",
+            { kind: "ch", sect: "fx", key: "winTint", perTheme: true, label: "tint", swatch: "win",
               opts: ["none", "same as bar", "wallpaper", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
               tip: "launcher, menus, notifications, this window; same as bar = follow the bar's tint; wallpaper = its main colour" },
-            { kind: "sl", sect: "fx", key: "winTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "winTint=custom",
+            { kind: "sl", sect: "fx", key: "winTintHue", perTheme: true, label: "  hue", from: 0, to: 360, step: 5, dep: "winTint=custom",
               tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
             { kind: "sl", sect: "fx", key: "winTintL", label: "  brightness", from: 0, to: 1, step: 0.05,
-              dep: () => !["none", "same as bar"].includes(String(Settings.fx("winTint"))),
-              perTheme: true, perDep: false, tintL: "winTint",
+              dep: () => !["none", "same as bar"].includes(String(root.fxE("winTint"))),
+              perTheme: true, tintL: "winTint",
               tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper, kept on the theme's side" },
-            { kind: "sl", sect: "fx", key: "winTintSat", label: "  saturation", from: 0, to: 1, step: 0.05,
-              dep: () => !["none", "same as bar"].includes(String(Settings.fx("winTint"))),
+            { kind: "sl", sect: "fx", key: "winTintSat", perTheme: true, label: "  saturation", from: 0, to: 1, step: 0.05,
+              dep: () => !["none", "same as bar"].includes(String(root.fxE("winTint"))),
               tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
             { kind: "txt", sect: "fx", key: "wallFile", label: "  wallpaper file", placeholder: "auto",
-              dep: () => String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper" || String(Settings.fx("matugen")) === "on",
+              dep: () => String(root.fxE("barTint")) === "wallpaper" || String(root.fxE("winTint")) === "wallpaper" || String(Settings.fx("matugen")) === "on",
               tip: "found by itself (awww, swww, hyprpaper, swaybg, mpvpaper, waypaper, wpaperd, waywallen); type a path if not" },
             { kind: "ch", sect: "fx", key: "matugen", label: "matugen", opts: ["off", "on"],
               tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar; wallpaper colours only while a tint is wallpaper, otherwise apps just switch light/dark; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
@@ -249,8 +249,10 @@ Scope {
     readonly property var rows: sections[sect].rows
     function keyOf(r) { return r.perTheme && editLight ? r.key + "Light" : r.key; }
     // яркость тинта: в тёмной теме 0..0.45, в светлой 0.5..1 (у тинта по обоям — сдвиг, весь 0..1)
-    function fromOf(r) { return r.tintL && String(Settings.fx(r.tintL)) !== "wallpaper" ? (editLight ? 0.5 : 0) : (r.from || 0); }
-    function toOf(r) { return r.tintL && String(Settings.fx(r.tintL)) !== "wallpaper" ? (editLight ? 1 : 0.45) : (r.to === undefined ? 1 : r.to); }
+    // значение fx в той теме, которую сейчас правят («settings for»)
+    function fxE(k) { return Settings.fx(editLight ? k + "Light" : k); }
+    function fromOf(r) { return r.tintL && String(fxE(r.tintL)) !== "wallpaper" ? (editLight ? 0.5 : 0) : (r.from || 0); }
+    function toOf(r) { return r.tintL && String(fxE(r.tintL)) !== "wallpaper" ? (editLight ? 1 : 0.45) : (r.to === undefined ? 1 : r.to); }
     function depOf(r) { return r.perTheme && r.perDep !== false && editLight && typeof r.dep === "string" ? r.dep.replace(/^(\w+)/, "$1Light") : r.dep; }
     function autoFor() { return String(Settings.fx(editLight ? "opacityModeLight" : "opacityMode")) !== "manual"; }
     function sectY(i) { return i * 40; }
@@ -342,7 +344,7 @@ Scope {
     }
     function on(r) { return valueOf(r) !== false; }
     function cycle(r, d) {
-        if (r.local === "editTheme") { editLight = !editLight; return; }
+        if (r.local === "editTheme") { editLight = d === 0 ? !editLight : d > 0; return; }   // ← тёмная, → светлая
         const o = r.opts, i = o.indexOf(String(valueOf(r)));
         Settings.set(r.sect, keyOf(r), o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
         tintTheme(r);
@@ -354,8 +356,9 @@ Scope {
         if (r.sect !== "fx" || !(k.startsWith("barTint") || k.startsWith("winTint"))) return;
         // выбрали «wallpaper» — ползунки сами встают на «как на обоях» (0.5); дальше их можно двигать
         // тему тинт больше не переключает: его яркость сама держится стороны темы (Theme.tintOf)
-        if ((k === "barTint" || k === "winTint") && String(Settings.fx(k)) === "wallpaper") {
-            for (const s of ["L", "LLight", "Sat"]) Settings.set("fx", k + s, 0.5);
+        if ((k === "barTint" || k === "winTint") && String(fxE(k)) === "wallpaper") {
+            const suf = editLight ? "Light" : "";
+            for (const x of ["L", "Sat"]) Settings.set("fx", k + x + suf, 0.5);
         }
     }
     // строка с текстом (город): Enter — править, Enter — сохранить, Esc — отменить
@@ -377,7 +380,7 @@ Scope {
     function toggle(r) {
         if (!r || r.kind === "hd") return;
         if (r.kind === "txt") { startEdit(r); return; }
-        if (r.kind === "ch") { cycle(r, 1); return; }
+        if (r.kind === "ch") { cycle(r, r.seg ? 0 : 1); return; }
         if (r.kind === "act") { runAct(r); return; }
         if (r.kind === "sw") Settings.set(r.sect, r.key, !on(r));
         else if (r.kind === "ord") Settings.set(r.grp, ordKey(r), !Settings.shown(r.grp, ordKey(r)));
@@ -879,7 +882,7 @@ Scope {
                                 }
                                 Row {   // выбор из вариантов: ‹ compact › — значение меняется сквозь шум
                                     id: chRow
-                                    visible: row.r.kind === "ch"
+                                    visible: row.r.kind === "ch" && !row.r.seg
                                     anchors.right: parent.right; anchors.rightMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 8
@@ -955,6 +958,60 @@ Scope {
                                     text: (row.r.valueText ? row.r.valueText() : "") + "  ›"
                                     color: row.cur ? "#ffffff" : root.dimColor
                                     font.family: root.fontName; font.pixelSize: root.fs
+                                }
+                                // две стороны: «dark [■    ] light» — квадрат переезжает к выбранной, она горит белым
+                                Row {
+                                    id: segRow
+                                    visible: !!row.r.seg
+                                    anchors.right: parent.right; anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 10
+                                    readonly property bool onRight: !!row.r.seg && String(root.valueOf(row.r)) === row.r.opts[1]
+                                    Repeater {
+                                        model: 3
+                                        Item {
+                                            id: segIt
+                                            required property int index
+                                            readonly property bool track: index === 1
+                                            readonly property bool picked: !track && (index === 2) === segRow.onRight
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: track ? 52 : segTxt.implicitWidth; height: 18
+                                            Text {
+                                                id: segTxt
+                                                visible: !segIt.track
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: segIt.track || !row.r.seg ? "" : row.r.opts[segIt.index === 2 ? 1 : 0]
+                                                color: segIt.picked ? "#ffffff" : segMa.containsMouse ? root.fgColor : root.dimColor
+                                                Behavior on color { ColorAnimation { duration: 180 } }
+                                                font.family: root.fontName; font.pixelSize: root.fs
+                                                font.bold: segIt.picked
+                                            }
+                                            Rectangle {   // дорожка
+                                                visible: segIt.track
+                                                anchors.fill: parent
+                                                color: "transparent"
+                                                border.width: 1
+                                                border.color: row.cur || segMa.containsMouse ? root.fgColor : root.dimColor
+                                                Behavior on border.color { ColorAnimation { duration: 160 } }
+                                                Rectangle {
+                                                    id: segKnob
+                                                    property real k: segRow.onRight ? 1 : 0
+                                                    Behavior on k { NumberAnimation { duration: 340; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
+                                                    width: 12; height: 12; y: 3
+                                                    x: 3 + (parent.width - 6 - width) * k
+                                                    color: row.cur ? "#ffffff" : root.fgColor
+                                                    Behavior on color { ColorAnimation { duration: 160 } }
+                                                }
+                                            }
+                                            MouseArea {
+                                                id: segMa
+                                                anchors.fill: parent; anchors.margins: -4
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: { root.mouseArmed = true; root.sel = row.index; root.cycle(row.r, segIt.track ? 0 : segIt.index === 2 ? 1 : -1); }
+                                            }
+                                        }
+                                    }
                                 }
                                 SwitchFx {
                                     visible: row.r.kind === "sw"
