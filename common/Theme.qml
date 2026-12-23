@@ -93,8 +93,11 @@ Singleton {
     // фон: тёмный полупрозрачный; в светлой теме плотнее (шейдер сделает его белым)
     // плотность из настроек (fx.winOpacity / fx.barOpacity); вызовы пишут bg(0.6) — 0.6 это «по умолчанию»
     // авто-режим (fx.opacityMode = "auto"): ползунок — минимум, плотнее — когда под фоном светло и текст тонет
+    // прозрачность — своя у тёмной и светлой темы: в светлой ключи с суффиксом Light (fx.winOpacityLight…).
+    // Белый полупрозрачный фон над обоями выглядит серым и грязным — светлой по умолчанию плотнее
+    function fxT(key) { return Settings.fx(toL > 0.5 ? key + "Light" : key); }
     function dens(key, alpha) {
-        const v = Number(Settings.fx(key));
+        const v = Number(fxT(key));
         let base = isFinite(v) ? v : 0.6;
         if (autoOpacity) base = Math.max(base, Math.min(autoMax, key === "barOpacity" ? autoBar : autoWin));
         return Math.max(0, Math.min(1, alpha * base / 0.6));
@@ -167,7 +170,7 @@ Singleton {
     // плотность фона окон (ползунок windows в Look) -> фон Qt-окон через Kvantum; приложения подхватят при перезапуске
     // auto: ползунок — только минимум, окна обычно плотнее; программы не перекрашиваются на лету — берём 3/4 предела auto
     readonly property real appsOpacity: {
-        const num = (k, d) => { const v = Number(Settings.fx(k)); return isFinite(v) ? v : d; };
+        const num = (k, d) => { const v = Number(fxT(k)); return isFinite(v) ? v : d; };
         const v = autoOpacity ? Math.max(num("winOpacity", 0.6), 0.75 * num("autoMax", 0.85)) : num("winOpacity", 0.6);
         return Math.round(Math.max(0.1, Math.min(1, v)) * 20) / 20;
     }
@@ -254,9 +257,9 @@ Singleton {
     }
 
     // ---- авто-прозрачность: common/backdrop.py меряет яркость под баром и под окнами ----
-    readonly property bool autoOpacity: Settings.fx("opacityMode") !== "manual"
+    readonly property bool autoOpacity: fxT("opacityMode") !== "manual"
     // предел: плотнее этого авто-режим не делает (ручной ползунок выше предела — главнее)
-    readonly property real autoMax: { const v = Number(Settings.fx("autoMax")); return isFinite(v) ? v : 0.85; }
+    readonly property real autoMax: { const v = Number(fxT("autoMax")); return isFinite(v) ? v : 0.85; }
     property real autoBar: 0          // нужная плотность (в единицах ползунка), 0 — хватает ручной
     property real autoWin: 0
     Behavior on autoBar { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }

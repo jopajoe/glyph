@@ -49,7 +49,9 @@ Singleton {
             pillWs: true, pillTime: true, pillWeather: true, pillDate: false
         },
         fx: {
-            opacityMode: "auto", autoMax: 0.85,   // autoMax — предел авто-плотности; auto — фон плотнее, когда под ним светло (ползунки — минимум); manual — как на ползунках
+            opacityMode: "auto", autoMax: 0.85,
+            // светлая тема — своя прозрачность (белое полупрозрачное над обоями серое): плотнее
+            opacityModeLight: "auto", autoMaxLight: 1, barOpacityLight: 0.9, winOpacityLight: 0.9,   // autoMax — предел авто-плотности; auto — фон плотнее, когда под ним светло (ползунки — минимум); manual — как на ползунках
             barOpacity: 0.6,   // плотность фона бара (0 — прозрачный, 1 — сплошной)
             // оттенок фона бара: пресет или custom (hue 0..360); яркость (с 0.5 — светлый цвет, светлая тема), насыщенность
             barTint: "none", barTintHue: 200, barTintL: 0.25, barTintSat: 0.75,

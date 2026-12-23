@@ -44,7 +44,7 @@ Scope {
         }
         ScriptAction { script: { root.roll = 1; } }
     }
-    function show() { if (open) return; open = true; mouseArmed = false; lastMouse = Qt.point(-1, -1); hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
+    function show() { if (open) return; open = true; editLight = Theme.light; mouseArmed = false; lastMouse = Qt.point(-1, -1); hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
     // сначала запускаем анимацию, потом open=false: иначе visible (open || hideAnim.running) на миг
     // становится false — окно снимается с экрана и тут же появляется снова («подмигивание»)
     function hide() { if (!open) return; endEdit(false); showAnim.stop(); hideAnim.restart(); open = false; }
@@ -147,13 +147,15 @@ Scope {
             { kind: "sl", sect: "cava", key: "highCut", label: "high cutoff, Hz", from: 1000, to: 20000, step: 100, tip: "highest frequency shown (right edge)" } ] },
         { label: "Look", hint: "transparency, bar, windows, fonts and decorations", rows: [
             hd("transparency"),
-            { kind: "ch", sect: "fx", key: "opacityMode", label: "mode", opts: ["auto", "manual"],
+            { kind: "ch", local: "editTheme", label: "settings for", opts: ["dark", "light"],
+              tip: "the light and dark themes keep their own transparency: pick which one the rows below change" },
+            { kind: "ch", sect: "fx", key: "opacityMode", perTheme: true, label: "mode", opts: ["auto", "manual"],
               tip: "auto = the shell picks the opacity between your minimum and the limit so text stays readable; manual = exactly the sliders" },
-            { kind: "sl", sect: "fx", key: "barOpacity", label: "bar", labelAuto: "bar, at least", from: 0, to: 1, step: 0.05,
+            { kind: "sl", sect: "fx", key: "barOpacity", perTheme: true, label: "bar", labelAuto: "bar, at least", from: 0, to: 1, step: 0.05,
               tip: "0 = fully transparent, 1 = solid. auto: the bar is never more transparent than this" },
-            { kind: "sl", sect: "fx", key: "winOpacity", label: "windows", labelAuto: "windows, at least", from: 0, to: 1, step: 0.05,
+            { kind: "sl", sect: "fx", key: "winOpacity", perTheme: true, label: "windows", labelAuto: "windows, at least", from: 0, to: 1, step: 0.05,
               tip: "launcher, menus, notifications, this window. auto: never more transparent than this" },
-            { kind: "sl", sect: "fx", key: "autoMax", label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
+            { kind: "sl", sect: "fx", key: "autoMax", perTheme: true, label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
               tip: "auto: on a bright backdrop the background gets denser, but never above this" },
             hd("bar"),
             { kind: "ch", sect: "fx", key: "barTint", label: "tint", swatch: "bar",
@@ -233,7 +235,11 @@ Scope {
               valueText: () => root.resetArmed ? "press again" : "" } ] }
     ]
     property int sect: 0
-    readonly property var rows: sections[sect].rows
+    // «settings for: dark / light»: строки perTheme пишут в ключи своей темы (светлая — с суффиксом Light)
+    property bool editLight: false
+    readonly property var rows: sections[sect].rows.map(r => !r.perTheme || !editLight ? r
+        : Object.assign({}, r, { key: r.key + "Light", dep: typeof r.dep === "string" ? r.dep.replace(/^(\w+)/, "$1Light") : r.dep }))
+    function autoFor() { return String(Settings.fx(editLight ? "opacityModeLight" : "opacityMode")) !== "manual"; }
     function sectY(i) { return i * 40; }
     // высоты: строка 30, подзаголовок 34; окно — по разделу (не ниже колонки слева)
     function rowH(r) { return r.kind === "hd" ? 48 : 30; }   // подзаголовок крупный (serif 32) — выше строки
@@ -283,6 +289,7 @@ Scope {
         if (i >= 0 && i < rows.length) sel = i;
     }
     function valueOf(r) {
+        if (r.local === "editTheme") return editLight ? "light" : "dark";
         if (r.secret) return deeplKey ? deeplKey.slice(0, 4) + "…" + deeplKey.slice(-4) : "";   // ключ целиком не показываем
         return r.sect === "bar" && r.kind === "sw" ? Settings.bar(r.key) : Settings.get(r.sect, r.key);
     }
@@ -322,6 +329,7 @@ Scope {
     }
     function on(r) { return valueOf(r) !== false; }
     function cycle(r, d) {
+        if (r.local === "editTheme") { editLight = !editLight; return; }
         const o = r.opts, i = o.indexOf(String(valueOf(r)));
         Settings.set(r.sect, r.key, o[((i < 0 ? 0 : i) + d + o.length) % o.length]);
         tintTheme(r);
@@ -386,10 +394,11 @@ Scope {
         tintTheme(r);
         if (r.sect !== "fx") return;
         const num = k => Number(Settings.fx(k));
-        if (r.key === "autoMax") {
-            for (const k of ["barOpacity", "winOpacity"]) if (num(k) > v) Settings.set("fx", k, v);
-        } else if ((r.key === "barOpacity" || r.key === "winOpacity") && Theme.autoOpacity && v > num("autoMax")) {
-            Settings.set("fx", "autoMax", v);
+        const suf = /Light$/.test(r.key) ? "Light" : "", base = r.key.replace(/Light$/, "");
+        if (base === "autoMax") {
+            for (const k of ["barOpacity", "winOpacity"]) if (num(k + suf) > v) Settings.set("fx", k + suf, v);
+        } else if ((base === "barOpacity" || base === "winOpacity") && autoFor() && v > num("autoMax" + suf)) {
+            Settings.set("fx", "autoMax" + suf, v);
         }
     }
 
@@ -853,7 +862,7 @@ Scope {
                                     x: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     // labelAuto — подпись в авто-прозрачности (ползунки становятся границами)
-                                    text: (row.cur ? "> " : "  ") + ((Theme.autoOpacity && row.r.labelAuto) || row.r.label || "")
+                                    text: (row.cur ? "> " : "  ") + ((root.autoFor() && row.r.labelAuto) || row.r.label || "")
                                     color: row.cur ? "#ffffff" : root.fgColor
                                     font.family: root.fontName; font.pixelSize: root.fs
                                 }
