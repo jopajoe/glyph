@@ -114,6 +114,14 @@ Scope {
     }
     // подзаголовок внутри раздела: «── fonts ──»; выбрать его нельзя, стрелки его пропускают
     function hd(t) { return { kind: "hd", label: t }; }
+    // игрушка лаунчера: в выборе только то, что установлено (launcher/toy.py has)
+    property var toyHas: ({ bonsai: false, cow: false })
+    Process {
+        running: true
+        command: ["python3", Quickshell.shellDir + "/launcher/toy.py", "has"]
+        stdout: StdioCollector { onStreamFinished: { try { root.toyHas = JSON.parse(text); } catch (e) {} } }
+    }
+    readonly property var toyOpts: ["auto", "off"].concat(toyHas.bonsai ? ["bonsai"] : [], toyHas.cow ? ["cowsay"] : [])
     readonly property var sections: [
         { label: "Bar", hint: "what the bar shows and in what order: drag a row or ←→ to move it",
           rows: [hd("right side")].concat(groupRows("bar"), [hd("left side")], groupRows("left")) },
@@ -227,6 +235,13 @@ Scope {
             { kind: "sw", sect: "launcher", key: "wiki", label: "wikipedia & dictionary", tip: "a card with the article or word meaning next to the results" },
             { kind: "sw", sect: "launcher", key: "calc", label: "calculator (qalc)", tip: "type math or units: 2^10, 5 km to mi" },
             { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols", tip: "start the query with :  to search emoji and symbols" },
+            { kind: "ch", sect: "launcher", key: "toy", label: "toy", opts: root.toyOpts, dep: () => root.toyOpts.length > 2,
+              tip: "shown on the right while the search is empty: bonsai (cbonsai) grows on its own from the day it was planted, cowsay tells a fortune (cowsay + fortune-mod); auto = whatever is installed" },
+            { kind: "ch", sect: "launcher", key: "toyColors", label: "  colours", opts: ["natural", "mono"],
+              dep: () => root.toyOpts.length > 2 && Settings.launcher("toy") !== "off" && Settings.launcher("toy") !== "cowsay",
+              tip: "natural = green leaves and brown wood, mono = greys like the rest of Glyph" },
+            { kind: "act", label: "  plant a new bonsai", act: "bonsaiNew", dep: () => root.toyHas.bonsai && Settings.launcher("toy") !== "off" && Settings.launcher("toy") !== "cowsay",
+              tip: "a new seed: the tree starts again from a sprout", valueText: () => "" },
             hd("AI"),
             { kind: "act", label: "provider…", act: "aiSetup", tip: "Claude API key or a local model (Ollama / OpenAI-compatible)",
               valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");
@@ -346,6 +361,7 @@ Scope {
             if (resetArmed) { resetArmed = false; Settings.reset(); } else { resetArmed = true; resetDisarm.restart(); }
         }
         else if (r.act === "barImgClear") Settings.set("barImg", "path", "");
+        else if (r.act === "bonsaiNew") Quickshell.execDetached(["qs", "ipc", "call", "launcher", "bonsaiNew"]);
         else if (r.act === "aiOpen") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "open"]); }
     }
     function on(r) { return valueOf(r) !== false; }

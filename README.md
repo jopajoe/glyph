@@ -50,6 +50,7 @@ What each is for:
 | papirus-icon-theme (or any full theme: breeze, Adwaita) | icons in the tray, launcher and notifications; without a theme, font glyphs are shown |
 | python-pillow, ffmpeg | bar / window tint from the wallpaper (ffmpeg: video wallpapers) |
 | matugen | kitty, GTK and Qt/KDE apps in the wallpaper's colours |
+| cbonsai (AUR), cowsay + fortune-mod | the launcher toy: a bonsai that keeps growing from the day it was planted, or a cow with a fortune (Apps → launcher → toy) |
 
 **Heading font** "Pixelated Times New Roman" is not bundled: it has its own license.
 Without it, headings use a regular serif. For the look in the screenshots, install it yourself into `~/.local/share/fonts`.

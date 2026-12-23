@@ -848,7 +848,8 @@ Scope {
 
     // ---- предпросмотр выбранной строки: картинка/полный текст из буфера, значок крупно ----
     readonly property var selRow: results[sel] || null
-    readonly property bool previewOn: live && selRow !== null
+    readonly property bool previewOn: otherPreview || toyShown
+    readonly property bool otherPreview: live && selRow !== null
                                       && ((mode === "clip" || mode === "sym" || mode === "file") && (selRow.kind === "clip" || selRow.kind === "sym" || selRow.kind === "file")
                                           || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "deps"
                                           || selRow.kind === "color" || selRow.kind === "media") || dictShown || aiPane
@@ -1292,6 +1293,92 @@ Scope {
                   label: "missing: " + m.map(x => x.pkg).join(", ") + (req ? " (required)" : ""),
                   desc: "enter: copy the install command" }];
     }
+    // ================= игрушка справа при пустом поиске (Apps -> launcher -> toy): launcher/toy.py =================
+    // bonsai — дерево растёт само по себе с момента посадки (по настоящему времени, нон-стоп); cowsay — фортуна
+    property var toyHas: ({ bonsai: false, cow: false })
+    Process {
+        id: toyHasProc
+        running: true
+        command: ["python3", Quickshell.shellDir + "/launcher/toy.py", "has"]
+        stdout: StdioCollector { onStreamFinished: { try { root.toyHas = JSON.parse(text); } catch (e) {} } }
+    }
+    // auto — первое, что стоит: бонсай, потом корова
+    readonly property string toyKind: {
+        const v = String(Settings.launcher("toy") ?? "auto");
+        if (v === "bonsai") return toyHas.bonsai ? "bonsai" : "";
+        if (v === "cowsay") return toyHas.cow ? "cowsay" : "";
+        if (v === "off") return "";
+        return toyHas.bonsai ? "bonsai" : toyHas.cow ? "cowsay" : "";
+    }
+    property var toyLines: []          // бонсай: строки из кусков [текст, класс]
+    property string toyCow: ""         // корова
+    property int toyCols: 38
+    property int toyRows: 20
+    // посадка: зерно и когда посажено — общее для всех открытий (~/.local/state/glyph/bonsai.json)
+    property var bonsaiState: ({})
+    FileView {
+        id: bonsaiFile
+        path: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/glyph/bonsai.json"
+        printErrors: false
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: { try { root.bonsaiState = JSON.parse(text()); } catch (e) { root.bonsaiState = ({}); } }
+        onLoadFailed: root.bonsaiState = ({})
+    }
+    function bonsaiPlant() {
+        bonsaiState = { seed: Math.floor(Math.random() * 1e9), planted: Date.now() };
+        Quickshell.execDetached(["sh", "-c", 'mkdir -p "$(dirname "$1")" && printf "%s\\n" "$2" > "$1"', "sh",
+                                 bonsaiFile.path, JSON.stringify(bonsaiState)]);
+        toyLife = -1;
+        toyRender();
+    }
+    // возраст -> life cbonsai: час — росток, полдня — куст, сутки-двое — полный бонсай (больше 44 — одни голые ветки)
+    function bonsaiHours() { return Math.max(0, (Date.now() - (bonsaiState.planted || Date.now())) / 3600000); }
+    function bonsaiLife() { return Math.round(6 + 38 * (1 - Math.exp(-bonsaiHours() / 8))); }
+    function bonsaiAgeText() {
+        const h = bonsaiHours();
+        return h < 1 ? Math.max(1, Math.round(h * 60)) + " min" : h < 48 ? Math.floor(h) + " h" : Math.floor(h / 24) + " days";
+    }
+    property int toyLife: -1
+    Process {
+        id: toyProc
+        stdout: StdioCollector { onStreamFinished: {
+            try {
+                const d = JSON.parse(text);
+                if (d.lines) root.toyLines = d.lines;
+                if (d.text !== undefined) root.toyCow = d.text;
+            } catch (e) {}
+        } }
+    }
+    function toyRender() {
+        if (!toyKind || toyProc.running) return;
+        if (toyKind === "bonsai") {
+            if (!bonsaiState.seed) { bonsaiPlant(); return; }   // первый запуск — посадить
+            toyLife = bonsaiLife();
+            toyProc.command = ["python3", Quickshell.shellDir + "/launcher/toy.py", "bonsai", String(toyCols), String(toyRows),
+                               String(bonsaiState.seed), String(toyLife)];
+        } else {
+            toyProc.command = ["python3", Quickshell.shellDir + "/launcher/toy.py", "cow", String(Math.max(16, toyCols - 6))];
+        }
+        toyProc.running = true;
+    }
+    onToyKindChanged: { toyLines = []; toyCow = ""; if (open) toyRender(); }
+    // пока лаунчер открыт, дерево подрастает на глазах (новый life — новый снимок)
+    Timer { interval: 60000; repeat: true; running: root.open && root.toyKind === "bonsai"
+            onTriggered: if (root.bonsaiLife() !== root.toyLife) root.toyRender() }
+    readonly property bool toyReady: toyKind === "bonsai" ? toyLines.length > 0 : toyKind === "cowsay" && toyCow !== ""
+    // видна, только когда поиск пуст и справа больше нечего показывать
+    readonly property bool toyShown: live && query === "" && toyReady && !otherPreview
+    // цвета: natural — зелёные листья и коричневое дерево, mono — оттенки серого (как весь Glyph)
+    readonly property bool toyMono: String(Settings.launcher("toyColors") ?? "natural") === "mono"
+    readonly property var toyPal: toyMono ? { l: "#8a8a8a", L: "#e6e6e6", w: "#6e6e6e", W: "#b4b4b4", "": "#5a5a5a" }
+                                          : { l: "#5f9a3c", L: "#a6d96a", w: "#8a6440", W: "#c9a06b", "": "#6e6e6e" }
+    function toyHtml() {
+        const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
+        return toyLines.map(l => l.map(seg => seg[0].trim()
+            ? "<font color='" + (toyPal[seg[1]] || toyPal[""]) + "'>" + esc(seg[0]) + "</font>" : esc(seg[0])).join("")).join("<br>");
+    }
+
     // ---- шелловские бинды Hyprland (launcher/binds.py --check): каких нет — красной строкой, Enter копирует строки конфига ----
     property var binds: ({ missing: [], lines: "", lua: true })
     property real bindsAt: 0
@@ -1684,6 +1771,7 @@ Scope {
         if (Date.now() - updAt > 3600 * 1000) updCheck();
         depsCheck();
         bindsCheck();
+        toyRender();
     }
     function hide() { if (updDoneShown) { updDoneShown = false; updDoneMark({ seen: true }); } shiftOff(); open = false; aiStep = ""; aiDraft = ({}); }
     // бар узнаёт, что лаунчер открыт (отпускает свою клавиатуру), и сообщает, где его окна
@@ -1820,6 +1908,7 @@ Scope {
         function open(): void { root.show(); }
         function close(): void { root.hide(); }
         function clipboard(): void { root.clipboard(); }
+        function bonsaiNew(): void { root.bonsaiPlant(); }   // посадить заново
         // как зажатый / отпущенный Shift (для проверки без клавиатуры)
         function extras(on: bool): void { if (on) { root.shiftArmed = true; shiftHold.restart(); } else root.shiftOff(); }
         function checkUpdates(): void { root.updCheck(); }   // проверить обновления Glyph сейчас
@@ -2569,6 +2658,36 @@ Scope {
                     layer.effect: ThemeKeep { src: prevImg; winX: 0; screenW: win.width; full: 1 }
                 }
                 ImgFrame { img: prevImg; show: prevImg.visible; placeholder: false; fg: root.fgColor; dim: root.dimColor }
+                // ---- игрушка: бонсай по низу панели / корова с фортуной ----
+                Item {
+                    id: toyCard
+                    visible: root.toyShown
+                    anchors.fill: parent
+                    // сколько символов влезает — по ним cbonsai и рисует (сетка та же, что у строк)
+                    Binding { target: root; property: "toyCols"; value: Math.max(20, Math.floor(previewPane.width / win.cw)) }
+                    Binding { target: root; property: "toyRows"; value: Math.max(10, Math.floor((previewPane.height - win.lh) / toyLbl.lineH)) }
+                    Label {
+                        id: toyLbl
+                        readonly property real lineH: probe.implicitHeight
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: root.toyKind === "bonsai" ? 0 : 8
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        textFormat: root.toyKind === "bonsai" ? Text.StyledText : Text.PlainText
+                        text: root.toyKind === "bonsai" ? root.toyHtml() : root.toyCow
+                        color: root.fgColor
+                        font.bold: false
+                        lineHeightMode: Text.FixedHeight; lineHeight: lineH
+                        opacity: root.reveal
+                    }
+                    Text {
+                        visible: root.toyKind === "bonsai"
+                        anchors.top: parent.top; anchors.right: parent.right
+                        text: "bonsai · " + root.bonsaiAgeText()
+                        color: root.dimColor
+                        font.family: root.fontName; font.pixelSize: 13
+                        font.hintingPreference: Font.PreferFullHinting
+                        renderType: Text.NativeRendering
+                    }
+                }
                 // ---- цвет: большой образец, на чёрном и на белом, значения ----
                 Column {
                     id: colorCard

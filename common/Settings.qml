@@ -35,6 +35,8 @@ Singleton {
             wiki: true,       // Википедия и словарь в карточке
             calc: true,       // калькулятор (qalc)
             symbols: true,    // эмодзи и символы
+            toy: "auto",      // справа при пустом поиске: auto | off | bonsai | cowsay
+            toyColors: "natural",
             ai: true,         // вопрос ИИ: префикс «ai » или «?»
             aiProvider: "",   // "claude" | "local" ("" — ещё не настроен)
             aiModel: "",
