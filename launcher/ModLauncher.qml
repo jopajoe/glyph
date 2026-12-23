@@ -1747,8 +1747,10 @@ Scope {
         case "binds": bindsCopy(); return;
         case "updated": updDoneMark({ seen: true }); return;
         case "updCheck": updCheck(); return;
-        case "clip": sh('printf "%s" "$1" | cliphist decode | wl-copy', r.line); hide(); pasteLater.restart(); return;
-        case "sym": Quickshell.execDetached(["wl-copy", r.copy]); hide(); pasteLater.restart(); return;
+        // сначала в буфер (дождаться, пока wl-copy его возьмёт), потом вставить в окно, где был курсор —
+        // по очереди, иначе вставлялось прежнее содержимое буфера
+        case "clip": pasteAfter('printf "%s" "$1" | cliphist decode | wl-copy', r.line); return;
+        case "sym": pasteAfter('printf "%s" "$1" | wl-copy', r.copy); return;
         }
         if (r.kind !== "app") {   // калькулятор, валюты, буфер, значки — в буфер обмена
             if (!r.copy) return;
@@ -1779,12 +1781,12 @@ Scope {
     }
     // вставка (wtype) в окно, где был фокус до лаунчера; в терминалах — Ctrl+Shift+V
     property string prevApp: ""
-    Timer {
-        id: pasteLater
-        interval: 300
-        onTriggered: Quickshell.execDetached(/kitty|term|alacritty|foot|wezterm|ghostty|konsole/i.test(root.prevApp)
-            ? ["wtype", "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl"]
-            : ["wtype", "-M", "ctrl", "-k", "v", "-m", "ctrl"])
+    // вставка: в терминалах Ctrl+Shift+V, иначе Ctrl+V; ждём, пока окно снова получит клавиатуру
+    function pasteAfter(copyCmd, arg) {
+        const term = /kitty|term|alacritty|foot|wezterm|ghostty|konsole/i.test(prevApp);
+        const keys = term ? "wtype -M ctrl -M shift -k v -m shift -m ctrl" : "wtype -M ctrl -k v -m ctrl";
+        hide();
+        Quickshell.execDetached(["sh", "-c", copyCmd + " && sleep 0.35 && " + keys, "sh", arg]);
     }
     property string focusAddr: ""
     Timer {
