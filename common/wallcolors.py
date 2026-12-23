@@ -6,6 +6,8 @@
       для видео берёт кадр через ffmpeg, печатает JSON:
       {"ok", "path", "hue", "sat", "light", "colors": [hex...]}
       Результат кешируется по пути и mtime: повторный вызов — без ffmpeg.
+      Живые обои (сцены Wallpaper Engine, видео, gif) рисуются не так, как их превью/первый кадр: в watch,
+      когда на экране пустой воркспейс без окон, снимаем сам экран (без полосы бара) и берём цвета оттуда.
 """
 import colorsys, json, os, re, shutil, subprocess, sys
 
@@ -203,10 +205,85 @@ def Image_MEDIANCUT():
     return Image.Quantize.MEDIANCUT
 
 
+# ---------------- живые обои: цвета с экрана ----------------
+LIVE = os.path.join(CACHE, "wallcolors-live.json")
+OWN_OK = {"qs-bar", "qs-desk-corner", "qs-desktop"}   # слои оболочки, которые обоям не мешают
+
+
+def animated(path):
+    """сцена (её превью рядом со scene.pkg / project.json), видео, gif — живые: превью врёт"""
+    d = os.path.dirname(path)
+    return path.lower().endswith(VID + (".gif",)) or os.path.isfile(os.path.join(d, "scene.pkg")) \
+        or os.path.isfile(os.path.join(d, "project.json"))
+
+
+def hyprj(cmd):
+    try:
+        return json.loads(run(["hyprctl", "-j", cmd]) or "null")
+    except Exception:
+        return None
+
+
+def screen_frame():
+    """кадр обоев с экрана, если их сейчас ничего не закрывает: пустой воркспейс, без полноэкранных и наших окон"""
+    if not shutil.which("grim"):
+        return None
+    ws, mons, layers = hyprj("activeworkspace"), hyprj("monitors"), hyprj("layers")
+    if not ws or ws.get("windows", 1) or ws.get("hasfullscreen"):
+        return None
+    mon = next((m for m in mons or [] if m.get("focused")), None)
+    if not mon:
+        return None
+    for lv in ((layers or {}).get(mon.get("name")) or {}).get("levels", {}).values():
+        for l in lv:
+            ns = l.get("namespace", "")
+            if ns.startswith("qs-") and ns not in OWN_OK and l.get("w", 0) > 4:
+                return None
+    sc = mon.get("scale") or 1
+    W, H = round(mon["width"] / sc), round(mon["height"] / sc)
+    top = 48   # полоса бара (и его тень) — не обои
+    try:
+        from PIL import Image
+        import io
+        ppm = subprocess.run(["grim", "-g", f"{mon['x']},{mon['y'] + top} {W}x{H - top}", "-s", "0.1", "-t", "ppm", "-"],
+                             capture_output=True, timeout=3).stdout
+        im = Image.open(io.BytesIO(ppm)).convert("RGB")
+        im.thumbnail((160, 160))
+        return im
+    except Exception:
+        return None
+
+
+def live_get(path):
+    try:
+        with open(LIVE) as f:
+            return json.load(f).get(path)
+    except Exception:
+        return None
+
+
+def live_put(path, res):
+    try:
+        with open(LIVE) as f:
+            d = json.load(f)
+    except Exception:
+        d = {}
+    d[path] = res
+    if len(d) > 50:   # хватит последних
+        d = dict(list(d.items())[-50:])
+    os.makedirs(CACHE, exist_ok=True)
+    with open(LIVE, "w") as f:
+        json.dump(d, f)
+
+
 def scan(override):
     path = media(override) if override else find_wallpaper()
     if not path:
         return {"ok": False, "error": "wallpaper not found"}
+    if animated(path):
+        lv = live_get(path)
+        if lv:
+            return lv
     key = f"{path}|{os.path.getmtime(path)}"
     cf = os.path.join(CACHE, "wallcolors.json")
     try:
@@ -234,10 +311,18 @@ def main():
         import time
         every = float(get("--every", "1.5"))
         last = None
+        next_live = 0.0
         while True:
             try:
                 r = scan(get("--file"))
-                k = (r.get("path"), r.get("ok"))
+                # живые обои: при пустом воркспейсе — цвета с экрана (не чаще раза в 5 с)
+                if r.get("ok") and animated(r["path"]) and time.monotonic() >= next_live:
+                    next_live = time.monotonic() + 5
+                    im = screen_frame()
+                    if im is not None:
+                        r = {"ok": True, "path": r["path"], **palette(im), "live": True}
+                        live_put(r["path"], r)
+                k = (r.get("path"), r.get("ok"), r.get("hue"), round(r.get("sat", 0), 2), round(r.get("l", 0), 2))
                 if k != last:
                     last = k
                     print(json.dumps(r), flush=True)

@@ -116,6 +116,8 @@ Type `/` in the launcher for the list of prefixes.
 - GPU in the bar: NVIDIA (nvidia-smi) and AMD. On Intel there is no GPU button.
 - Tint from the wallpaper (Look → tint → wallpaper): the wallpaper is found by itself (awww/swww, hyprpaper, swaybg,
   mpvpaper, waypaper, wpaperd, waywallen / Wallpaper Engine, video too), or set a file by hand.
+  Live wallpapers (scenes, video, gif) can look different from their preview: when an empty workspace shows the
+  wallpaper, Glyph reads the colours from the screen itself. Almost grey wallpapers get a monochrome matugen scheme.
 - matugen (Look → windows → matugen): paints kitty, GTK and Qt/KDE apps in the wallpaper's colours, light/dark like the bar.
   If you have no `~/.config/matugen/config.toml`, Glyph puts its own (templates from matugen-themes) and saves your
   kitty theme, Kvantum theme, KDE colour scheme and GTK colour scheme; turning it off brings them back.
