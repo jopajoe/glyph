@@ -198,7 +198,7 @@ Scope {
               dep: () => String(root.fxE("barTint")) === "wallpaper" || String(root.fxE("winTint")) === "wallpaper" || String(Settings.fx("matugen")) === "on",
               tip: "found by itself (awww, swww, hyprpaper, swaybg, mpvpaper, waypaper, wpaperd, waywallen); type a path if not" },
             { kind: "ch", sect: "fx", key: "matugen", label: "matugen", opts: ["off", "on"],
-              tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar; wallpaper colours only while a tint is wallpaper, otherwise apps just switch light/dark; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
+              tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar, whatever the tint; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
             { kind: "sw", sect: "fx", key: "matugenKitty", label: "  terminal (kitty)", dep: "matugen=on",
               tip: "kitty's colours; off = your own kitty theme" },
             { kind: "sw", sect: "fx", key: "matugenGtk", label: "  GTK apps", dep: "matugen=on",

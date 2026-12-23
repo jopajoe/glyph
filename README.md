@@ -129,8 +129,7 @@ the action in your config (`hyprland.lua` or `hyprland.conf`): a bind's own desc
   kitty theme, Kvantum theme, KDE colour scheme and GTK colour scheme; turning it off brings them back.
   Your own matugen config is never touched: Glyph only gives it the wallpaper colour.
   Under it: terminal (kitty), GTK apps, Qt / KDE apps — switch any of them off and it goes back to what it was.
-  Wallpaper colours are used only while the bar or window tint is "wallpaper"; with any other tint the apps get
-  just light/dark: your own themes when they fit, else Breeze + KvGnome; kitty keeps its own theme.
+  It does not depend on the bar/window tint: on means the chosen apps follow the wallpaper.
   What gets painted depends on your setup:
   - kitty: always (`kitten themes`, open windows update at once).
   - GTK4 / libadwaita apps: yes. GTK3 apps: partly; fully only with the adw-gtk3 theme.
