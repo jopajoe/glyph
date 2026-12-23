@@ -132,9 +132,8 @@ skip)  # skip dark|light "app1 app2": этим программам — не ц�
     { printf '[General]\ntheme=matugen\n'; [ -n "$apps" ] && printf '\n[Applications]\n%s=%s\n' "$t" "$apps"; } > "$f.tmp"
     cmp -s "$f.tmp" "$f" && rm -f "$f.tmp" || mv "$f.tmp" "$f"
     ;;
-plain)  # plain dark|light [opacity] [скругление]: тинт не по обоям — цветов обоев нигде нет, только светлая/тёмная.
-        # Прежние темы (из бэкапа) — если подходят по светлоте; если нет — шаблоны Glyph в нейтральной серой
-        # палитре (matugen от серого, scheme-monochrome), без matugen — Breeze / KvAdapta. kitty — своя тема.
+plain)  # plain dark|light: тинт не по обоям — цветов обоев нигде нет, только светлая/тёмная.
+        # Прежние темы (из бэкапа) — если подходят по светлоте; если нет — Breeze + KvGnome. kitty — своя тема.
         # matugen включается обратно тем же on + matugen color: всё снова получает цвета обоев
     ours || exit 0
     mode=${2:-dark}
@@ -161,15 +160,12 @@ plain)  # plain dark|light [opacity] [скругление]: тинт не по 
         wc=$(sed -n 's/^window.color=//p' "$d/$ownK.kvconfig" | head -n1)
         want "$wc" && t=$ownK; break
     done
-    # чего-то своего нет — серые шаблоны Glyph (matugen сам применит схему Matugen; kitty и GTK ниже вернём)
-    if { [ -z "$s" ] || { [ -n "$hasKv" ] && [ -z "$t" ]; }; } && command -v matugen >/dev/null; then
-        matugen color hex "#808080" -m "$mode" -t scheme-monochrome -q >/dev/null 2>&1
-        [ -n "$3" ] && "$0" opacity "$3" "$4"
-        [ -n "$s" ] || s=Matugen
-        [ -n "$t" ] || t=matugen
-    fi
     [ -n "$s" ] || s=$([ "$mode" = light ] && echo BreezeLight || echo BreezeDark)
-    [ -n "$t" ] || t=$([ "$mode" = light ] && echo KvAdapta || echo KvAdaptaDark)
+    # своей темы нужной светлоты нет — обычная нейтральная (Adwaita-подобная), а не цветастая KvAdapta
+    if [ -z "$t" ]; then
+        t=$([ "$mode" = light ] && echo KvGnome || echo KvGnomeDark)
+        [ -d "/usr/share/Kvantum/$t" ] || [ -d "$conf/Kvantum/$t" ] || t=$([ "$mode" = light ] && echo KvAdapta || echo KvAdaptaDark)
+    fi
     # kitty — как было до matugen (своих светлой/тёмной у него нет)
     if [ -f "$B/kitty-current-theme.conf" ]; then
         cmp -s "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" || { cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf"; pkill -USR1 -x kitty; }
@@ -182,8 +178,7 @@ plain)  # plain dark|light [opacity] [скругление]: тинт не по 
     for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/colors.css" ] && : > "$conf/$v/colors.css"; done
     "$0" gtk "$mode"
     cur=$(sed -n 's/^ColorScheme=//p' "$conf/kdeglobals" 2>/dev/null | head -n1)
-    if [ "$s" = Matugen ]; then "$0" kde   # ту же схему заново — через соседнюю
-    elif [ "$cur" != "$s" ]; then command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1; fi
+    if [ "$cur" != "$s" ]; then command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1; fi
     if [ -n "$hasKv" ]; then
         f="$conf/Kvantum/kvantum.kvconfig"
         printf '[General]\ntheme=%s\n' "$t" > "$f.tmp"
