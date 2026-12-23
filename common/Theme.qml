@@ -190,7 +190,7 @@ Singleton {
     readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-tonal-spot"
     // тинт бара/окон не по обоям — и приложениям цветов обоев не надо: только светлая/тёмная (glyph-matugen.sh plain)
     readonly property bool wallTint: String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper"
-    readonly property string matugenKey: matugenOn && !wallTint ? "plain|" + (light ? "light" : "dark")
+    readonly property string matugenKey: matugenOn && !wallTint ? "plain|" + (light ? "light" : "dark") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding
                                        : matugenOn && wallHex ? matugenType + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
@@ -201,8 +201,9 @@ Singleton {
         // сначала наш конфиг с шаблонами (если своего у человека нет; бэкап «как было» — один раз), потом matugen
         // программы из «matugen: skip» — без цветов обоев: своя тема Kvantum, только светлая/тёмная
         if (theme.matugenKey.startsWith("plain|")) {
-            matugenProc.command = ["sh", "-c", '"$1" on >/dev/null; "$1" plain "$2"', "sh",
-                                   Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.light ? "light" : "dark"];
+            matugenProc.command = ["sh", "-c", '"$1" on >/dev/null; "$1" plain "$2" "$3" "$4" >/dev/null', "sh",
+                                   Quickshell.shellDir + "/matugen/glyph-matugen.sh", theme.light ? "light" : "dark",
+                                   String(theme.appsOpacity), String(theme.hyprRounding)];
             matugenProc.running = true;
             return;
         }

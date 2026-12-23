@@ -132,30 +132,20 @@ skip)  # skip dark|light "app1 app2": этим программам — не ц�
     { printf '[General]\ntheme=matugen\n'; [ -n "$apps" ] && printf '\n[Applications]\n%s=%s\n' "$t" "$apps"; } > "$f.tmp"
     cmp -s "$f.tmp" "$f" && rm -f "$f.tmp" || mv "$f.tmp" "$f"
     ;;
-plain)  # plain dark|light: тинт не по обоям — цветов обоев нигде нет, у приложений только светлая/тёмная.
-        # Прежние темы (из бэкапа) — если подходят по светлоте, иначе Breeze / KvAdapta. matugen включается обратно
-        # тем же on + matugen color: kitty, GTK, KDE и Kvantum снова получают цвета обоев
+plain)  # plain dark|light [opacity] [скругление]: тинт не по обоям — цветов обоев нигде нет, только светлая/тёмная.
+        # Прежние темы (из бэкапа) — если подходят по светлоте; если нет — шаблоны Glyph в нейтральной серой
+        # палитре (matugen от серого, scheme-monochrome), без matugen — Breeze / KvAdapta. kitty — своя тема.
+        # matugen включается обратно тем же on + matugen color: всё снова получает цвета обоев
     ours || exit 0
     mode=${2:-dark}
     # светлая ли схема/тема: по цвету фона окна (#rrggbb или r,g,b)
     isLight() { v=$(printf '%s' "$1" | tr -d ' #'); case "$v" in
         *,*) r=${v%%,*}; v=${v#*,}; g=${v%%,*}; b=${v#*,}; b=${b%%,*} ;;
-        ??????) r=$((0x$(printf %s "$v" | cut -c1-2))); g=$((0x$(printf %s "$v" | cut -c3-4))); b=$((0x$(printf %s "$v" | cut -c5-6))) ;;
+        ??????*) r=$((0x$(printf %s "$v" | cut -c1-2))); g=$((0x$(printf %s "$v" | cut -c3-4))); b=$((0x$(printf %s "$v" | cut -c5-6))) ;;
         *) return 2 ;; esac
         [ $(( (r * 2126 + g * 7152 + b * 722) / 10000 )) -gt 128 ]; }
-    want() { [ "$mode" = light ] && isLight "$1" || { [ "$mode" != light ] && ! isLight "$1"; }; }
-    # kitty — как было до matugen (своих светлой/тёмной у него нет)
-    if [ -f "$B/kitty-current-theme.conf" ]; then
-        cmp -s "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" || { cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf"; pkill -USR1 -x kitty; }
-    elif [ -f "$B/kitty-no-theme" ] && [ -f "$conf/kitty/current-theme.conf" ]; then
-        rm -f "$conf/kitty/current-theme.conf"
-        [ -f "$conf/kitty/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$conf/kitty/kitty.conf"
-        pkill -USR1 -x kitty
-    fi
-    # GTK: без цветов обоев (colors.css пустой), светлая/тёмная — color-scheme
-    for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/colors.css" ] && : > "$conf/$v/colors.css"; done
-    "$0" gtk "$mode"
-    # KDE: прежняя схема, если она той же светлоты, иначе Breeze
+    want() { if [ "$mode" = light ]; then isLight "$1"; else ! isLight "$1"; fi; }
+    # своя схема KDE и своя тема Kvantum той же светлоты — если есть
     own=$(cat "$B/kde-scheme" 2>/dev/null); s=""
     if [ -n "$own" ] && [ "$own" != Matugen ]; then
         for d in "${XDG_DATA_HOME:-$HOME/.local/share}/color-schemes" /usr/share/color-schemes; do
@@ -164,23 +154,42 @@ plain)  # plain dark|light: тинт не по обоям — цветов об�
             want "$bg" && s=$own; break
         done
     fi
+    hasKv=""; [ -f "$conf/Kvantum/kvantum.kvconfig" ] && hasKv=1
+    ownK=$(sed -n 's/^theme=//p' "$B/kvantum.kvconfig" 2>/dev/null | head -n1); t=""
+    for d in "$conf/Kvantum/$ownK" "/usr/share/Kvantum/$ownK"; do
+        [ -n "$ownK" ] && [ -f "$d/$ownK.kvconfig" ] || continue
+        wc=$(sed -n 's/^window.color=//p' "$d/$ownK.kvconfig" | head -n1)
+        want "$wc" && t=$ownK; break
+    done
+    # чего-то своего нет — серые шаблоны Glyph (matugen сам применит схему Matugen; kitty и GTK ниже вернём)
+    if { [ -z "$s" ] || { [ -n "$hasKv" ] && [ -z "$t" ]; }; } && command -v matugen >/dev/null; then
+        matugen color hex "#808080" -m "$mode" -t scheme-monochrome -q >/dev/null 2>&1
+        [ -n "$3" ] && "$0" opacity "$3" "$4"
+        [ -n "$s" ] || s=Matugen
+        [ -n "$t" ] || t=matugen
+    fi
     [ -n "$s" ] || s=$([ "$mode" = light ] && echo BreezeLight || echo BreezeDark)
+    [ -n "$t" ] || t=$([ "$mode" = light ] && echo KvAdapta || echo KvAdaptaDark)
+    # kitty — как было до matugen (своих светлой/тёмной у него нет)
+    if [ -f "$B/kitty-current-theme.conf" ]; then
+        cmp -s "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf" || { cp "$B/kitty-current-theme.conf" "$conf/kitty/current-theme.conf"; pkill -USR1 -x kitty; }
+    elif [ -f "$B/kitty-no-theme" ] && [ -f "$conf/kitty/current-theme.conf" ]; then
+        rm -f "$conf/kitty/current-theme.conf"
+        [ -f "$conf/kitty/kitty.conf" ] && sed -i '/^# BEGIN_KITTY_THEME/,/^# END_KITTY_THEME/d' "$conf/kitty/kitty.conf"
+        pkill -USR1 -x kitty
+    fi
+    # GTK: без своих цветов (colors.css пустой), светлая/тёмная — color-scheme
+    for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/colors.css" ] && : > "$conf/$v/colors.css"; done
+    "$0" gtk "$mode"
     cur=$(sed -n 's/^ColorScheme=//p' "$conf/kdeglobals" 2>/dev/null | head -n1)
-    [ "$cur" = "$s" ] || { command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1; }
-    # Kvantum: всем — прежняя тема той же светлоты (как у программ из «skip»), иначе KvAdapta / KvAdaptaDark
-    if [ -f "$conf/Kvantum/kvantum.kvconfig" ]; then
-        ownK=$(sed -n 's/^theme=//p' "$B/kvantum.kvconfig" 2>/dev/null | head -n1); t=""
-        for d in "$conf/Kvantum/$ownK" "/usr/share/Kvantum/$ownK"; do
-            [ -n "$ownK" ] && [ -f "$d/$ownK.kvconfig" ] || continue
-            wc=$(sed -n 's/^window.color=//p' "$d/$ownK.kvconfig" | head -n1)
-            want "$wc" && t=$ownK; break
-        done
-        [ -n "$t" ] || t=$([ "$mode" = light ] && echo KvAdapta || echo KvAdaptaDark)
+    if [ "$s" = Matugen ]; then "$0" kde   # ту же схему заново — через соседнюю
+    elif [ "$cur" != "$s" ]; then command -v plasma-apply-colorscheme >/dev/null && plasma-apply-colorscheme "$s" >/dev/null 2>&1; fi
+    if [ -n "$hasKv" ]; then
         f="$conf/Kvantum/kvantum.kvconfig"
         printf '[General]\ntheme=%s\n' "$t" > "$f.tmp"
         cmp -s "$f.tmp" "$f" && rm -f "$f.tmp" || mv "$f.tmp" "$f"
     fi
-    echo "plain $mode" ;;
+    echo "plain $mode $s $t" ;;
 off)
     ours || { echo "not ours: nothing to undo"; exit 0; }
     if [ -d "$B" ]; then
