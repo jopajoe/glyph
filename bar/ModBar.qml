@@ -5446,13 +5446,19 @@ Scope {
                         // иконка по имени ищется в теме иконок; нет её там (на системе без KDE/GNOME тема — голый
                         // hicolor) — пробуем похожие имена и id приложения, потом значок из шрифта вместо
                         // чёрно-розовой клетки. Картинки от приложения (qspixmap) и имена со своим ?path= — как есть.
+                        // «требует внимания» (непрочитанное и т.п.): у таких иконок в теме (Breeze) кружок цвета
+                        // акцента палитры — а её Qt читает один раз при запуске, после смены обоев (matugen) он
+                        // оставался старого цвета. Берём обычную иконку, а внимание рисуем своей точкой
+                        readonly property bool attention: /^image:\/\/icon\/[^?]*-attention/.test(String(modelData.icon || ""))
+                            || modelData.status === Status.NeedsAttention
                         readonly property string src: {
                             const ic = String(modelData.icon || "");
                             const m = /^image:\/\/icon\/([^?]+)$/.exec(ic);
                             if (!m) return ic;
                             const name = decodeURIComponent(m[1]);
                             const id = String(modelData.id || "").toLowerCase();
-                            const cands = [name, name.replace(/-symbolic$/, ""),
+                            const plain = name.replace(/-attention(-symbolic)?$/, "$1");
+                            const cands = [plain, plain.replace(/-symbolic$/, ""), name, name.replace(/-symbolic$/, ""),
                                            name.replace(/-(attention|panel|tray|status|notification)(-symbolic)?$/, ""),
                                            id, id.replace(/_status_icon_\d+$/, "")];
                             for (const c of cands) {
@@ -5475,6 +5481,13 @@ Scope {
                             visible: trayItem.src === ""
                             text: root.appGlyph(String(trayItem.modelData.id || "").toLowerCase())
                             color: trayItem.containsMouse ? "#ffffff" : root.fgColor
+                        }
+                        Rectangle {   // своя точка «внимание» — цвета текста бара, не палитры Qt
+                            visible: trayItem.attention
+                            width: 6; height: 6; radius: 3
+                            x: parent.width - 5; y: -1
+                            color: root.fgColor
+                            border.width: 1; border.color: root.bgColor.a > 0.3 ? Qt.rgba(0, 0, 0, 0.8) : "transparent"
                         }
                     }
 
