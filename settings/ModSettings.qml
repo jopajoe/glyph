@@ -44,7 +44,7 @@ Scope {
         }
         ScriptAction { script: { root.roll = 1; } }
     }
-    function show() { if (open) return; open = true; hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
+    function show() { if (open) return; open = true; mouseArmed = false; lastMouse = Qt.point(-1, -1); hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
     // сначала запускаем анимацию, потом open=false: иначе visible (open || hideAnim.running) на миг
     // становится false — окно снимается с экрана и тут же появляется снова («подмигивание»)
     function hide() { if (!open) return; endEdit(false); showAnim.stop(); hideAnim.restart(); open = false; }
@@ -253,7 +253,19 @@ Scope {
     readonly property var ordGroups: rows.map((r, i) => r.kind === "ord" && r.slot === 0 ? { grp: r.grp, first: i } : null).filter(g => g)
     property real sp: 1          // 0..1 смена раздела: строки заезжают заново, заголовок собирается из шума
     NumberAnimation { id: spAnim; target: root; property: "sp"; from: 0; to: 1; duration: Fx.ms(320); easing.type: Easing.OutCubic }
+    // мышь выбирает строку, только когда ею двигают: после клавиатуры (цифры, стрелки) строки едут под
+    // неподвижным курсором, и Qt шлёт «наведение» — оно не должно перебивать выбор с клавиатуры
+    property bool mouseArmed: true
+    property point lastMouse: Qt.point(-1, -1)
+    function mouseAt(p) {   // p — точка в координатах окна; true — мышь «живая», можно выбирать
+        if (Math.abs(p.x - lastMouse.x) + Math.abs(p.y - lastMouse.y) > 2) {
+            if (lastMouse.x >= 0) mouseArmed = true;
+            lastMouse = p;
+        }
+        return mouseArmed;
+    }
     function goSect(i) {
+        mouseArmed = false;
         i = (i + sections.length) % sections.length;
         if (i === sect) return;
         sect = i; sel = firstSel(sections[i].rows); lastMoved = "";
@@ -406,6 +418,7 @@ Scope {
                 focus: root.open
                 Keys.onPressed: e => {
                     if (!root.open) { e.accepted = true; return; }   // закрывается — клавиши (и автоповтор Esc) игнорируем
+                    root.mouseArmed = false;
                     const r = root.rows[root.sel];
                     if (root.editing) {   // ввод города
                         if (e.key === Qt.Key_Escape) root.endEdit(false);
@@ -947,12 +960,14 @@ Scope {
                                     z: -1
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onEntered: root.sel = row.index
-                                    onClicked: { root.sel = row.index; root.toggle(row.r); }
+                                    onEntered: if (root.mouseArmed) root.sel = row.index
+                                    onPositionChanged: m => { if (root.mouseAt(mapToItem(null, m.x, m.y)) && root.sel !== row.index) root.sel = row.index; }
+                                    onClicked: { root.mouseArmed = true; root.sel = row.index; root.toggle(row.r); }
                                 }
                                 HoverHandler {
                                     enabled: row.r.kind === "sl"
-                                    onHoveredChanged: if (hovered) root.sel = row.index
+                                    onHoveredChanged: if (hovered && root.mouseArmed) root.sel = row.index
+                                    onPointChanged: if (hovered && root.mouseAt(point.scenePosition) && root.sel !== row.index) root.sel = row.index
                                 }
                             }
                         }
@@ -1034,10 +1049,10 @@ Scope {
                                     property real grabDy: 0
                                     property real pressY: 0
                                     property bool moved: false
-                                    onEntered: if (!root.dragKey) root.sel = od.rowIndex
+                                    onEntered: if (!root.dragKey && root.mouseArmed) root.sel = od.rowIndex
                                     onPressed: m => { pressY = m.y; grabDy = m.y; moved = false; }
                                     onPositionChanged: m => {
-                                        if (!pressed) return;
+                                        if (!pressed) { if (!root.dragKey && root.mouseAt(mapToItem(null, m.x, m.y)) && root.sel !== od.rowIndex) root.sel = od.rowIndex; return; }
                                         if (!moved && Math.abs(m.y - pressY) < 6) return;
                                         const ly = mapToItem(ordLayer, m.x, m.y).y;
                                         if (!moved) { moved = true; root.sel = od.rowIndex; root.dragKey = od.key; }
