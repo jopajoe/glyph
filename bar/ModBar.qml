@@ -2088,7 +2088,8 @@ Scope {
             // фон внутри contentItem — чтобы его тоже перекрашивала тема
             // в светлой теме с картинкой фон рисует шейдер (ThemeFx keep), здесь его нет
             readonly property bool keepImg: Theme.fxActive && barImg.visible
-            Rectangle { anchors.fill: parent; z: -100; color: root.bgColor; visible: !bar.keepImg }
+            // пока работает шейдер темы, фон рисует он: у каждой стороны волны своя плотность
+            Rectangle { anchors.fill: parent; z: -100; color: root.bgColor; visible: !Theme.fxActive }
             // картинка по центру бара (Settings > Bar image): ширина, сдвиг по x, какая часть по высоте, фейд по бокам, прозрачность
             // обёртка: keep-текстура снимается с неё, чтобы в неё попал layer.effect картинки (фейд)
             Item {
@@ -2127,10 +2128,12 @@ Scope {
                 }
             }
             // светлая тема: картинка не инвертируется — её текстура идёт в шейдер окна отдельно
+            // без картинки шейдеру всё равно нужна текстура — пустая 1×1 (keepRect за окном, не читается)
+            Item { id: keepDummy; width: 1; height: 1; opacity: 0.001 }
             ShaderEffectSource {
                 id: barImgKeep
                 visible: false
-                sourceItem: bar.keepImg ? barImgBox : null
+                sourceItem: bar.keepImg ? barImgBox : keepDummy
                 hideSource: bar.keepImg
                 live: bar.keepImg
             }
@@ -2139,10 +2142,12 @@ Scope {
                 id: barFx
                 ThemeFx {
                     itemX: 0; screenW: bar.width
-                    keep: bar.keepImg ? barImgKeep : null
-                    bgA: root.bgColor.a
+                    keep: barImgKeep
+                    ownBg: true
+                    bgA: Theme.barAlphaAt(Theme.fromL)
+                    bgATo: Theme.barAlphaAt(Theme.toL)
                     bgRgb: Theme.barTintRgb
-                    keepRect: Qt.rect(0, 0, barImgBox.width, barImgBox.height)
+                    keepRect: bar.keepImg ? Qt.rect(0, 0, barImgBox.width, barImgBox.height) : Qt.rect(-10, -10, 1, 1)
                 }
             }
             // авто-прозрачность (common/Theme.qml): где бар, спрятан ли, где картинка — её яркость не считается

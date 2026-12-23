@@ -44,7 +44,10 @@ Scope {
         }
         ScriptAction { script: { root.roll = 1; } }
     }
-    function show() { if (open) return; open = true; editLight = Theme.light; mouseArmed = false; lastMouse = Qt.point(-1, -1); hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
+    // каждое открытие и каждый раздел — с самого верха: первая строка, прокрутка 0
+    signal resetScroll()
+    function toTop() { sel = firstSel(sections[sect].rows); lastMoved = ""; resetScroll(); }
+    function show() { if (open) return; open = true; editLight = Theme.light; mouseArmed = false; toTop(); lastMouse = Qt.point(-1, -1); hideAnim.stop(); roll = 0; rv = 0; p = 0; showAnim.restart(); }
     // сначала запускаем анимацию, потом open=false: иначе visible (open || hideAnim.running) на миг
     // становится false — окно снимается с экрана и тут же появляется снова («подмигивание»)
     function hide() { if (!open) return; endEdit(false); showAnim.stop(); hideAnim.restart(); open = false; }
@@ -276,8 +279,8 @@ Scope {
     function goSect(i) {
         mouseArmed = false;
         i = (i + sections.length) % sections.length;
-        if (i === sect) return;
-        sect = i; sel = firstSel(sections[i].rows); lastMoved = "";
+        if (i === sect) { toTop(); return; }
+        sect = i; toTop();
         spAnim.restart();
     }
     // появление строки: t доходит до 1 — каждая строка, сколько бы их ни было, становится полностью видна
@@ -798,6 +801,7 @@ Scope {
                         ensureAnim.stop(); ensureAnim.to = to; ensureAnim.start();
                     }
                     NumberAnimation { id: ensureAnim; target: flick; property: "contentY"; duration: 160; easing.type: Easing.OutCubic }
+                    Connections { target: root; function onResetScroll() { ensureAnim.stop(); flick.contentY = 0; } }
                     onMovementStarted: ensureAnim.stop()
 
                     Column {

@@ -103,6 +103,19 @@ Singleton {
         return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
+    // плотность фона бара в теме L (0 тёмная, 1 светлая) — по её собственным настройкам. Во время перехода
+    // шейдер бара берёт свою для каждой стороны волны: тёмная часть остаётся прозрачной, светлая сразу плотная
+    function barAlphaAt(L) {
+        const f = key => Settings.fx(L > 0.5 ? key + "Light" : key);
+        const v = Number(f("barOpacity"));
+        let base = isFinite(v) ? v : 0.6;
+        if (f("opacityMode") !== "manual") {
+            const mx = Number(f("autoMax"));
+            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, autoBar));
+        }
+        const a = Math.max(0, Math.min(1, base));
+        return a + (1 - a) * 0.55 * L;
+    }
     // окна: тот же mix, но в цвете оттенка окон
     function bg(alpha) { const a = mix(dens("winOpacity", alpha)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a); }
     function bgBar(alpha) {

@@ -15,8 +15,10 @@ ShaderEffect {
     readonly property real seed: Theme.seed
     readonly property real band: Theme.band
     property var keep: null
-    property real bgA: 0
+    property real bgA: 0                   // фон в шейдере (keep или ownBg): плотность старой темы
+    property real bgATo: bgA               // … и новой — за волной
+    property bool ownBg: false             // фон окна рисует шейдер (без keep-картинки)
     property color bgRgb: "black"          // цвет фона (оттенок бара), непрозрачный
     property rect keepRect: Qt.rect(0, 0, 0, 0)
-    fragmentShader: Qt.resolvedUrl(keep ? "themefxtint.frag.qsb" : "themefx.frag.qsb")
+    fragmentShader: Qt.resolvedUrl(keep || ownBg ? "themefxtint.frag.qsb" : "themefx.frag.qsb")
 }
