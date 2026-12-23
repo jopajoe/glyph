@@ -5482,12 +5482,11 @@ Scope {
                             text: root.appGlyph(String(trayItem.modelData.id || "").toLowerCase())
                             color: trayItem.containsMouse ? "#ffffff" : root.fgColor
                         }
-                        Rectangle {   // своя точка «внимание» — цвета текста бара, не палитры Qt
+                        Rectangle {   // своя точка «внимание» (не акцент палитры Qt): красная, как рисуют сами Discord / Viber
                             visible: trayItem.attention
-                            width: 6; height: 6; radius: 3
-                            x: parent.width - 5; y: parent.height - 5   // справа внизу
-                            color: root.fgColor
-                            border.width: 1; border.color: root.bgColor.a > 0.3 ? Qt.rgba(0, 0, 0, 0.8) : "transparent"
+                            width: 7; height: 7; radius: 3.5
+                            x: parent.width - 6; y: parent.height - 6   // справа внизу
+                            color: "#f23f43"
                         }
                     }
 
