@@ -194,7 +194,7 @@ Scope {
               dep: () => String(Settings.fx("barTint")) === "wallpaper" || String(Settings.fx("winTint")) === "wallpaper" || String(Settings.fx("matugen")) === "on",
               tip: "found by itself (awww, swww, hyprpaper, swaybg, mpvpaper, waypaper, wpaperd, waywallen); type a path if not" },
             { kind: "ch", sect: "fx", key: "matugen", label: "matugen", opts: ["off", "on"],
-              tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar; wallpaper colours only while a tint is "wallpaper", otherwise apps just switch light/dark; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
+              tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar; wallpaper colours only while a tint is wallpaper, otherwise apps just switch light/dark; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
             { kind: "txt", sect: "fx", key: "matugenSkip", label: "  keep own colours", placeholder: "app names, comma separated", dep: "matugen=on",
               tip: "Qt apps that keep their own theme (only light/dark changes), e.g. qbittorrent; restart the app after changing" },
             { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner brackets" },
