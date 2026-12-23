@@ -1292,6 +1292,30 @@ Scope {
                   label: "missing: " + m.map(x => x.pkg).join(", ") + (req ? " (required)" : ""),
                   desc: "enter: copy the install command" }];
     }
+    // ---- шелловские бинды Hyprland (launcher/binds.py --check): каких нет — красной строкой, Enter копирует строки конфига ----
+    property var binds: ({ missing: [], lines: "", lua: true })
+    property real bindsAt: 0
+    Process {
+        id: bindsProc
+        command: ["python3", Quickshell.shellDir + "/launcher/binds.py", "--check"]
+        stdout: StdioCollector { onStreamFinished: { try { root.binds = JSON.parse(text); } catch (e) {} root.bindsAt = Date.now(); } }
+    }
+    function bindsCheck() { if (!bindsProc.running && Date.now() - bindsAt > 10000) bindsProc.running = true; }
+    function bindsRows(raw) {
+        const m = binds.missing || [];
+        if (raw && !/^(binds?|keys?|hotkeys?|keybinds?)/i.test(raw)) return [];
+        if (!m.length) return raw ? [{ kind: "binds", sign: "!", at: -1, len: 0, label: "Glyph: all shell keybinds set", desc: "nothing to add" }] : [];
+        return [{ kind: "binds", sign: "!", red: true, at: -1, len: 0,
+                  label: "not bound: " + m.map(x => x.what + " (" + x.keys + ")").join(", "),
+                  desc: "enter: copy the lines for " + (binds.lua ? "hyprland.lua" : "hyprland.conf") }];
+    }
+    function bindsCopy() {
+        if (!binds.lines) return;
+        Quickshell.execDetached(["wl-copy", binds.lines]);
+        Quickshell.execDetached(["notify-send", "-a", "Glyph", "-t", "6000", "Keybind lines copied",
+                                 binds.lines + "\n\npaste them into ~/.config/hypr/" + (binds.lua ? "hyprland.lua" : "hyprland.conf")]);
+        hide();
+    }
     function depsCopy() {
         if (!deps.cmd) return;
         Quickshell.execDetached(["wl-copy", deps.cmd]);
@@ -1593,7 +1617,7 @@ Scope {
         const raw = query.trim();
         const q = raw.toLowerCase();
         const u = usageView;
-        if (!q) return depsRows("").concat(updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
+        if (!q) return depsRows("").concat(bindsRows(""), updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
                            .sort((a, b) => (u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const out = [];
         for (const e of apps) {
@@ -1603,7 +1627,7 @@ Scope {
         // при равном совпадении — что запускают чаще
         out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const dr = dictRows(raw);
-        const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(depsRows(raw), fxRows(raw), timerRows(raw), updRows(raw),
+        const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(depsRows(raw), bindsRows(raw), fxRows(raw), timerRows(raw), updRows(raw),
                                                                                     colorRows(raw), tzRows(), mediaRows(raw));
         // порядок жёсткий: все совпадения по приложениям (с начала, с середины, по второму слову) → перевод → поиск в вебе.
         // Перевод и подсказки приходят из сети позже — встают только под приложения, список сверху не прыгает
@@ -1659,6 +1683,7 @@ Scope {
         refreshRates();
         if (Date.now() - updAt > 3600 * 1000) updCheck();
         depsCheck();
+        bindsCheck();
     }
     function hide() { if (updDoneShown) { updDoneShown = false; updDoneMark({ seen: true }); } shiftOff(); open = false; aiStep = ""; aiDraft = ({}); }
     // бар узнаёт, что лаунчер открыт (отпускает свою клавиатуру), и сообщает, где его окна
@@ -1719,6 +1744,7 @@ Scope {
         case "timerStop": stopTimer(r); hide(); return;
         case "update": updApply(); return;
         case "deps": depsCopy(); return;
+        case "binds": bindsCopy(); return;
         case "updated": updDoneMark({ seen: true }); return;
         case "updCheck": updCheck(); return;
         case "clip": sh('printf "%s" "$1" | cliphist decode | wl-copy', r.line); hide(); pasteLater.restart(); return;
@@ -1783,12 +1809,16 @@ Scope {
 
     // горячая клавиша приходит прямо в процесс (hl.dsp.global), без запуска `qs ipc`
     GlobalShortcut { appid: "qs"; name: "launcher"; onPressed: root.toggle() }
+    // буфер обмена сразу (Win+Alt+V): лаунчер в режиме «;» — Enter вставляет выбранное туда, где был курсор
+    function clipboard() { if (open && mode === "clip") { hide(); return; } show(); query = ";"; }
+    GlobalShortcut { appid: "qs"; name: "clipboard"; onPressed: root.clipboard() }
 
     IpcHandler {
         target: "launcher"
         function toggle(): void { root.toggle(); }
         function open(): void { root.show(); }
         function close(): void { root.hide(); }
+        function clipboard(): void { root.clipboard(); }
         // как зажатый / отпущенный Shift (для проверки без клавиатуры)
         function extras(on: bool): void { if (on) { root.shiftArmed = true; shiftHold.restart(); } else root.shiftOff(); }
         function checkUpdates(): void { root.updCheck(); }   // проверить обновления Glyph сейчас

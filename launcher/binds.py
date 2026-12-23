@@ -501,6 +501,37 @@ def pick_desc(rule, comment):
     return comment or rule.lstrip(WEAK)
 
 
+# бинды, без которых шелл неполный: что делает, клавиши по умолчанию (как в hypr/glyph.lua), как узнать среди биндов
+NEEDED = [
+    ("launcher", "SUPER + R", "qs:launcher", r"qs:launcher\b|ipc call launcher (toggle|open)\b"),
+    ("clipboard", "SUPER + ALT + V", "qs:clipboard", r"qs:clipboard\b|ipc call launcher clipboard\b"),
+    ("all windows", "SUPER + A", "qs:windows", r"qs:windows\b|ipc call windows\b"),
+    ("dictionary", "SUPER + D", "qs:dict", r"qs:dict\b|ipc call bar open dict\b"),
+    ("AI chat", "SUPER + I", "qs:ai", r"qs:ai\b|ipc call ai\b"),
+    ("screenshot", " + Print", "exec:qs ipc call screenshot shoot", r"ipc call screenshot\b"),
+]
+
+
+def check(out, is_lua):
+    """--check: каких шелловских биндов нет — и строки, которые их добавят (Lua или .conf, как у человека)"""
+    have = " \n".join((b.get("cmd") or "") for b in out)
+    miss = []
+    for what, keys, act, rx in NEEDED:
+        if re.search(rx, have):
+            continue
+        if act.startswith("exec:"):
+            lua = 'hl.bind("%s", hl.dsp.exec_cmd("%s"))' % (keys, act[5:])
+            conf = "bind = %s, exec, %s" % (keys.replace(" + ", ", ").strip(", "), act[5:])
+        else:
+            lua = 'hl.bind("%s", hl.dsp.global("%s"))' % (keys, act)
+            conf = "bind = %s, global, %s" % (keys.replace(" + ", ", ").strip(", "), act)
+        mods, _, key = keys.rpartition(" + ")
+        miss.append({"what": what, "keys": show_keys(set(mods.split(" + ")) - {""}, key.strip()) if mods.strip() else key.strip(),
+                     "line": ("%s   -- Glyph: %s" % (lua, what)) if is_lua else ("%s   # Glyph: %s" % (conf, what))})
+    print(json.dumps({"missing": miss, "lua": is_lua,
+                      "lines": "\n".join(m["line"] for m in miss)}, ensure_ascii=False))
+
+
 def main():
     try:
         hb = json.loads(run(["hyprctl", "-j", "binds"]) or "[]")
@@ -571,6 +602,9 @@ def main():
         out.append({"keys": show_keys(mods, key) + (" (release)" if rel else ""), "desc": desc, "cmd": cmd,
                     "run": runv, "submap": b.get("submap", ""), "group": group_of(desc, cmd)})
     out.sort(key=lambda b: GROUPS.index(b["group"]))   # по разделам; внутри — как в конфиге (sort устойчивый)
+    if "--check" in sys.argv:
+        check(out, os.path.isfile(lua))
+        return
     print(json.dumps(out, ensure_ascii=False))
 
 

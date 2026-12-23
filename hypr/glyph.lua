@@ -12,6 +12,7 @@ hl.bind("SUPER + R", hl.dsp.global("qs:launcher"))                     -- launch
 hl.bind("SUPER + A", hl.dsp.global("qs:windows"))                      -- all windows in a grid
 hl.bind("SUPER + D", hl.dsp.global("qs:dict"))                         -- dictionary / translator
 hl.bind("SUPER + I", hl.dsp.global("qs:ai"))                           -- AI chat
+hl.bind("SUPER + ALT + V", hl.dsp.global("qs:clipboard"))              -- clipboard history (Enter pastes)
 hl.bind("SUPER + X", hl.dsp.exec_cmd("qs ipc call shell toggleBar"))   -- hide / show the bar
 hl.bind(" + Print",  hl.dsp.exec_cmd("qs ipc call screenshot shoot"))  -- screenshot / screen recording
 
