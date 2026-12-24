@@ -85,18 +85,25 @@ Scope {
         }
 
         Rectangle {   // фон: разворачивается со строками, потом ужимается до линии
-            x: (card.cw / 2) * card.morph; y: (card.lh / 2) * card.morph
+            x: Math.round((card.cw / 2) * card.morph); y: Math.round(card.lh / 2) * card.morph   // целые пиксели: иначе шов с подложкой заголовка
             width: parent.width - 2 * x
             height: Math.min(card.lines.length, Math.ceil(card.shown)) * card.lh - 2 * y
             color: Theme.bg(0.6)
             radius: Theme.radiusFor(width, height) * card.morph    // скругление как у окон Hyprland
         }
-        Rectangle {   // белая линия вместо ASCII-рамки
-            x: card.cw / 2; y: card.lh / 2
-            width: parent.width - card.cw; height: parent.height - card.lh
-            color: "transparent"
-            border.color: root.fg; border.width: 1
+        // белая линия вместо ASCII-рамки; сверху — разрыв под заголовок (заголовок висит на линии)
+        Item {
+            id: frame
+            x: Math.round(card.cw / 2); y: Math.round(card.lh / 2)
+            width: parent.width - 2 * x; height: parent.height - 2 * y
             opacity: card.morph
+            readonly property real gapA: 2 * card.cw - 3 - x
+            readonly property real gapB: gapA + card.title.length * card.cw + 6   // шрифт моноширинный
+            Rectangle { x: 0; y: 0; width: 1; height: frame.height; color: root.fg }
+            Rectangle { x: frame.width - 1; y: 0; width: 1; height: frame.height; color: root.fg }
+            Rectangle { x: 0; y: frame.height - 1; width: frame.width; height: 1; color: root.fg }
+            Rectangle { x: 0; y: 0; width: Math.max(0, frame.gapA); height: 1; color: root.fg }
+            Rectangle { x: frame.gapB; y: 0; width: Math.max(0, frame.width - frame.gapB); height: 1; color: root.fg }
         }
         Column {
             Repeater {
@@ -136,7 +143,9 @@ Scope {
                         x: 2 * card.cw - 3
                         width: titleL.implicitWidth + 6; height: card.lh
                         color: "transparent"
-                        Rectangle { anchors.fill: parent; anchors.topMargin: card.lh / 2 - 1; anchors.bottomMargin: card.lh / 2 - 1; color: Qt.rgba(0, 0, 0, 1); opacity: card.morph }
+                        // над рамкой фона карточки нет — своя подложка под верхнюю половину заголовка
+                        Rectangle { anchors.fill: parent; anchors.bottomMargin: card.lh - Math.round(card.lh / 2); color: Theme.bg(0.6); opacity: card.morph
+                                    topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius }
                         Label { id: titleL; x: 3; anchors.verticalCenter: parent.verticalCenter; text: card.title; opacity: card.morph }
                     }
                 }
@@ -213,9 +222,13 @@ Scope {
     readonly property var devTags: ({ flash: "FLASH", audio: "AUDIO", input: "INPUT", cam: "CAMERA", bt: "BLUETOOTH", phone: "PHONE", usb: "USB" })
     function pushDevice(rows, kind, added) {
         if (typeof rows === "string") rows = [(added ? "+ " : "- ") + rows];
-        devModel.append({ uid: ++devSeq, title: "[ " + (devTags[kind] || "USB") + " ]", text: rows.join("\n"), added: added });
+        devModel.append({ uid: ++devSeq, tag: "[ " + (devTags[kind] || "USB") + " ]", text: rows.join("\n"), added: added });
         if (devModel.count > 5) devModel.setProperty(0, "uid", -Math.abs(devModel.get(0).uid));   // самая старая уходит
         return devSeq;
+    }
+    function battRow(p) {   // "battery ⣿⣿⣿⣿⣿⣿⣀⣀⣀⣀ 60%"
+        const n = Math.round(Math.max(0, Math.min(100, p)) / 10);
+        return (p <= 15 ? "! " : "") + "battery " + "⣿".repeat(n) + "⣀".repeat(10 - n) + " " + p + "%";
     }
     function updateDevice(uid, rows) {
         for (let i = 0; i < devModel.count; i++) if (devModel.get(i).uid === uid) { devModel.setProperty(i, "text", rows.join("\n")); return; }
@@ -307,10 +320,20 @@ Scope {
     Instantiator {
         model: Bluetooth.devices
         delegate: QtObject {
+            id: btDev
             required property var modelData
             property bool armed: false
+            property int uid: 0
             readonly property bool conn: modelData.connected
-            onConnChanged: if (armed) root.pushDevice(modelData.name || modelData.deviceName || "device", "bt", conn)
+            // заряд — если устройство его отдаёт (наушники, мыши…); часто приходит через секунду после подключения
+            readonly property int batt: modelData.batteryAvailable ? Math.round(modelData.battery * 100) : -1
+            function rows() {
+                const r = [(conn ? "+ " : "- ") + (modelData.name || modelData.deviceName || "device")];
+                if (conn && batt >= 0) r.push(root.battRow(batt));
+                return r;
+            }
+            onConnChanged: if (armed) uid = root.pushDevice(rows(), "bt", conn)
+            onBattChanged: if (armed && conn && uid) root.updateDevice(uid, rows())
             Component.onCompleted: Qt.callLater(() => armed = true)
         }
     }
@@ -356,10 +379,11 @@ Scope {
                 Card {
                     id: dc
                     required property int uid
-                    required property string title
+                    required property string tag     // не title: тот же required перекрыл бы заголовок карточки
                     required property string text
                     required property bool added
                     anchors.right: parent ? parent.right : undefined
+                    title: tag
                     rows: text.split("\n")
                     rowColors: rows.map((r, i) => i === 0 ? (added ? root.fg : root.dim) : root.dim)
                     open: uid > 0
