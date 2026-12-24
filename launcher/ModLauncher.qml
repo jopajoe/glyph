@@ -1721,8 +1721,9 @@ Scope {
         const raw = query.trim();
         const q = raw.toLowerCase();
         const u = usageView;
+        const az = Settings.launcher("sort") === "a-z";   // apps и так по алфавиту
         if (!q) return depsRows("").concat(bindsRows(""), updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
-                           .sort((a, b) => (u[b.e.id] || 0) - (u[a.e.id] || 0)));
+                           .sort((a, b) => az ? 0 : (u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const out = [];
         for (const e of apps) {
             const m = scoreOf(e, q);

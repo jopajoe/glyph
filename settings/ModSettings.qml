@@ -190,6 +190,8 @@ Scope {
             hd("windows"),
             { kind: "ch", sect: "launcher", key: "style", label: "launcher style", opts: ["tui", "classic"],
               tip: "tui = a terminal program: prompt, line numbers, status line; classic = the old look" },
+            { kind: "ch", sect: "launcher", key: "sort", label: "app order", opts: ["frequent", "a-z"],
+              tip: "empty search: most used first, or alphabetical" },
             { kind: "ch", sect: "fx", key: "winTint", perTheme: true, label: "tint", swatch: "win",
               opts: ["none", "same as bar", "wallpaper", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
               tip: "launcher, menus, notifications, this window; same as bar = follow the bar's tint; wallpaper = its main colour" },
