@@ -140,35 +140,40 @@ def wall_hues(path):
     return out
 
 
-def light_theme(cols, hues, prim):
-    """светлая — своя, как у хороших светлых тем: цвета по смыслу (зелёный — зелёный), оттенок — к цветам обоев,
-    у всех шести одна яркость и насыщенность; текст тёмно-серый, фон/серые — чуть в цвет обоев"""
-    slots = {1: 27, 2: 152, 3: 80, 4: 255, 5: 325, 6: 200}   # красный, зелёный, жёлтый, синий, пурпурный, голубой
-    hd = lambda a, b: min(abs(a - b) % 360, 360 - abs(a - b) % 360)
-    for n, base in slots.items():
-        h = base
-        if hues:
-            near = min(hues, key=lambda x: hd(x, base))
-            d = hd(near, base)
-            sgn = 1 if (near - base) % 360 < 180 else -1
-            # близкий цвет обоев — он сам; дальний — тянемся к нему, но слот остаётся собой
-            h = (base + sgn * (d if d <= 25 else min(12, d * 0.2))) % 360
-        lift = 0.06 if 60 <= h <= 120 else 0.0          # жёлтые/салатовые на той же L выглядят грязно — светлее
-        cols["color%d" % n] = oklch(0.56 + lift, 0.15, h)
-        cols["color%d" % (n + 8)] = oklch(0.50 + lift, 0.19, h)
+def light_from(cols, hues, prim):
+    """светлая — из той же палитры, что тёмная (цвета обоев), а не своя: оттенок и сочность те же, только
+    темнее по OKLCH (там темнее — не значит бурее, в отличие от HLS), пока не читается на светлом фоне.
+    Яркие — на шаг глубже и сочнее. Текст тёмно-серый, фон/выделение/серые чуть в цвет обоев"""
+    out = {}
     ph = to_oklch(prim)[2] if prim and to_oklch(prim)[1] > 0.02 else (hues[0] if hues else 260)
     tint = 0.012 if hues else 0.004
-    cols["background"] = oklch(0.975, tint, ph)
-    cols["cursor_text_color"] = cols["background"]
-    cols["foreground"] = oklch(0.36, 0.03 if hues else 0.01, ph)
-    cols["cursor"] = cols["foreground"]
-    cols["selection_background"] = oklch(0.88, 0.05 if hues else 0.01, ph)
-    cols["selection_foreground"] = cols["foreground"]
-    cols["color0"] = oklch(0.30, 0.02, ph)
-    cols["color8"] = oklch(0.58, 0.02, ph)
-    cols["color7"] = oklch(0.62, 0.015, ph)    # «белый» на светлом — видимый серый (иначе пропадает)
-    cols["color15"] = oklch(0.54, 0.015, ph)
-    return cols
+    bg = oklch(0.975, tint, ph)
+    def deepen(c, L0, cmin, need, boost=1.0):
+        L, C, H = to_oklch(c)
+        C = max(cmin, C) * boost
+        L = L0   # в средний тон: тёмные цвета обоев иначе так и остаются почти чёрными
+        col = oklch(L, C, H)
+        while contrast(col, bg) < need and L > 0.2:
+            L -= 0.01
+            col = oklch(L, C, H)
+        return col
+    for n in range(1, 7):
+        c = cols.get("color%d" % n)
+        if c is None:
+            continue
+        out["color%d" % n] = deepen(c, 0.6, 0.11, 4.0)
+        out["color%d" % (n + 8)] = deepen(c, 0.52, 0.13, 5.0, 1.15)
+    out["background"] = bg
+    out["cursor_text_color"] = bg
+    out["foreground"] = oklch(0.36, 0.03 if hues else 0.01, ph)
+    out["cursor"] = out["foreground"]
+    out["selection_background"] = oklch(0.88, 0.05 if hues else 0.01, ph)
+    out["selection_foreground"] = out["foreground"]
+    out["color0"] = oklch(0.30, 0.02, ph)
+    out["color8"] = oklch(0.58, 0.02, ph)
+    out["color7"] = oklch(0.62, 0.015, ph)    # «белый» на светлом — видимый серый (иначе пропадает)
+    out["color15"] = oklch(0.54, 0.015, ph)
+    return out
 
 
 def main():
@@ -182,12 +187,8 @@ def main():
     # фон — заметно в цвете обоев (у matugen surface почти белый / чёрный): подмешать основной цвет
     m = re.search(r"(?m)^# glyph-primary (#[0-9a-fA-F]{6})", text)
     prim = rgb(m.group(1)) if m else None
-    if lum(bg) >= 0.5:   # светлая — своя палитра (light_theme): цвета по смыслу; тёмная — как была
-        new = light_theme({}, wall_hues(sys.argv[2] if len(sys.argv) > 2 else ""), prim)
-        text = line.sub(lambda m: m.group(1) + (hexc(new[m.group(2)]) if m.group(2) in new else m.group(3)), text)
-        open(path, "w").write(text)
-        return
-    if prim and max(prim) - min(prim) > 0.08:
+    light = lum(bg) >= 0.5
+    if prim and max(prim) - min(prim) > 0.08 and not light:
         k = 0.10 if lum(bg) < 0.5 else 0.14
         bg = tuple(b * (1 - k) + p * k for b, p in zip(bg, prim))
         cols["background"] = bg
@@ -203,6 +204,11 @@ def main():
         if all(chroma(cols.get("color%d" % n, (0, 0, 0))) < 0.06 for n in range(1, 7)):
             for n, h in std.items():
                 cols["color%d" % n] = rgb(h)
+    if light:
+        new = light_from(cols, wall_hues(sys.argv[2] if len(sys.argv) > 2 else ""), prim)
+        text = line.sub(lambda m: m.group(1) + (hexc(new[m.group(2)]) if m.group(2) in new else m.group(3)), text)
+        open(path, "w").write(text)
+        return
     new = {}
     for n in range(1, 7):                      # цветные: обычные и яркие
         base = cols.get("color%d" % n)
