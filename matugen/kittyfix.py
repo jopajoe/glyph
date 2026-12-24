@@ -43,6 +43,51 @@ def fix(c, bg, need, sat=None, step=0.0):
     return out
 
 
+def hdist(a, b):
+    d = abs(a - b) % 1.0
+    return min(d, 1 - d)
+
+
+def wall_palette(path):
+    """6 цветов терминала из ВСЕХ цветов обоев (как pywal). Много разных — берём самые непохожие;
+    мало — каждый разбиваем на соседние оттенки и разную яркость, пока не наберётся 6. Серые — None."""
+    try:
+        raw = open(path).read() if path and not path.startswith("#") else path
+    except OSError:
+        return None
+    cs = [rgb(h) for h in re.findall(r"#[0-9a-fA-F]{6}", raw or "")]
+    hls = []
+    for c in cs:
+        h, l, s = colorsys.rgb_to_hls(*c)
+        if l < 0.92 and (max(c) - min(c) >= 0.12 or (s >= 0.3 and max(c) - min(c) >= 0.025)):   # тёмный, но цветной — тоже цвет
+            hls.append((h, l, s))
+    if not hls:
+        return None
+    # разные оттенки (ближе 18° — один и тот же), первый в списке — главный цвет обоев
+    uniq = []
+    for h, l, s in hls:
+        if all(hdist(h, u[0]) > 0.05 for u in uniq):
+            uniq.append((h, l, s))
+    pick = [uniq[0]]
+    while len(pick) < 6 and len(pick) < len(uniq):   # самые непохожие: каждый следующий — дальше всех от взятых
+        pick.append(max((u for u in uniq if u not in pick), key=lambda u: min(hdist(u[0], p[0]) for p in pick)))
+    # не хватает — разбиваем цвета обоев: соседние оттенки ±20°, ±40°…, яркость вперемешку
+    orig = list(pick)
+    for i in range(1, 8):
+        for sign in (1, -1):
+            for h, l, s in orig:
+                if len(pick) >= 6:
+                    break
+                nh = (h + sign * 0.055 * i) % 1.0
+                if all(hdist(nh, p[0]) > 0.03 for p in pick):
+                    dl = (0.1, -0.08, 0.16, -0.12)[len(pick) % 4]
+                    pick.append((nh, min(0.75, max(0.3, l + dl)), min(1.0, max(0.5, s))))
+    while len(pick) < 6:
+        pick.append(pick[len(pick) % len(pick)])
+    pick.sort(key=lambda p: (p[0] + 0.05) % 1.0)   # по кругу от красного
+    return [colorsys.hls_to_rgb(h, l, max(s, 0.45)) for h, l, s in pick]
+
+
 def main():
     path = sys.argv[1]
     text = open(path).read()
@@ -59,12 +104,17 @@ def main():
         bg = tuple(b * (1 - k) + p * k for b, p in zip(bg, prim))
         cols["background"] = bg
     dark_bg = lum(bg) < 0.5
-    # серые обои (схема monochrome): matugen обесцвечивает и цвета терминала — тогда стандартные
-    std = {1: "#e5484d", 2: "#46a758", 3: "#e5c07b", 4: "#3e7be6", 5: "#b65fd6", 6: "#3bbfcf"}
-    chroma = lambda c: max(c) - min(c)
-    if all(chroma(cols.get("color%d" % n, (0, 0, 0))) < 0.06 for n in range(1, 7)):
-        for n, h in std.items():
-            cols["color%d" % n] = rgb(h)
+    base6 = wall_palette(sys.argv[2] if len(sys.argv) > 2 else "")
+    if base6:
+        for n, c in enumerate(base6, 1):
+            cols["color%d" % n] = c
+    else:
+        # серые обои / нет списка: стандартные (matugen их обесцветил бы)
+        std = {1: "#e5484d", 2: "#46a758", 3: "#e5c07b", 4: "#3e7be6", 5: "#b65fd6", 6: "#3bbfcf"}
+        chroma = lambda c: max(c) - min(c)
+        if all(chroma(cols.get("color%d" % n, (0, 0, 0))) < 0.06 for n in range(1, 7)):
+            for n, h in std.items():
+                cols["color%d" % n] = rgb(h)
     new = {}
     for n in range(1, 7):                      # цветные: обычные и яркие
         base = cols.get("color%d" % n)

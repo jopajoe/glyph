@@ -57,7 +57,8 @@ on)
         command -v gsettings >/dev/null && gsettings get org.gnome.desktop.interface color-scheme 2>/dev/null | tr -d "'" > "$B/gtk-color-scheme"
         for v in gtk-3.0 gtk-4.0; do [ -f "$conf/$v/gtk.css" ] && echo keep > "$B/$v-had-css"; done
     fi
-    mkdir -p "$M"
+    mkdir -p "$M" "$B"
+    printf '%s\n' "${GLYPH_PALETTE:-}" > "$B/palette"   # все цвета обоев — kittyfix строит из них палитру терминала
     T="$here/templates"
     {
         printf '# %s: made by Glyph (Look -> windows -> matugen). Turning it off there brings back what was before.\n' "$MARK"
@@ -69,7 +70,7 @@ on)
 [templates.kitty]
 input_path = '$T/kitty-colors.conf'
 output_path = '$conf/kitty/themes/Matugen.conf'
-post_hook = 'python3 -I $here/kittyfix.py $conf/kitty/themes/Matugen.conf; command -v kitten >/dev/null && kitten themes Matugen; pkill -USR1 -x kitty; true'
+post_hook = 'python3 -I $here/kittyfix.py $conf/kitty/themes/Matugen.conf $B/palette; command -v kitten >/dev/null && kitten themes Matugen; pkill -USR1 -x kitty; true'
 EOF
         has gtk && cat <<EOF
 
