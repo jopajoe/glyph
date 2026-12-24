@@ -105,24 +105,38 @@ def runs(row):
     return out
 
 
-def bonsai(cols, rows, seed, life):
+def grow(cols, rows, seed, life):
     env = dict(os.environ, TERM="xterm-256color", COLUMNS=str(cols), LINES=str(rows))
     try:
         p = subprocess.run(["cbonsai", "-p", "-s", str(seed), "-L", str(life), "-M", "5", "-b", "1"],
                            capture_output=True, text=True, env=env, timeout=10, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
-        return {"lines": []}
+        return None
     out = p.stdout
     # -p: после выхода из полноэкранного режима дерево печатается заново, обычными строками — берём его
     k = out.rfind("\x1b[?1049l")
     if k >= 0:
         out = out[k + len("\x1b[?1049l"):]
-    grid = vt(out, cols, rows + 4)
+    return vt(out, cols, rows + 4)
+
+
+def bonsai(cols, rows, seed, life):
     blank = lambda r: all(ch == " " for ch, _ in r)
-    while grid and blank(grid[0]):   # пустые строки сверху и снизу — прочь
-        grid.pop(0)
-    while grid and blank(grid[-1]):
-        grid.pop()
+    # крона упёрлась в верх (или в края) — её срезает, остаются голые ветки: берём самое большое дерево, что влезает
+    def trim(g):
+        g = list(g or [])
+        while g and blank(g[0]):
+            g.pop(0)
+        while g and blank(g[-1]):
+            g.pop()
+        return g
+    grid = []
+    for L in range(life, 5, -2):
+        g = trim(grow(cols, rows, seed, L))
+        edge = any(r[0][0] != " " or r[-1][0] != " " for r in g)
+        grid = g
+        if len(g) < rows and not edge:   # во всю высоту — значит верх срезан
+            break
     return {"lines": [runs(r) for r in grid]}
 
 
