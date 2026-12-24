@@ -182,6 +182,15 @@ Scope {
             else { q.s += dt * 260; q.v = Math.max(c[i], q.v - q.s * dt); }
         }
         cavaPeaks = p;
+        cavaPeaksFalling = p.some((q, i) => q.v > (c[i] || 0) + 0.01);
+    }
+    // в тишине cava шлёт одинаковые нулевые кадры, их пропускаем — шапки тогда добиваем своим таймером,
+    // иначе замирают в воздухе, когда музыку выключили
+    property bool cavaPeaksFalling: false
+    Timer {
+        interval: 33; repeat: true
+        running: root.cavaStyle === "peaks" && root.cavaPeaksFalling
+        onTriggered: if (Date.now() - root.cavaPeakT > 30) root.cavaPeakStep()
     }
     // ---- экранное время: каждые 10 с активное окно получает 10 с, пока человек не отошёл (3 мин без ввода) ----
     // файл: { "2026-12-08": { t: секунды за день, a: { класс: секунды } } }
@@ -757,7 +766,8 @@ Scope {
             }
         }
         onRunningChanged: if (running) root.cavaLast = Date.now()
-        onExited: (exitCode, exitStatus) => { root.cavaRaw = ""; root.cava = root.cava.map(() => 0); cavaRestart.restart(); }
+        onExited: (exitCode, exitStatus) => { root.cavaRaw = ""; root.cava = root.cava.map(() => 0);
+                                              if (root.cavaStyle === "peaks") root.cavaPeakStep(); cavaRestart.restart(); }
     }
     Timer { id: cavaRestart; interval: 300; onTriggered: cavaProc.running = true }
     Timer {
