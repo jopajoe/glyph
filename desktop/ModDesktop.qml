@@ -329,6 +329,10 @@ Scope {
         implicitHeight: Math.max(1, cardCol.implicitHeight)
         visible: privCard.shown > 0 || privCard.open || devModel.count > 0
         mask: Region { item: privCard.open ? privCard : null }
+        // тема (common/Theme.qml): светлая / переход — шейдер на всё окно, как у остальных окон
+        Component { id: cardsFx; ThemeFx { itemX: cards.screen.width - cards.width - 12; screenW: cards.screen.width } }
+        Binding { target: cards.contentItem.layer; property: "effect"; value: cardsFx }
+        Binding { target: cards.contentItem.layer; property: "enabled"; value: Theme.fxActive && cards.visible }
 
         Column {
             id: cardCol
@@ -385,6 +389,7 @@ Scope {
         }
     }
     PanelWindow {   // подсказка у угла
+        id: hintWin
         screen: root.screen0
         anchors { bottom: true; right: true }
         margins { bottom: 10; right: 10 }
@@ -395,6 +400,9 @@ Scope {
         mask: Region {}
         implicitWidth: hint.implicitWidth; implicitHeight: hint.implicitHeight
         visible: hint.open || hint.shown > 0
+        Component { id: hintFx; ThemeFx { itemX: hintWin.screen.width - hintWin.width - 10; screenW: hintWin.screen.width } }
+        Binding { target: hintWin.contentItem.layer; property: "effect"; value: hintFx }
+        Binding { target: hintWin.contentItem.layer; property: "enabled"; value: Theme.fxActive && hintWin.visible }
         Card {
             id: hint
             title: root.onDesk ? "[ BACK ]" : "[ DESKTOP ]"
