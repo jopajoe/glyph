@@ -79,8 +79,11 @@ Scope {
             n.tracked = true;
             const t = new Date();
             root.addHistory(n, t);
-            // «не беспокоить»: всплывают только срочные
-            if (root.dnd && n.urgency !== NotificationUrgency.Critical) return;
+            // «не беспокоить»: всплывают только срочные; звук, который приложение играет само, глушим (dndmute.py)
+            if (root.dnd && n.urgency !== NotificationUrgency.Critical) {
+                if (dndMute.running) dndMute.write("notif " + String(n.appName || "").replace(/\n/g, " ") + "\n");
+                return;
+            }
             if (root.centerOpen) return;   // центр открыт — уведомление и так в списке
             root.list = [{ n: n, t: t }].concat(root.list);
         }
@@ -90,6 +93,12 @@ Scope {
     // ---- история и «не беспокоить» ----
     property var history: []     // [{ id, n, app, summary, body, icon, t, desktopEntry, appName }]
     property bool dnd: false
+    Process {
+        id: dndMute
+        running: root.dnd
+        stdinEnabled: true
+        command: ["python3", Quickshell.shellDir + "/Notifications/dndmute.py"]
+    }
     property int histSeq: 0
     readonly property int maxHistory: 50
     function iconFor(n) {
