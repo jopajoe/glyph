@@ -179,7 +179,8 @@ Singleton {
     // один процесс, раз в 1.5 с (как замер под баром): строка приходит, только когда обои сменились
     function onWall(d) {
         if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
-        if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat || d.l !== theme.wall.l || d.light !== theme.wall.light) theme.wall = d;
+        if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat || d.l !== theme.wall.l || d.light !== theme.wall.light
+            || String(d.colors) !== String(theme.wall.colors)) theme.wall = d;
     }
     Process {
         id: wallProc
@@ -206,7 +207,12 @@ Singleton {
         return Math.round(Math.max(0.1, Math.min(1, v)) * 20) / 20;
     }
     // почти серые обои: обычная схема Material You сама добавляет цвета (из серого выходил рыжий / голубой) — монохромная
-    readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-tonal-spot"
+    // схема matugen (Look -> matugen -> palette): content — ближе всего к цветам обоев; серые обои — монохром
+    readonly property string matugenScheme: { const v = String(Settings.fx("matugenScheme") || "content");
+        return ["content", "vibrant", "expressive", "fruit-salad", "rainbow", "tonal-spot", "fidelity"].includes(v) ? v : "content"; }
+    readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-" + matugenScheme
+    // палитра обоев целиком (до 12 цветов) — из неё цвета терминала (matugen/palette.py)
+    readonly property string wallPalette: wall.ok && wall.colors ? wall.colors.join(",") : ""
     // тинт бара/окон по обоям (в текущей теме)
     readonly property bool wallTint: String(fxT("barTint")) === "wallpaper" || String(fxT("winTint")) === "wallpaper"
     // что matugen красит (Look -> matugen): выключенное возвращается как было
@@ -214,7 +220,7 @@ Singleton {
         .filter(x => Settings.fx(x[1]) !== false).map(x => x[0]).join(" ")
     // matugen не зависит от тинта: включён — отмеченное всегда в цветах обоев
     readonly property string matugenKey: matugenTargets === "" && matugenOn ? "none"
-                                       : matugenOn && wallHex ? matugenType + "|" + matugenTargets + "|" + wallHex + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
+                                       : matugenOn && wallHex ? matugenType + "|" + matugenTargets + "|" + wallHex + "|" + wallPalette + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
     Timer { id: matugenTimer; interval: 1500; onTriggered: {
@@ -236,7 +242,7 @@ Singleton {
     // выключили — вернуть темы приложений как было до matugen (только если конфиг ставил Glyph)
     onMatugenOnChanged: if (ready && !matugenOn) { matugenDone = ""; matugenOff.running = true; }
     Process { id: matugenOff; command: ["sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", "off"] }
-    Process { id: matugenProc; environment: ({ GLYPH_MATUGEN: theme.matugenTargets }); stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
+    Process { id: matugenProc; environment: ({ GLYPH_MATUGEN: theme.matugenTargets, GLYPH_PALETTE: theme.wallPalette }); stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
 
     readonly property var barTint: tintOf("bar")
     readonly property var winTint: String(fxT("winTint")) === "same as bar" ? barTint : tintOf("win")

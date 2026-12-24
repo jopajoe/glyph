@@ -133,6 +133,8 @@ Enter copies the lines to add to your Hyprland config.
   Your own matugen config is never touched: Glyph only gives it the wallpaper colour.
   Under it: terminal (kitty), GTK apps, Qt / KDE apps — switch any of them off and it goes back to what it was.
   It does not depend on the bar/window tint: on means the chosen apps follow the wallpaper.
+  Palette: content (closest to the wallpaper, default), vibrant, expressive, fruit-salad, rainbow, fidelity or tonal-spot (calm).
+  The terminal's colours come from the wallpaper itself: each ANSI colour takes the wallpaper colour of the nearest hue.
   What gets painted depends on your setup:
   - kitty: always (`kitten themes`, open windows update at once).
   - GTK4 / libadwaita apps: yes. GTK3 apps: partly; fully only with the adw-gtk3 theme.

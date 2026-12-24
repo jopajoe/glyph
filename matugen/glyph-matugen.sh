@@ -62,6 +62,8 @@ on)
     {
         printf '# %s: made by Glyph (Look -> windows -> matugen). Turning it off there brings back what was before.\n' "$MARK"
         printf '# Glyph runs: matugen color hex <wallpaper colour> -m light|dark\n[config]\n'
+        # цвета терминала — с самих обоев (GLYPH_PALETTE от шелла), по оттенкам
+        command -v python3 >/dev/null && python3 -I "$here/palette.py" "${GLYPH_PALETTE:-}"
         has kitty && cat <<EOF
 
 [templates.kitty]
