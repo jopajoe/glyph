@@ -563,14 +563,14 @@ Scope {
                         id: brand
                         text: root.scr("Glyph", root.rv)
                         color: "#ffffff"
-                        font.family: root.serif; font.pixelSize: 64
+                        font.family: root.serif; font.pixelSize: 96
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
                     }
                     Text {
                         id: brandSub
                         y: brand.height
-                        text: "settings"
+                        text: "Settings"
                         color: root.dimColor
                         font.family: root.fontName; font.pixelSize: 12
                     }
