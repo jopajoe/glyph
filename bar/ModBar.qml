@@ -1747,13 +1747,16 @@ Scope {
         const x = new XMLHttpRequest();
         let done = false;
         const t = Qt.createQmlObject("import QtQuick; Timer { interval: 9000 }", root);
-        t.triggered.connect(() => { if (done) return; done = true; t.destroy(); x.abort(); cb(null); });
+        const host = String(url).replace(/^https?:\/\/([^\/]+).*$/, "$1");
+        t.triggered.connect(() => { if (done) return; done = true; t.destroy(); x.abort();
+                                    console.warn("lyrics: " + host + " не ответил за 9 с"); cb(null); });
         x.onreadystatechange = () => {
             if (x.readyState !== XMLHttpRequest.DONE || done) return;
             done = true;
             t.destroy();
             let d = null;
             try { d = x.status === 200 ? JSON.parse(x.responseText) : null; } catch (e) {}
+            if (x.status !== 200 && x.status !== 404) console.warn("lyrics: " + host + " → " + (x.status || "нет связи"));
             cb(d);
         };
         x.open("GET", url);

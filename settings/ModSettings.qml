@@ -240,7 +240,7 @@ Scope {
             { kind: "sw", sect: "launcher", key: "symbols", label: "emoji & symbols", tip: "start the query with :  to search emoji and symbols" },
             { kind: "ch", sect: "launcher", key: "toy", label: "toy", opts: root.toyOpts, dep: () => root.toyOpts.length > 2,
               tip: "shown on the right while the search is empty: bonsai (cbonsai) grows on its own from the day it was planted, cowsay tells a fortune (cowsay + fortune-mod); auto = whatever is installed" },
-            { kind: "ch", sect: "launcher", key: "toyColors", label: "  colours", opts: ["natural", "mono"],
+            { kind: "ch", sect: "launcher", key: "toyColors", label: "  colours", opts: ["natural", "mono", "matugen"],
               dep: () => root.toyOpts.length > 2 && Settings.launcher("toy") !== "off" && Settings.launcher("toy") !== "cowsay",
               tip: "natural = green leaves and brown wood, mono = greys like the rest of Glyph" },
             { kind: "act", label: "  plant a new bonsai", act: "bonsaiNew", dep: () => root.toyHas.bonsai && Settings.launcher("toy") !== "off" && Settings.launcher("toy") !== "cowsay",

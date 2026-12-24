@@ -1370,8 +1370,25 @@ Scope {
     // видна, только когда поиск пуст и справа больше нечего показывать
     readonly property bool toyShown: live && query === "" && toyReady && !otherPreview
     // цвета: natural — зелёные листья и коричневое дерево, mono — оттенки серого (как весь Glyph)
-    readonly property bool toyMono: String(Settings.launcher("toyColors") ?? "natural") === "mono"
-    readonly property var toyPal: toyMono ? { l: "#8a8a8a", L: "#e6e6e6", w: "#6e6e6e", W: "#b4b4b4", "": "#5a5a5a" }
+    // matugen — листья и ствол в цветах обоев (их собственные цвета, яркость под тему, чтобы читалось)
+    readonly property string toyColorMode: String(Settings.launcher("toyColors") ?? "natural")
+    readonly property bool toyMono: toyColorMode === "mono"
+    function toyWallPal() {
+        const cs = (Theme.wall && Theme.wall.ok && Theme.wall.colors) ? Theme.wall.colors.map(h => Qt.color(h)) : [];
+        const col = cs.filter(c => c.hslSaturation > 0.25 && c.hslLightness > 0.04 && c.hslLightness < 0.95);
+        if (!col.length) return null;
+        const leaf = col.reduce((a, c) => c.hslSaturation * (1 - Math.abs(c.hslLightness - 0.5)) > a.hslSaturation * (1 - Math.abs(a.hslLightness - 0.5)) ? c : a);
+        const hd = (a, b) => { const d = Math.abs(a - b) % 1; return Math.min(d, 1 - d); };
+        // ствол — самый непохожий по оттенку цвет обоев (нет — тот же, темнее и глуше)
+        const far = col.reduce((a, c) => hd(c.hslHue, leaf.hslHue) > hd(a.hslHue, leaf.hslHue) ? c : a);
+        const wood = hd(far.hslHue, leaf.hslHue) > 0.08 ? far : leaf;
+        const dk = !Theme.light;
+        const tone = (c, s, l) => Qt.hsla(Math.max(0, c.hslHue), Math.min(1, Math.max(s, c.hslSaturation)), l, 1).toString();
+        return { l: tone(leaf, 0.45, dk ? 0.5 : 0.36), L: tone(leaf, 0.55, dk ? 0.7 : 0.48),
+                 w: tone(wood, 0.25, dk ? 0.4 : 0.3), W: tone(wood, 0.3, dk ? 0.58 : 0.42), "": dk ? "#6e6e6e" : "#7a7a7a" };
+    }
+    readonly property var toyPal: toyColorMode === "matugen" && toyWallPal() ? toyWallPal()
+                                : toyMono ? { l: "#8a8a8a", L: "#e6e6e6", w: "#6e6e6e", W: "#b4b4b4", "": "#5a5a5a" }
                                           : { l: "#5f9a3c", L: "#a6d96a", w: "#8a6440", W: "#c9a06b", "": "#6e6e6e" }
     function toyHtml() {
         const esc = t => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
