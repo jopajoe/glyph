@@ -98,7 +98,10 @@ Scope {
         running: root.dnd
         stdinEnabled: true
         command: ["python3", Quickshell.shellDir + "/Notifications/dndmute.py"]
+        stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("dndmute:", text.trim().slice(0, 300)) }
+        onExited: if (root.dnd) dndMuteRestart.restart()   // упал — поднять
     }
+    Timer { id: dndMuteRestart; interval: 3000; onTriggered: if (root.dnd) dndMute.running = true }
     property int histSeq: 0
     readonly property int maxHistory: 50
     function iconFor(n) {
