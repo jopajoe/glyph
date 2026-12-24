@@ -28,9 +28,25 @@ for name, hue, default in SLOTS:
         score = chroma * (1 - d / 60)  # сочнее и ближе по оттенку — лучше
         if score > bs:
             best, bs = c, score
-    out.append((name, best, default))
+    out.append((name, best, default, hue))
 # на обоях нет ни одного цвета (серые, монохромная схема) — стандартные цвета без подгонки: иначе все станут серыми
-blend = "true" if any(b for _, b, _ in out) else "false"
+blend = "true" if any(o[1] for o in out) else "false"
+# чего на обоях нет — стандартный цвет, но оттенком на четверть к главному цвету обоев (не дальше 15°,
+# чтобы красный остался красным, а зелёный зелёным) и с насыщенностью обоев
+main = next((c for c in cols if (lambda h, l, s: s * (1 - abs(2 * l - 1)) >= 0.15)(*hls(c))), None)
+
+
+def pull(default, hue):
+    if not main:
+        return default
+    mh, ml, ms = hls(main)
+    h, l, s = hls(default)
+    d = ((mh * 360 - hue + 540) % 360) - 180
+    nh = ((hue + max(-15, min(15, d / 4))) % 360) / 360
+    r, g, b = colorsys.hls_to_rgb(nh, l, max(0.35, min(0.9, (s + ms) / 2)))
+    return "#%02x%02x%02x" % tuple(round(v * 255) for v in (r, g, b))
+
+
 print("\n[config.custom_colors]")
-for name, best, default in out:
-    print('%s = { color = "%s", blend = %s }' % (name, best or default, blend))
+for name, best, default, hue in out:
+    print('%s = { color = "%s", blend = %s }' % (name, best or pull(default, hue), blend))

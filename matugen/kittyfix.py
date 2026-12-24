@@ -46,11 +46,18 @@ def fix(c, bg, need, sat=None, step=0.0):
 def main():
     path = sys.argv[1]
     text = open(path).read()
-    line = re.compile(r"(?m)^(\s*(color\d+|background)\s+)(#[0-9a-fA-F]{6})")
+    line = re.compile(r"(?m)^(\s*(color\d+|background|cursor_text_color)\s+)(#[0-9a-fA-F]{6})")
     cols = {m.group(2): rgb(m.group(3)) for m in line.finditer(text)}
     bg = cols.get("background")
     if not bg:
         return
+    # фон — заметно в цвете обоев (у matugen surface почти белый / чёрный): подмешать основной цвет
+    m = re.search(r"(?m)^# glyph-primary (#[0-9a-fA-F]{6})", text)
+    prim = rgb(m.group(1)) if m else None
+    if prim and max(prim) - min(prim) > 0.08:
+        k = 0.10 if lum(bg) < 0.5 else 0.14
+        bg = tuple(b * (1 - k) + p * k for b, p in zip(bg, prim))
+        cols["background"] = bg
     dark_bg = lum(bg) < 0.5
     # серые обои (схема monochrome): matugen обесцвечивает и цвета терминала — тогда стандартные
     std = {1: "#e5484d", 2: "#46a758", 3: "#e5c07b", 4: "#3e7be6", 5: "#b65fd6", 6: "#3bbfcf"}
@@ -67,14 +74,16 @@ def main():
         new["color%d" % n] = fix(base, bg, 4.5, max(s, 0.45))
         new["color%d" % (n + 8)] = fix(new["color%d" % n], bg, 6.0 if dark_bg else 5.5, min(1.0, max(s, 0.45) + 0.2), 0.08)
     # «чёрный» и «белый»: серые с лёгким оттенком фона, все читаются как текст
-    h, l, s = colorsys.rgb_to_hls(*bg)
-    grey = lambda L: colorsys.hls_to_rgb(h, L, min(s, 0.15))
+    h, l, s = colorsys.rgb_to_hls(*(prim if prim else bg))
+    grey = lambda L: colorsys.hls_to_rgb(h, L, min(s, 0.25))   # серые — с оттенком обоев
     if dark_bg:
         new["color0"], new["color8"] = fix(grey(0.25), bg, 2.2), fix(grey(0.45), bg, 3.5)
         new["color7"], new["color15"] = fix(grey(0.78), bg, 7), fix(grey(0.95), bg, 12)
     else:
         new["color0"], new["color8"] = fix(grey(0.12), bg, 12), fix(grey(0.42), bg, 4.5)
         new["color7"], new["color15"] = fix(grey(0.62), bg, 3), fix(grey(0.78), bg, 2.2)
+    new["background"] = bg
+    new["cursor_text_color"] = bg
     text = line.sub(lambda m: m.group(1) + (hexc(new[m.group(2)]) if m.group(2) in new else m.group(3)), text)
     open(path, "w").write(text)
 
