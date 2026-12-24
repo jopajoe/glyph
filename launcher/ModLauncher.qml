@@ -1375,19 +1375,24 @@ Scope {
     readonly property bool toyMono: toyColorMode === "mono"
     function toyWallPal() {
         const cs = (Theme.wall && Theme.wall.ok && Theme.wall.colors) ? Theme.wall.colors.map(h => Qt.color(h)) : [];
-        const col = cs.filter(c => c.hslSaturation > 0.25 && c.hslLightness > 0.04 && c.hslLightness < 0.95);
-        if (!col.length) return null;
-        const leaf = col.reduce((a, c) => c.hslSaturation * (1 - Math.abs(c.hslLightness - 0.5)) > a.hslSaturation * (1 - Math.abs(a.hslLightness - 0.5)) ? c : a);
+        const dk = !Theme.light;
+        const tone = (c, s, l) => Qt.hsla(Math.max(0, c.hslHue), Math.min(1, s), l, 1).toString();
+        const col = cs.filter(c => c.hslLightness > 0.04 && c.hslLightness < 0.96 && c.hslSaturation > 0.04);
+        // совсем серые обои — серое дерево (matugen тоже всё сереет)
+        if (!col.length) return { l: dk ? "#8a8a8a" : "#5a5a5a", L: dk ? "#d0d0d0" : "#3a3a3a", w: dk ? "#6e6e6e" : "#707070",
+                                  W: dk ? "#a0a0a0" : "#505050", "": "#7a7a7a" };
+        const sc = c => c.hslSaturation * (1 - Math.abs(c.hslLightness - 0.5));
+        const leaf = col.reduce((a, c) => sc(c) > sc(a) ? c : a);
         const hd = (a, b) => { const d = Math.abs(a - b) % 1; return Math.min(d, 1 - d); };
         // ствол — самый непохожий по оттенку цвет обоев (нет — тот же, темнее и глуше)
         const far = col.reduce((a, c) => hd(c.hslHue, leaf.hslHue) > hd(a.hslHue, leaf.hslHue) ? c : a);
         const wood = hd(far.hslHue, leaf.hslHue) > 0.08 ? far : leaf;
-        const dk = !Theme.light;
-        const tone = (c, s, l) => Qt.hsla(Math.max(0, c.hslHue), Math.min(1, Math.max(s, c.hslSaturation)), l, 1).toString();
-        return { l: tone(leaf, 0.45, dk ? 0.5 : 0.36), L: tone(leaf, 0.55, dk ? 0.7 : 0.48),
-                 w: tone(wood, 0.25, dk ? 0.4 : 0.3), W: tone(wood, 0.3, dk ? 0.58 : 0.42), "": dk ? "#6e6e6e" : "#7a7a7a" };
+        // бледные обои — бледное дерево, но цвет всё же виден; сочные — сочное
+        const ls = Math.min(0.85, Math.max(0.22, leaf.hslSaturation * 1.6)), ws = Math.min(0.6, Math.max(0.15, wood.hslSaturation * 1.2));
+        return { l: tone(leaf, ls, dk ? 0.52 : 0.36), L: tone(leaf, Math.min(1, ls + 0.12), dk ? 0.72 : 0.48),
+                 w: tone(wood, ws, dk ? 0.4 : 0.3), W: tone(wood, ws + 0.05, dk ? 0.58 : 0.42), "": dk ? "#6e6e6e" : "#7a7a7a" };
     }
-    readonly property var toyPal: toyColorMode === "matugen" && toyWallPal() ? toyWallPal()
+    readonly property var toyPal: toyColorMode === "matugen" ? toyWallPal()
                                 : toyMono ? { l: "#8a8a8a", L: "#e6e6e6", w: "#6e6e6e", W: "#b4b4b4", "": "#5a5a5a" }
                                           : { l: "#5f9a3c", L: "#a6d96a", w: "#8a6440", W: "#c9a06b", "": "#6e6e6e" }
     function toyHtml() {
