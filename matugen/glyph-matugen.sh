@@ -69,7 +69,7 @@ on)
 [templates.kitty]
 input_path = '$T/kitty-colors.conf'
 output_path = '$conf/kitty/themes/Matugen.conf'
-post_hook = 'command -v kitten >/dev/null && kitten themes Matugen; pkill -USR1 -x kitty; true'
+post_hook = 'python3 -I $here/kittyfix.py $conf/kitty/themes/Matugen.conf; command -v kitten >/dev/null && kitten themes Matugen; pkill -USR1 -x kitty; true'
 EOF
         has gtk && cat <<EOF
 
