@@ -130,13 +130,47 @@ def bonsai(cols, rows, seed, life):
         while g and blank(g[-1]):
             g.pop()
         return g
-    grid = []
-    for L in range(life, 5, -2):
-        g = trim(grow(cols, rows, seed, L))
-        edge = any(r[0][0] != " " or r[-1][0] != " " for r in g)
-        grid = g
-        if len(g) < rows and not edge:   # во всю высоту — значит верх срезан
+    # life 6..44 от шелла = возраст; рост дерева — доля высоты панели, взрослое — во весь рост.
+    # Перебираем размеры cbonsai, берём то, что ближе к нужной высоте и не срезано верхом/краями
+    frac = max(0.35, min(1.0, (life - 6) / 34))
+    want = frac * (rows - 1)
+    key = "%d:%d:%d:%d" % (cols, rows, seed, round(want))
+    cache = os.path.expanduser("~/.cache/glyph/bonsai-fit.json")
+    try:
+        memo = json.load(open(cache))
+    except (OSError, ValueError):
+        memo = {}
+    if key in memo:   # уже подбирали: сразу то дерево
+        g = trim(grow(cols, rows, *memo[key]))
+        if g:
+            return {"lines": [runs(r) for r in g]}
+    best, bestd, pick = [], None, None
+    for sd in range(seed, seed + 6):   # тот же росток, несколько вариантов формы — какой встанет во весь рост
+        cut = 0
+        for L in range(6, 90, 3):
+            g = trim(grow(cols, rows, sd, L))
+            if not g:
+                continue
+            if len(g) >= rows or any(r[0][0] != " " or r[-1][0] != " " for r in g):   # срезано верхом/краями
+                cut += 1
+                if cut >= 3:
+                    break
+                continue
+            cut = 0
+            d = abs(len(g) - want)
+            if bestd is None or d < bestd or (d == bestd and len(g) > len(best)):
+                best, bestd, pick = g, d, (sd, L)
+        if bestd is not None and bestd < 1 and sd == seed:
             break
+    if pick:
+        memo = {k: v for k, v in list(memo.items())[-200:]}
+        memo[key] = pick
+        try:
+            os.makedirs(os.path.dirname(cache), exist_ok=True)
+            json.dump(memo, open(cache, "w"))
+        except OSError:
+            pass
+    grid = best
     return {"lines": [runs(r) for r in grid]}
 
 
