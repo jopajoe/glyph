@@ -63,6 +63,17 @@ def wall_palette(path):
             hls.append((h, l, s))
     if not hls:
         return None
+    # обои почти целиком одного цвета (wallcolors: dom — доля цветных пикселей рядом с главным оттенком):
+    # вся палитра — из него, соседние оттенки ±12…36° с разной яркостью и сочностью; пятна других цветов не в счёт
+    m = re.search(r"dom=([0-9.]+)", raw or "")
+    if m and float(m.group(1)) >= 0.6:
+        h, l, s = max(hls, key=lambda x: x[2] * (1 - abs(x[1] - 0.5) * 1.6))
+        H = to_oklch(colorsys.hls_to_rgb(h, l, s))[2]
+        offs = (0, -12, 12, -24, 24, -36)
+        chroma = (0.15, 0.12, 0.14, 0.10, 0.13, 0.09)
+        light = (0.72, 0.66, 0.78, 0.62, 0.75, 0.68)
+        out = [(H + o) % 360 for o in offs]
+        return [oklch(light[i], chroma[i], out[i]) for i in sorted(range(6), key=lambda i: (out[i] + 20) % 360)]
     # разные оттенки (ближе 18° — один и тот же), первый в списке — главный цвет обоев
     uniq = []
     for h, l, s in hls:

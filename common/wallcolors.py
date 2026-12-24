@@ -196,8 +196,19 @@ def palette(im):
     l = sum(c["l"] * c["share"] for c in near) / w
     s = sum(c["s"] * c["share"] for c in near) / w
     avg_l = sum(c["l"] * c["share"] for c in cols)
-    return {"hue": round(best["h"]) % 360, "sat": round(min(1.0, s), 3), "l": round(l, 3),
-            "light": round(avg_l, 3), "colors": [c["hex"] for c in cols]}
+    # насколько обои одного цвета: доля цветных пикселей в ±35° от главного оттенка
+    # (kittyfix: почти всё одного цвета — палитра терминала только из его оттенков)
+    near_n = col_n = 0
+    for r, g, b in (im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()):
+        h2, l2, s2 = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        if s2 * (1 - abs(l2 - 0.5) * 1.6) > 0.06 and max(r, g, b) - min(r, g, b) > 10:
+            col_n += 1
+            if abs(((h2 * 360 - best["h"] + 540) % 360) - 180) <= 35:
+                near_n += 1
+    dom = near_n / col_n if col_n else 0.0
+    return {"dom": round(dom, 3), "hue": round(best["h"]) % 360, "sat": round(min(1.0, s), 3), "l": round(l, 3),
+            "light": round(avg_l, 3), "colors": [c["hex"] for c in cols],
+            "shares": [round(c["share"], 3) for c in cols]}   # доля каждого цвета на обоях
 
 
 def Image_MEDIANCUT():
@@ -289,7 +300,7 @@ def scan(override):
     try:
         with open(cf) as f:
             c = json.load(f)
-        if c.get("key") == key and "l" in c:
+        if c.get("key") == key and "dom" in c:   # старый кэш без долей — пересчитать
             return c
     except Exception:
         pass

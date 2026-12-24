@@ -212,7 +212,8 @@ Singleton {
         return ["content", "vibrant", "expressive", "fruit-salad", "rainbow", "tonal-spot", "fidelity"].includes(v) ? v : "content"; }
     readonly property string matugenType: wall.ok && wall.sat < 0.12 ? "scheme-monochrome" : "scheme-" + matugenScheme
     // палитра обоев целиком (до 12 цветов) — из неё цвета терминала (matugen/palette.py)
-    readonly property string wallPalette: wall.ok && wall.colors ? wall.colors.join(",") : ""
+    // + dom=<доля главного цвета> (wallcolors): kittyfix при почти одноцветных обоях строит палитру из одного цвета
+    readonly property string wallPalette: wall.ok && wall.colors ? wall.colors.join(",") + (wall.dom !== undefined ? ",dom=" + wall.dom : "") : ""
     // тинт бара/окон по обоям (в текущей теме)
     readonly property bool wallTint: String(fxT("barTint")) === "wallpaper" || String(fxT("winTint")) === "wallpaper"
     // что matugen красит (Look -> matugen): выключенное возвращается как было
