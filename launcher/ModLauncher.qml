@@ -39,6 +39,9 @@ Scope {
     // секции с подписями, приглашение шелла, номера строк, статусная строка с подсказками клавиш,
     // полоса прокрутки на стенке рамки; classic — прежний вид
     readonly property bool tui: Settings.launcher("style") !== "classic"
+    // порядок приложений при пустом поиске: ←/→ в самом лаунчере (запоминается)
+    readonly property bool sortAz: Settings.launcher("sort") === "a-z"
+    function toggleSort() { Settings.set("launcher", "sort", sortAz ? "frequent" : "a-z"); sel = 0; top = 0; }
     // колонка номеров строк: всегда под 3 цифры — от числа результатов не зависит, иначе при смене запроса
     // (9 -> 102 результата) колонка расширялась и все строки съезжали вбок
     readonly property real gut: tui ? Math.ceil(4.5 * numProbe.width) : 0
@@ -1726,7 +1729,7 @@ Scope {
         const raw = query.trim();
         const q = raw.toLowerCase();
         const u = usageView;
-        const az = Settings.launcher("sort") === "a-z";   // apps и так по алфавиту
+        const az = root.sortAz;   // apps и так по алфавиту
         if (!q) return depsRows("").concat(bindsRows(""), updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
                            .sort((a, b) => az ? 0 : (u[b.e.id] || 0) - (u[a.e.id] || 0)));
         const out = [];
@@ -2049,6 +2052,10 @@ Scope {
                 if (k === Qt.Key_X && ctrl) { if (root.hasSel && root.aiStep !== "key") { root.doCopy(); root.cutSel(); } root.blinkOn = true; ev.accepted = true; return; }
                 if ((k === Qt.Key_V && ctrl) || (k === Qt.Key_Insert && shift)) {
                     pasteProc.running = true; root.blinkOn = true; ev.accepted = true; return;
+                }
+                // пустой поиск: ←/→ — порядок приложений (частые / по алфавиту); курсору там двигаться некуда
+                if (!root.lightbox && root.query === "" && !shift && !ctrl && (k === Qt.Key_Left || k === Qt.Key_Right)) {
+                    root.toggleSort(); ev.accepted = true; return;
                 }
                 if (!root.lightbox && (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Home || k === Qt.Key_End)) {
                     const c = root.cur;
@@ -3399,7 +3406,9 @@ Scope {
                     Item { width: 2 * win.cw; height: 1 }
                     Repeater {
                         // клавиша — яркая, что делает — серым
-                        model: [["enter", root.mode === "help" ? "go" : "open"], ["↑↓", "move"], ["shift", "more"], ["/", "help"], ["esc", "close"]]
+                        model: [["enter", root.mode === "help" ? "go" : "open"], ["↑↓", "move"]]
+                            .concat(root.query === "" ? [["←→", root.sortAz ? "a-z" : "frequent"]] : [])
+                            .concat([["shift", "more"], ["/", "help"], ["esc", "close"]])
                             .filter(k => k[1] !== "more" || (root.selRow !== null && root.extrasFor(root.selRow).length > 0))
                             .filter(k => k[1] !== "help" || root.mode !== "help")
                         Row {
@@ -3436,7 +3445,8 @@ Scope {
                     font.bold: false
                     color: root.dimColor
                     id: posText
-                    text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0", root.reveal)
+                    text: root.scramble((root.query === "" ? (root.sortAz ? "←→ a-z   " : "←→ frequent   ") : "")
+                                        + (root.results.length ? (root.sel + 1) + "/" + root.results.length : "0"), root.reveal)
                 }
                 Label {   // у выбранной строки есть доп. действия — подсказка про Shift
                     visible: !root.tui && !root.shiftHeld && root.selRow !== null && root.extrasFor(root.selRow).length > 0
