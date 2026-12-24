@@ -185,7 +185,7 @@ Singleton {
     Process {
         id: wallProc
         running: theme.wallWanted
-        command: ["python3", Quickshell.shellDir + "/common/wallcolors.py", "watch", "--every", "1.5"]
+        command: ["python3", Quickshell.shellDir + "/common/wallcolors.py", "watch", "--every", "0.5"]
                  .concat(theme.wallFileSet ? ["--file", theme.wallFileSet] : [])
         stdout: SplitParser { onRead: line => { try { theme.onWall(JSON.parse(line)); } catch (e) {} } }
         onRunningChanged: if (!running && theme.wallWanted) wallRestart.restart()
@@ -224,7 +224,7 @@ Singleton {
                                        : matugenOn && wallHex ? matugenType + "|" + matugenTargets + "|" + wallHex + "|" + wallPalette + "|" + (light ? "light" : "dark") + "|" + String(Settings.fx("matugenSkip") || "") + "|" + appsOpacity.toFixed(2) + "|" + hyprRounding : ""
     property string matugenDone: ""
     onMatugenKeyChanged: if (matugenKey) matugenTimer.restart()
-    Timer { id: matugenTimer; interval: 1500; onTriggered: {
+    Timer { id: matugenTimer; interval: 300; onTriggered: {
         if (!theme.matugenKey || theme.matugenKey === theme.matugenDone) return;
         if (matugenProc.running) { restart(); return; }
         theme.matugenDone = theme.matugenKey;

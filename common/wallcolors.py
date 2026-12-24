@@ -45,15 +45,7 @@ def media(p):
 
 # ---------------- где обои ----------------
 def running(name):
-    for pid in os.listdir("/proc"):
-        if pid.isdigit():
-            try:
-                with open(f"/proc/{pid}/comm") as f:
-                    if f.read().strip().startswith(name):
-                        return True
-            except Exception:
-                pass
-    return False
+    return any(n.startswith(name) for n in comms())
 
 
 def waywallen():
@@ -92,18 +84,43 @@ def waywallen():
     return ""
 
 
+_comms = (0.0, {})
+
+
+def comms():
+    """имена запущенных процессов — один проход по /proc: {имя: [pid…]}; не чаще раза в 5 с
+    (сканер зовёт каждые полсекунды, а процессы обойщиков меняются редко)"""
+    import time
+    global _comms
+    if time.monotonic() - _comms[0] < 5:
+        return _comms[1]
+    out = {}
+    for pid in os.listdir("/proc"):
+        if pid.isdigit():
+            try:
+                with open(f"/proc/{pid}/comm") as f:
+                    out.setdefault(f.read().strip(), []).append(pid)
+            except Exception:
+                pass
+    _comms = (time.monotonic(), out)
+    return out
+
+
 def find_wallpaper():
+    # спрашиваем обойщик, только если его демон запущен: без демона `awww query` ждёт сокет ~0.5 с,
+    # а сканер зовёт это каждые полсекунды (у кого стоит, но не используется — пустая трата)
+    up = comms()
     for q in ("awww", "swww"):   # «… currently displaying: image: /path»
-        if shutil.which(q):
+        if shutil.which(q) and q + "-daemon" in up:
             m = re.search(r"image:\s*(.+)", run([q, "query"]))
             if m and media(m.group(1)):
                 return media(m.group(1))
-    if shutil.which("wpaperctl"):   # wpaperd
+    if shutil.which("wpaperctl") and "wpaperd" in up:   # wpaperd
         for line in run(["wpaperctl", "all-wallpapers"]).splitlines() or [run(["wpaperctl", "get-wallpaper"])]:
             v = line.split(":", 1)[-1] if ":" in line and not media(line) else line
             if media(v):
                 return media(v)
-    if shutil.which("hyprctl"):
+    if shutil.which("hyprctl") and "hyprpaper" in up:
         for line in run(["hyprctl", "hyprpaper", "listactive"]).splitlines():
             if "=" in line and media(line.split("=", 1)[1]):
                 return media(line.split("=", 1)[1])
@@ -125,9 +142,9 @@ def find_wallpaper():
     # процессы обойщиков: путь к картинке/видео прямо в командной строке
     names = ("swaybg", "mpvpaper", "waywallen", "wpaperd", "glpaper", "hyprpaper", "wallpaper", "linux-wallpaperengine", "gslapper")
     found = []
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
+    # командная строка — только у процессов с подходящим именем (comm обрезан до 15 символов)
+    pids = [p for n, ps in up.items() if any(x[:15] in n or n in x for x in names) for p in ps]
+    for pid in pids:
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
                 args = [a.decode(errors="ignore") for a in f.read().split(b"\0") if a]
@@ -318,7 +335,7 @@ def main():
     a = sys.argv[1:]
     get = lambda k, d="": a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else d
     if a and a[0] == "watch":
-        # один процесс: раз в --every с (1.5) ищет обои; строка JSON — только когда они сменились
+        # один процесс: раз в --every с ищет обои; строка JSON — только когда они сменились
         import time
         every = float(get("--every", "1.5"))
         last = None
