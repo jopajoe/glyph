@@ -3418,8 +3418,6 @@ Scope {
                                        + "  " + String(dl.precipitation_probability_max[i]).padStart(3) + "%  " + root.wDesc(dl.weather_code[i]),
                                        hl: i === 0 ? { start: 2, len: 6 } : null });
                         }
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: "refresh", keep: true, act: () => root.fetchWeather() });
                         return out;
                     }
 
