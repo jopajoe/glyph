@@ -88,10 +88,93 @@ def wall_palette(path):
     return [colorsys.hls_to_rgb(h, l, max(s, 0.45)) for h, l, s in pick]
 
 
+# ---- OKLCH: одинаковая L здесь — одинаковая яркость на глаз (для гармоничной светлой палитры) ----
+def _lin(v):
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def _gam(v):
+    return 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055
+
+
+def to_oklch(c):
+    r, g, b = (_lin(v) for v in c)
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+    A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+    B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    import math
+    return L, math.hypot(A, B), math.degrees(math.atan2(B, A)) % 360
+
+
+def oklch(L, C, H):
+    """OKLCH → rgb; не влезает в sRGB — насыщенность ниже, оттенок и яркость те же"""
+    import math
+    for _ in range(40):
+        A, B = C * math.cos(math.radians(H)), C * math.sin(math.radians(H))
+        l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3
+        m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3
+        s = (L - 0.0894841775 * A - 1.2914855480 * B) ** 3
+        rgb_ = (4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
+        if all(-0.001 <= v <= 1.001 for v in rgb_):
+            return tuple(_gam(max(0, min(1, v))) for v in rgb_)
+        C *= 0.92
+    return tuple(_gam(max(0, min(1, v))) for v in rgb_)
+
+
+def wall_hues(path):
+    """оттенки цветных цветов обоев (OKLCH), по порядку — главный первым"""
+    try:
+        raw = open(path).read() if path and not path.startswith("#") else path
+    except OSError:
+        return []
+    out = []
+    for h in re.findall(r"#[0-9a-fA-F]{6}", raw or ""):
+        L, C, H = to_oklch(rgb(h))
+        if C >= 0.03 and 0.08 < L < 0.97:
+            out.append(H)
+    return out
+
+
+def light_theme(cols, hues, prim):
+    """светлая — своя, как у хороших светлых тем: цвета по смыслу (зелёный — зелёный), оттенок — к цветам обоев,
+    у всех шести одна яркость и насыщенность; текст тёмно-серый, фон/серые — чуть в цвет обоев"""
+    slots = {1: 27, 2: 152, 3: 80, 4: 255, 5: 325, 6: 200}   # красный, зелёный, жёлтый, синий, пурпурный, голубой
+    hd = lambda a, b: min(abs(a - b) % 360, 360 - abs(a - b) % 360)
+    for n, base in slots.items():
+        h = base
+        if hues:
+            near = min(hues, key=lambda x: hd(x, base))
+            d = hd(near, base)
+            sgn = 1 if (near - base) % 360 < 180 else -1
+            # близкий цвет обоев — он сам; дальний — тянемся к нему, но слот остаётся собой
+            h = (base + sgn * (d if d <= 25 else min(12, d * 0.2))) % 360
+        lift = 0.06 if 60 <= h <= 120 else 0.0          # жёлтые/салатовые на той же L выглядят грязно — светлее
+        cols["color%d" % n] = oklch(0.56 + lift, 0.15, h)
+        cols["color%d" % (n + 8)] = oklch(0.50 + lift, 0.19, h)
+    ph = to_oklch(prim)[2] if prim and to_oklch(prim)[1] > 0.02 else (hues[0] if hues else 260)
+    tint = 0.012 if hues else 0.004
+    cols["background"] = oklch(0.975, tint, ph)
+    cols["cursor_text_color"] = cols["background"]
+    cols["foreground"] = oklch(0.36, 0.03 if hues else 0.01, ph)
+    cols["cursor"] = cols["foreground"]
+    cols["selection_background"] = oklch(0.88, 0.05 if hues else 0.01, ph)
+    cols["selection_foreground"] = cols["foreground"]
+    cols["color0"] = oklch(0.30, 0.02, ph)
+    cols["color8"] = oklch(0.58, 0.02, ph)
+    cols["color7"] = oklch(0.62, 0.015, ph)    # «белый» на светлом — видимый серый (иначе пропадает)
+    cols["color15"] = oklch(0.54, 0.015, ph)
+    return cols
+
+
 def main():
     path = sys.argv[1]
     text = open(path).read()
-    line = re.compile(r"(?m)^(\s*(color\d+|background|cursor_text_color)\s+)(#[0-9a-fA-F]{6})")
+    line = re.compile(r"(?m)^(\s*(color\d+|background|foreground|cursor_text_color|cursor|selection_background|selection_foreground)\s+)(#[0-9a-fA-F]{6})")
     cols = {m.group(2): rgb(m.group(3)) for m in line.finditer(text)}
     bg = cols.get("background")
     if not bg:
@@ -99,6 +182,11 @@ def main():
     # фон — заметно в цвете обоев (у matugen surface почти белый / чёрный): подмешать основной цвет
     m = re.search(r"(?m)^# glyph-primary (#[0-9a-fA-F]{6})", text)
     prim = rgb(m.group(1)) if m else None
+    if lum(bg) >= 0.5:   # светлая — своя палитра (light_theme): цвета по смыслу; тёмная — как была
+        new = light_theme({}, wall_hues(sys.argv[2] if len(sys.argv) > 2 else ""), prim)
+        text = line.sub(lambda m: m.group(1) + (hexc(new[m.group(2)]) if m.group(2) in new else m.group(3)), text)
+        open(path, "w").write(text)
+        return
     if prim and max(prim) - min(prim) > 0.08:
         k = 0.10 if lum(bg) < 0.5 else 0.14
         bg = tuple(b * (1 - k) + p * k for b, p in zip(bg, prim))
