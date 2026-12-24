@@ -16,7 +16,7 @@ def hls(h):
 
 
 cols = [c.strip() for c in (sys.argv[1] if len(sys.argv) > 1 else "").split(",") if len(c.strip().lstrip("#")) == 6]
-print("\n[config.custom_colors]")
+out = []
 for name, hue, default in SLOTS:
     best, bs = None, 0
     for c in cols:
@@ -28,4 +28,9 @@ for name, hue, default in SLOTS:
         score = chroma * (1 - d / 60)  # сочнее и ближе по оттенку — лучше
         if score > bs:
             best, bs = c, score
-    print('%s = { color = "%s", blend = true }' % (name, best or default))
+    out.append((name, best, default))
+# на обоях нет ни одного цвета (серые, монохромная схема) — стандартные цвета без подгонки: иначе все станут серыми
+blend = "true" if any(b for _, b, _ in out) else "false"
+print("\n[config.custom_colors]")
+for name, best, default in out:
+    print('%s = { color = "%s", blend = %s }' % (name, best or default, blend))

@@ -2,7 +2,7 @@
 """Читаемость цветов терминала после matugen (хук kitty, до kitten themes): каждый ANSI-цвет на фоне
 темы должен читаться — контраст (WCAG) не ниже 4.5 у цветных и белого, 3 у «чёрных». Не хватает —
 яркость сдвигается от фона, оттенок остаётся. Яркие (color9..14) — тот же цвет обоев, но сочнее и на шаг
-контрастнее обычных, чтобы отличались.
+контрастнее обычных, чтобы отличались. Серые обои — стандартные цвета (matugen их обесцветил бы).
   kittyfix.py ~/.config/kitty/themes/Matugen.conf"""
 import colorsys, re, sys
 
@@ -52,6 +52,12 @@ def main():
     if not bg:
         return
     dark_bg = lum(bg) < 0.5
+    # серые обои (схема monochrome): matugen обесцвечивает и цвета терминала — тогда стандартные
+    std = {1: "#e5484d", 2: "#46a758", 3: "#e5c07b", 4: "#3e7be6", 5: "#b65fd6", 6: "#3bbfcf"}
+    chroma = lambda c: max(c) - min(c)
+    if all(chroma(cols.get("color%d" % n, (0, 0, 0))) < 0.06 for n in range(1, 7)):
+        for n, h in std.items():
+            cols["color%d" % n] = rgb(h)
     new = {}
     for n in range(1, 7):                      # цветные: обычные и яркие
         base = cols.get("color%d" % n)
