@@ -90,9 +90,13 @@ Scope {
     }
 
     // ---- приложения ----
+    function nameCmp(a, b) {
+        const x = String(a.name).toLowerCase(), y = String(b.name).toLowerCase();
+        return x < y ? -1 : x > y ? 1 : 0;
+    }
     readonly property var apps: DesktopEntries.applications.values
         .filter(e => e && !e.noDisplay && e.name)
-        .sort((a, b) => a.name.localeCompare(b.name))
+        .sort((a, b) => root.nameCmp(a, b))
 
     // ---- поиск ----
     readonly property string ruKeys: "йцукенгшщзхъфывапролджэячсмитьбю"
@@ -1730,15 +1734,17 @@ Scope {
         const q = raw.toLowerCase();
         const u = usageView;
         const az = root.sortAz;   // apps и так по алфавиту
+        // сортировка в QML не стабильная: при равенстве — по алфавиту явно, иначе порядок плывёт
+        const byName = (a, b) => root.nameCmp(a.e, b.e);
         if (!q) return depsRows("").concat(bindsRows(""), updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
-                           .sort((a, b) => az ? 0 : (u[b.e.id] || 0) - (u[a.e.id] || 0)));
+                           .sort((a, b) => az ? byName(a, b) : ((u[b.e.id] || 0) - (u[a.e.id] || 0)) || byName(a, b)));
         const out = [];
         for (const e of apps) {
             const m = scoreOf(e, q);
             if (m) out.push({ kind: "app", e: e, score: m.score, at: m.at, len: m.len });
         }
         // при равном совпадении — что запускают чаще
-        out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)));
+        out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)) || root.nameCmp(a.e, b.e));
         const dr = dictRows(raw);
         const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(depsRows(raw), bindsRows(raw), fxRows(raw), timerRows(raw), updRows(raw),
                                                                                     colorRows(raw), tzRows(), mediaRows(raw));
