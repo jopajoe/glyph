@@ -59,7 +59,7 @@ def wall_palette(path):
     hls = []
     for c in cs:
         h, l, s = colorsys.rgb_to_hls(*c)
-        if l < 0.92 and (max(c) - min(c) >= 0.12 or (s >= 0.3 and max(c) - min(c) >= 0.025)):   # тёмный, но цветной — тоже цвет
+        if l < 0.92 and (max(c) - min(c) >= 0.12 or (s >= 0.3 and max(c) - min(c) >= 0.05)):   # тёмный, но цветной — тоже цвет (шум в чёрном — нет)
             hls.append((h, l, s))
     if not hls:
         return None

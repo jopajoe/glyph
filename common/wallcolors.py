@@ -199,6 +199,10 @@ def palette(im):
     for c, i in counts:
         r, g, b = pal[3 * i:3 * i + 3]
         h, l, s = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
+        # у почти чёрных/белых HLS-насыщенность врёт: #0b0000 — «100% красный», хотя глазу это чёрный.
+        # Насыщенность глушим реальной разницей каналов (chroma): меньше ~0.25 — цвет блёкнет до серого
+        chroma = (max(r, g, b) - min(r, g, b)) / 255
+        s *= min(1.0, chroma / 0.25)
         cols.append({"hex": "#%02x%02x%02x" % (r, g, b), "share": c / total, "h": h * 360, "l": l, "s": s})
     # оттенок: «заметный» цвет — доля × насыщенность; почти серые и почти чёрные/белые не в счёт
     def score(c):
@@ -218,7 +222,7 @@ def palette(im):
     near_n = col_n = 0
     for r, g, b in (im.get_flattened_data() if hasattr(im, "get_flattened_data") else im.getdata()):
         h2, l2, s2 = colorsys.rgb_to_hls(r / 255, g / 255, b / 255)
-        if s2 * (1 - abs(l2 - 0.5) * 1.6) > 0.06 and max(r, g, b) - min(r, g, b) > 10:
+        if s2 * (1 - abs(l2 - 0.5) * 1.6) > 0.06 and max(r, g, b) - min(r, g, b) > 24:   # шум в чёрном — не цвет
             col_n += 1
             if abs(((h2 * 360 - best["h"] + 540) % 360) - 180) <= 35:
                 near_n += 1
@@ -282,10 +286,14 @@ def screen_frame():
         return None
 
 
+PALV = 2   # версия расчёта палитры: поменялась — кэш живых обоев пересчитывается
+
+
 def live_get(path):
     try:
         with open(LIVE) as f:
-            return json.load(f).get(path)
+            r = json.load(f).get(path)
+        return r if r and r.get("v") == PALV else None   # посчитано старой версией — пересчитать
     except Exception:
         return None
 
@@ -296,7 +304,7 @@ def live_put(path, res):
             d = json.load(f)
     except Exception:
         d = {}
-    d[path] = res
+    d[path] = dict(res, v=PALV)
     if len(d) > 50:   # хватит последних
         d = dict(list(d.items())[-50:])
     os.makedirs(CACHE, exist_ok=True)
@@ -317,14 +325,14 @@ def scan(override):
     try:
         with open(cf) as f:
             c = json.load(f)
-        if c.get("key") == key and "dom" in c:   # старый кэш без долей — пересчитать
+        if c.get("key") == key and c.get("v") == PALV:   # старый кэш без долей — пересчитать
             return c
     except Exception:
         pass
     im = pixels(path)
     if im is None:
         return {"ok": False, "path": path, "error": "cannot read " + os.path.basename(path)}
-    res = {"ok": True, "path": path, **palette(im), "key": key}
+    res = {"ok": True, "path": path, **palette(im), "key": key, "v": PALV}
     os.makedirs(CACHE, exist_ok=True)
     with open(cf, "w") as f:
         json.dump(res, f)
