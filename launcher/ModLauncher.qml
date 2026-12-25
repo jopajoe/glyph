@@ -560,15 +560,20 @@ Scope {
         if (!/^[A-Za-zÀ-žА-Яа-яЁё'’-]+(?: [A-Za-zÀ-žА-Яа-яЁё'’-]+){0,2}$/.test(t)) return "";
         return t;
     }
+    property bool appHit: false          // запрос совпал с приложением — сеть не трогаем
     property var dictRes: null           // { q, d, sl, tl } — последний пришедший ответ
+    property var dictCache: ({})         // уже переведённые слова: второй раз — без запроса
+    property real dictOffUntil: 0        // Google отказал — 10 минут не спрашиваем
     property string dictWant: ""         // что сейчас запрошено
     property int dictSeq: 0
     Timer {   // ждём паузу в наборе, чтобы не слать запрос на каждую букву
         id: dictDelay
-        interval: 250
+        interval: 600
         onTriggered: {
             const q = root.dictWant;
             if (!q || (root.dictRes && root.dictRes.q === q)) return;
+            if (root.dictCache[q]) { root.dictRes = root.dictCache[q]; return; }
+            if (Date.now() < root.dictOffUntil) return;
             const seq = ++root.dictSeq;
             const cyr = /[а-яё]/i.test(q);
             const sl = cyr ? "ru" : "auto", tl = cyr ? "en" : "ru";
@@ -579,7 +584,15 @@ Scope {
                 try { d = x.status === 200 ? JSON.parse(x.responseText) : null; } catch (e) {}
                 // латиница, а Google решил, что это русский (транслит) — переводить некуда, пропускаем
                 const src = d ? String(d[2] || sl) : sl;
+                if (!d && x.status !== 0) root.dictOffUntil = Date.now() + 600000;   // блок/лимит — не долбим
                 root.dictRes = d && src !== tl ? { q: q, d: d, sl: src, tl: tl } : { q: q, d: null, sl: src, tl: tl };
+                if (d) {
+                    const c = Object.assign({}, root.dictCache);
+                    const ks = Object.keys(c);
+                    if (ks.length >= 200) delete c[ks[0]];
+                    c[q] = root.dictRes;
+                    root.dictCache = c;
+                }
             };
             x.open("GET", "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + tl
                    + "&hl=en&dt=t&dt=bd&dt=md&dt=ex&dt=rm&dt=ss&q=" + encodeURIComponent(q));
@@ -1031,7 +1044,7 @@ Scope {
     }
     Timer {   // ждём паузу в наборе
         id: sugDelay
-        interval: 180
+        interval: 400
         onTriggered: {
             const q = root.sugWant;
             if (!q || root.webSug.q === q) return;
@@ -1754,9 +1767,13 @@ Scope {
     onQueryChanged: {
         if (!editing) { cur = query.length; anc = -1; }   // запрос сменился не с клавиатуры — курсор в конец
         jump = true; sel = 0; top = 0; jump = false;
-        dictWant = mode === "" && !aiQuery && !aiStep && Settings.launcher("wiki") !== false && !parseColor(query.trim()) ? dictWord(query) : "";
+        // ищешь приложение (запрос совпал с чьим-то именем) — в сеть не ходим: ни перевода, ни подсказок Google,
+        // ни Википедии. Иначе Google на каждую букву поиска программ считал нас роботом и блокировал IP
+        const ql = query.trim().toLowerCase();
+        appHit = mode === "" && ql !== "" && apps.some(e => scoreOf(e, ql) !== null);
+        dictWant = mode === "" && !appHit && !aiQuery && !aiStep && Settings.launcher("wiki") !== false && !parseColor(query.trim()) ? dictWord(query) : "";
         dictDelay.restart();
-        sugWant = aiQuery || aiStep ? "" : mode === "" ? query.trim() : mode === "web" ? modeQuery : "";
+        sugWant = aiQuery || aiStep ? "" : mode === "" ? (appHit ? "" : query.trim()) : mode === "web" ? modeQuery : "";
         sugDelay.restart();
         cardDelay.restart();
         cardPrefetch.restart();
