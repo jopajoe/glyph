@@ -5497,6 +5497,8 @@ Scope {
                 // анимации: выезжающая шкала, докручивающееся число, "шум" при MUTE
                 Item {
                     id: volText
+                    // у значка микрофона поля в 14-px клетке — на глаз зазор до «Vol» выходил шире соседних
+                    Layout.leftMargin: -2
                     HoverHandler { id: volText_hv }
                     opacity: volText_hv.hovered ? 1 : root.restOp
                     Behavior on opacity { NumberAnimation { duration: 120 } }
@@ -5560,7 +5562,7 @@ Scope {
                     Layout.row: 0; Layout.column: root.col("cava")
                     visible: Settings.bar("cava") && !root.cavaCenter
                     // справа от громкости; рамки-скобки под кавой больше нет — и запаса под неё тоже
-                    readonly property int padL: 0
+                    readonly property int padL: 3   // у «%» нет поля справа — иначе кава липнет к числу
                     readonly property int padR: 0
                     implicitWidth: cavaBox.width + padL + padR
                     implicitHeight: root.barHeight
