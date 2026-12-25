@@ -41,7 +41,7 @@ Scope {
     readonly property color dimColor: "#8a8a8a"
     readonly property real restOp: 0.8    // кнопки бара в покое чуть приглушены, при наведении — полная яркость
     readonly property color warnColor: "#ff7a7a"
-    readonly property string sep: "|"
+    readonly property string sep: ""   // между группами бара — просто зазор пошире (16 px), без «|»
     // тайминги из Fx для inline-компонентов (синглтон из папки в них не резолвится)
     readonly property int fxReveal: Fx.revealMs
     readonly property int fxClose: Fx.closeMs
@@ -4870,9 +4870,10 @@ Scope {
                     if (run) o += "<font color=\"#" + runCol + "\">" + run + "</font>";
                     return o;
                 }
-                // рамка: снизу линия, по бокам короткие засечки вверх (как скобка └──┘)
+                // рамка-скобка └──┘ под кавой — убрана (оставлена выключенной)
                 Item {
                     id: cavaFrame
+                    visible: false
                     readonly property int pad: 4      // отступ от кавы по бокам
                     readonly property int side: 7     // высота боковых засечек
                     readonly property int t: 2        // толщина
@@ -5039,30 +5040,43 @@ Scope {
                 implicitHeight: privRow.implicitHeight
                 implicitWidth: privRow.implicitWidth   // слоты сами анимируют ширину
                 clip: true
-                Row {
+                // пиксельные значки 7×7 столбиком (микрофон / камера / экран): горящие стоят друг над другом,
+                // новый раздвигает место и проявляется, ушедший схлопывается
+                Column {
                     id: privRow
                     anchors.verticalCenter: parent.verticalCenter
-                    // три постоянных слота: значок раздвигает место и проявляется из шума, уходя — рассыпается и схлопывается
+                    readonly property int px: Math.max(1, Math.floor((root.barHeight - 4) / 25))   // три значка влезают в высоту бара
                     Repeater {
-                        // кружки как в macOS: микрофон — оранжевый, камера — зелёный, экран — фиолетовый
-                        model: ["#ff9f0a", "#30d158", "#bf5af2"]
+                        model: [
+                            ["..XXX..", "..XXX..", "..XXX..", "X.XXX.X", "X.....X", ".XXXXX.", "...X..."],   // микрофон
+                            [".......", "XXXXX..", "X...XX.", "X...X.X", "X...XX.", "XXXXX..", "......."],   // камера
+                            ["XXXXXXX", "X.....X", "X.....X", "X.....X", "XXXXXXX", "...X...", "..XXX.."]    // экран
+                        ]
                         Item {
                             id: pi
-                            required property string modelData
+                            required property var modelData
                             required property int index
                             readonly property bool on: [root.priv.mic, root.priv.cam, root.priv.screen][index].length > 0
-                            property real g: on ? 1 : 0          // место в ряду: раздвигается / схлопывается
+                            property real g: on ? 1 : 0
                             Behavior on g { NumberAnimation { duration: pi.on ? 260 : Fx.closeMs; easing.type: pi.on ? Easing.OutCubic : Fx.closeEasing } }
-                            readonly property int d: 8
-                            width: (d + 6) * g
-                            height: d
-                            anchors.verticalCenter: parent.verticalCenter
-                            Rectangle {
-                                anchors.centerIn: parent
-                                width: pi.d; height: pi.d; radius: pi.d / 2
-                                color: bar.keepCol(pi.modelData, pi)
-                                scale: pi.on ? 1 : 0
-                                Behavior on scale { NumberAnimation { duration: pi.on ? 320 : Fx.closeMs; easing.type: pi.on ? Easing.OutBack : Easing.InCubic } }
+                            readonly property int sz: 7 * privRow.px
+                            width: sz * Math.min(1, g * 3)
+                            height: (sz + (index < 2 ? 2 : 0)) * g
+                            clip: true
+                            Canvas {
+                                id: pc
+                                width: pi.sz; height: pi.sz
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.verticalCenter: parent.verticalCenter
+                                opacity: Math.min(1, pi.g * 1.5)
+                                readonly property color col: bar.keepCol(root.fgColor, pi)
+                                onColChanged: requestPaint()
+                                onPaint: {
+                                    const c = getContext("2d"), k = privRow.px;
+                                    c.reset(); c.fillStyle = col;
+                                    for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++)
+                                        if (pi.modelData[y][x] === "X") c.fillRect(x * k, y * k, k, k);
+                                }
                             }
                         }
                     }
