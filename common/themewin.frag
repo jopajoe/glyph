@@ -16,6 +16,11 @@ layout(std140, binding = 0) uniform buf {
     float itemH;
     float screenW;   // ширина экрана
     float band;      // ширина глитч-полосы, px
+    float bgD;       // с какой плотностью фон нарисован на время перехода; 0 — фон не трогаем
+    float bgFrom;    // какой плотности он должен быть до волны …
+    float bgTo;      // … и за ней
+    vec4 tintFrom;   // цвет фона до волны и за ней (тёмная сторона пары, как рисует QML)
+    vec4 tintTo;
 };
 layout(binding = 1) uniform sampler2D source;
 
@@ -53,6 +58,16 @@ vec4 invertLum(vec4 c) {
     return vec4(clamp(hsl2rgb(hsl), 0.0, 1.0) * c.a, c.a);
 }
 
+// Фон окна на время перехода нарисован чёрным с плотностью bgD. Меняем его на фон с плотностью a и цветом
+// tint; всё, что лежит поверх (текст, рамки, картинки), остаётся как было.
+vec4 rebg(vec4 c, float a, vec3 tint) {
+    float cov = c.a >= bgD ? (1.0 - c.a) / (1.0 - bgD)     // сколько фона видно из-под содержимого
+                           : c.a / bgD;                    // край окна или окно ещё проявляется
+    float top = max(0.0, (c.a - bgD) / (1.0 - bgD));
+    float o = top + a * cov;
+    return vec4(min(c.rgb + tint * a * cov, vec3(o)), o);
+}
+
 void main() {
     vec2 px = qt_TexCoord0 * vec2(itemW, itemH);
     vec2 g = vec2(itemX + px.x, px.y);                    // глобальные px (окна у верха экрана)
@@ -66,6 +81,7 @@ void main() {
     float rad = t * cell * 0.75;                           // 0.75 клетки — точки сливаются
     float painted = step(length(r - rc), rad);
     vec4 c = texture(source, qt_TexCoord0);
+    if (bgD > 0.0) c = rebg(c, mix(bgFrom, bgTo, painted), mix(tintFrom.rgb, tintTo.rgb, painted));
     float inv = mix(fromL, toL, painted);
     vec4 o = inv > 0.5 ? invertLum(c) : c;
     fragColor = o * qt_Opacity;

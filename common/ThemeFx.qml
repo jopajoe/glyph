@@ -20,5 +20,13 @@ ShaderEffect {
     property bool ownBg: false             // фон окна рисует шейдер (без keep-картинки)
     property color bgRgb: "black"          // цвет фона (оттенок бара), непрозрачный
     property rect keepRect: Qt.rect(0, 0, 0, 0)
-    fragmentShader: Qt.resolvedUrl(keep || ownBg ? "themefxtint.frag.qsb" : "themefx.frag.qsb")
+    // чем нарисован фон окна: "win" — Theme.bg(), "bar" — Theme.bgBar(), "" — своим цветом (не трогать).
+    // Во время перехода у каждой стороны волны своя плотность и свой оттенок (themewin.frag)
+    property string bgKind: "win"
+    readonly property real bgD: Theme.wiping && bgKind !== "" ? Theme.wipeDens(bgKind) : 0
+    readonly property real bgFrom: Theme.alphaAt(bgKind, Theme.fromL)
+    readonly property real bgTo: Theme.alphaAt(bgKind, Theme.toL)
+    readonly property color tintFrom: Theme.tintRgbAt(bgKind, Theme.fromL)
+    readonly property color tintTo: Theme.tintRgbAt(bgKind, Theme.toL)
+    fragmentShader: Qt.resolvedUrl(keep || ownBg ? "themefxtint.frag.qsb" : "themewin.frag.qsb")
 }

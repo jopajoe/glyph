@@ -108,7 +108,7 @@ ShellRoot {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-sharepicker"
         // тема (common/Theme.qml): шейдер на всё окно; превью экранов/окон остаются в родных цветах (ThemeKeep)
-        Component { id: winFx; ThemeFx { itemX: 0; screenW: win.width } }
+        Component { id: winFx; ThemeFx { bgKind: ""; itemX: 0; screenW: win.width } }
         Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
         Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
         WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive

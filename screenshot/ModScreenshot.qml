@@ -122,7 +122,7 @@ Scope {
                 id: recBox
                 // тема: перекрашиваем только панель, застывший кадр экрана не трогаем
                 layer.enabled: Theme.fxActive
-                layer.effect: ThemeFx { itemX: recBox.x; screenW: recWin.width }
+                layer.effect: ThemeFx { bgKind: ""; itemX: recBox.x; screenW: recWin.width }
                 readonly property bool above: recWin.fy >= height + 6
                 x: Math.max(0, recWin.fx - 2)
                 y: above ? recWin.fy - height - 4 : recWin.fy + recWin.g.h + 4
@@ -479,7 +479,7 @@ Scope {
                 id: tag
                 // тема: перекрашиваем только панель, застывший кадр экрана не трогаем
                 layer.enabled: Theme.fxActive
-                layer.effect: ThemeFx { itemX: tag.x; screenW: win.width }
+                layer.effect: ThemeFx { bgKind: ""; itemX: tag.x; screenW: win.width }
                 visible: sel.visible
                 property string full: (win.selName ? win.selName + "  " : "") + Math.round(sel.width) + " x " + Math.round(sel.height)
                 property real p: 1
@@ -506,7 +506,7 @@ Scope {
                 id: toolbar
                 // тема: перекрашиваем только панель, застывший кадр экрана не трогаем
                 layer.enabled: Theme.fxActive
-                layer.effect: ThemeFx { itemX: toolbar.x; screenW: win.width }
+                layer.effect: ThemeFx { bgKind: ""; itemX: toolbar.x; screenW: win.width }
                 visible: win.editing && !root.busy
                 width: toolRow.implicitWidth + 12
                 height: toolRow.implicitHeight + 8
@@ -572,7 +572,7 @@ Scope {
                 id: coordTag
                 // тема: перекрашиваем только панель, застывший кадр экрана не трогаем
                 layer.enabled: Theme.fxActive
-                layer.effect: ThemeFx { itemX: coordTag.x; screenW: win.width }
+                layer.effect: ThemeFx { bgKind: ""; itemX: coordTag.x; screenW: win.width }
                 visible: win.mx >= 0 && !root.busy && !win.editing
                 x: Math.min(win.mx + 14, win.width - implicitWidth - 4)
                 y: Math.min(win.my + 14, win.height - implicitHeight - 4)
@@ -586,7 +586,7 @@ Scope {
                 id: hintBox
                 // тема: перекрашиваем только панель, застывший кадр экрана не трогаем
                 layer.enabled: Theme.fxActive
-                layer.effect: ThemeFx { itemX: hintBox.x; screenW: win.width }
+                layer.effect: ThemeFx { bgKind: ""; itemX: hintBox.x; screenW: win.width }
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 40

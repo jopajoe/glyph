@@ -4,7 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 
-// Светлая/тёмная тема по времени суток + живой переход (шейдер themefx.frag).
+// Светлая/тёмная тема по времени суток + живой переход (шейдер themewin.frag).
 // Светлая = "инверсия яркости" тёмной палитры: оттенки сохраняются.
 // Режим общий для всех qs-процессов: хранится в файле ~/.local/state/qs-theme.
 Singleton {
@@ -117,22 +117,35 @@ Singleton {
         return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
-    // плотность фона бара в теме L (0 тёмная, 1 светлая) — по её собственным настройкам. Во время перехода
-    // шейдер бара берёт свою для каждой стороны волны: тёмная часть остаётся прозрачной, светлая сразу плотная
-    function barAlphaAt(L) {
-        const f = key => Settings.fx(L > 0.5 ? key + "Light" : key);
-        const v = Number(f("barOpacity"));
+    // плотность фона (kind: "bar" — бар, иначе окна) в теме L (0 тёмная, 1 светлая) — по её собственным настройкам.
+    // Во время перехода шейдер берёт свою для каждой стороны волны: тёмная часть остаётся прозрачной, светлая сразу плотная
+    readonly property bool wiping: wipeAnim.running
+    property real fromAutoBar: 0      // авто-плотность старой темы на момент переключения: живая уже меряется под новую
+    property real fromAutoWin: 0
+    function alphaAt(kind, L) {
+        const bar = kind === "bar", f = key => Settings.fx(L > 0.5 ? key + "Light" : key);
+        const v = Number(f(bar ? "barOpacity" : "winOpacity"));
         let base = isFinite(v) ? v : 0.6;
         if (f("opacityMode") !== "manual") {
-            const mx = Number(f("autoMax"));
-            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, autoBar));
+            const mx = Number(f("autoMax")), old = wiping && L !== toL;
+            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, bar ? (old ? fromAutoBar : autoBar) : (old ? fromAutoWin : autoWin)));
         }
         const a = Math.max(0, Math.min(1, base));
         return a + (1 - a) * 0.55 * L;
     }
-    // окна: тот же mix, но в цвете оттенка окон
-    function bg(alpha) { const a = mix(dens("winOpacity", alpha)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a); }
+    function barAlphaAt(L) { return alphaAt("bar", L); }
+    // с какой плотностью рисовать фон, пока идёт переход: меньшая из двух (по сплошному фону не понять, где текст,
+    // а где фон), кратно 1/255 — чтобы шейдер узнал её точно
+    function wipeDens(kind) {
+        return Math.round(Math.max(0.1, Math.min(0.8, alphaAt(kind, fromL), alphaAt(kind, toL))) * 255) / 255;
+    }
+    // окна: тот же mix, но в цвете оттенка окон; во время перехода — чёрный, остальное делает themewin.frag
+    function bg(alpha) {
+        if (wiping) return Qt.rgba(0, 0, 0, wipeDens("win"));
+        const a = mix(dens("winOpacity", alpha)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a);
+    }
     function bgBar(alpha) {
+        if (wiping) return Qt.rgba(0, 0, 0, wipeDens("bar"));
         const a = mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)).a, t = barTintRgb;
         return Qt.rgba(t.r, t.g, t.b, a);
     }
@@ -145,7 +158,8 @@ Singleton {
     // Поэтому светлый цвет заранее выворачиваем обратно: в своей теме он выходит ровно таким, как выбран,
     // в другой теме — его пара того же оттенка (пастельный голубой <-> тёмно-синий).
     readonly property var tintHues: ({ red: 0, orange: 25, yellow: 50, green: 130, teal: 175, blue: 215, violet: 270, pink: 320 })
-    function tintOf(p) {
+    function tintOf(p, L0) {
+        const lt = L0 > 0.5, fxT = key => Settings.fx(lt ? key + "Light" : key);
         // тинт свой у тёмной и светлой темы (ключи светлой — с суффиксом Light)
         const num = (k, d) => { const v = Number(fxT(p + k)); return isFinite(v) ? v : d; };
         const t = String(fxT(p + "Tint"));
@@ -155,7 +169,6 @@ Singleton {
                   : tintHues[t] !== undefined ? tintHues[t] : -1;
         const on = hue >= 0;
         // яркость — своя у тёмной и светлой (…TintL / …TintLLight) и всегда на стороне текущей темы
-        const lt = toL > 0.5;
         const pos0 = Math.max(0, Math.min(1, num("TintL", lt ? 0.75 : 0.25)));
         const pos = fromWall ? pos0 : lt ? Math.max(0.5, pos0) : Math.min(0.45, pos0);
         const sp = Math.max(0, Math.min(1, num("TintSat", 0.75)));
@@ -245,8 +258,12 @@ Singleton {
     Process { id: matugenOff; command: ["sh", Quickshell.shellDir + "/matugen/glyph-matugen.sh", "off"] }
     Process { id: matugenProc; environment: ({ GLYPH_MATUGEN: theme.matugenTargets, GLYPH_PALETTE: theme.wallPalette }); stderr: StdioCollector { onStreamFinished: if (text.trim()) console.warn("matugen:", text.trim().slice(0, 300)) } }
 
-    readonly property var barTint: tintOf("bar")
-    readonly property var winTint: String(fxT("winTint")) === "same as bar" ? barTint : tintOf("win")
+    function tintAt(kind, L) {
+        return kind === "bar" || String(Settings.fx(L > 0.5 ? "winTintLight" : "winTint")) === "same as bar" ? tintOf("bar", L) : tintOf("win", L);
+    }
+    function tintRgbAt(kind, L) { return tintAt(kind, L).rgb; }
+    readonly property var barTint: tintAt("bar", toL)
+    readonly property var winTint: tintAt("win", toL)
     readonly property bool barTinted: barTint.on
     readonly property bool barTintLight: barTint.light
     readonly property color barTintRgb: barTint.rgb
@@ -418,6 +435,7 @@ Singleton {
         if (!ready) return;
         const t = wantLight ? 1 : 0;
         if (t === toL && !wipeAnim.running) return;
+        fromAutoBar = autoBar; fromAutoWin = autoWin;
         fromL = toL; toL = t;
         wipeAnim.restart();
     }
