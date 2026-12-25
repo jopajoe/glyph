@@ -43,7 +43,7 @@ Scope {
     readonly property color warnColor: "#ff7a7a"
     // разделитель между группами (Settings > bar > separator); none — без знака, только зазор
     readonly property string sep: { const v = Settings.get("bar", "separator"); return !v || v === "none" ? "" : String(v); }
-    readonly property int sepGap: sep ? 16 : 12   // без знака — зазор чуть шире, чем внутри группы (10)
+    readonly property int sepGap: sep ? 16 : 10   // без знака — такой же зазор, как внутри группы
     // тайминги из Fx для inline-компонентов (синглтон из папки в них не резолвится)
     readonly property int fxReveal: Fx.revealMs
     readonly property int fxClose: Fx.closeMs
