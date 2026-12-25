@@ -4610,7 +4610,7 @@ Scope {
                                             required property bool dying
                                             property real g: 0      // ширина
                                             property real r: 0      // 0 шум -> 1 значок
-                                            readonly property real fullW: 6 + aiGlyph.implicitWidth + (count > 1 ? aiCount.implicitWidth : 0)
+                                            readonly property real fullW: 6 + aiGlyph.implicitWidth + (count > 1 ? aiCount.implicitWidth + 1 : 0)
                                             width: fullW * g
                                             // переезд при перестановке окон: значок едет со старого места на новое по дуге —
                                             // кто вправо, тот поверх (вверх), кто влево — понизу, как перекладывают карты
@@ -4658,15 +4658,14 @@ Scope {
                                                 font.pixelSize: 15
                                                 renderType: Text.NativeRendering
                                             }
-                                            BarText {   // несколько окон одного приложения
+                                            PixNum {   // несколько окон одного приложения: пиксельные цифры 3×5 (bar/PixNum.qml)
                                                 id: aiCount
                                                 visible: ai.count > 1 && ai.r >= 1
-                                                x: aiGlyph.x + aiGlyph.implicitWidth
-                                                y: 1
-                                                text: ai.count
-                                                font.pixelSize: 12
-                                                color: wr.col
-                                                opacity: 0.75
+                                                x: aiGlyph.x + aiGlyph.implicitWidth + 1
+                                                y: 3
+                                                value: ai.count
+                                                col: wr.col
+                                                opacity: 0.85
                                             }
                                             Rectangle {   // окно в фокусе: черта под значком
                                                 x: 6
