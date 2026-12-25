@@ -745,7 +745,7 @@ Scope {
              + "\n[smoothing]\nnoise_reduction = " + cavaNum("noise", 0, 100)
              + "\nmonstercat = " + (Settings.get("cava", "monstercat") === true ? 1 : 0) + "\n";
     }
-    FileView { id: cavaCfg; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glyph-cava.conf" }
+    FileView { id: cavaCfg; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/glyph-cava.conf"; printErrors: false }   // при первом запуске файла ещё нет — его пишем мы
     onCavaConfChanged: cavaApply.restart()
     Timer {   // пишем конфиг и (пере)запускаем cava; при перетаскивании ползунка — не на каждый шаг
         id: cavaApply
