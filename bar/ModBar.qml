@@ -5514,10 +5514,9 @@ Scope {
                     id: cavaSlot
                     Layout.row: 0; Layout.column: root.col("cava")
                     visible: Settings.bar("cava") && !root.cavaCenter
-                    // справа от громкости; рамка cava выступает на 4 px — отступы с её учётом
-                    // рамка cava выступает на 4 px с каждой стороны — слот её включает
-                    readonly property int padL: 4
-                    readonly property int padR: 4
+                    // справа от громкости; рамки-скобки под кавой больше нет — и запаса под неё тоже
+                    readonly property int padL: 0
+                    readonly property int padR: 0
                     implicitWidth: cavaBox.width + padL + padR
                     implicitHeight: root.barHeight
                 }
