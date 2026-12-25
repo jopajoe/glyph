@@ -235,7 +235,7 @@ Scope {
         const a = String(tl.address || "");
         return a.startsWith("0x") ? a : "0x" + a;
     }
-    // где окна стоят на экране: { "0xaddr": [floating, x, y] } — из lastIpcObject (hyprctl clients).
+    // где окна стоят на экране: { "0xaddr": [floating, x, y, воркспейс] } — из lastIpcObject (hyprctl clients).
     // Перестановку колонок в скроллинге (swapcol) Hyprland событием не сообщает, поэтому раз в 0.5 с
     // перечитываем окна через сокет Hyprland (без запуска процесса); после событий окон — сразу
     property var winPos: ({})
@@ -243,7 +243,7 @@ Scope {
         const m = {};
         for (const tl of Hyprland.toplevels.values) {
             const o = tl.lastIpcObject;
-            if (o && o.at) m[tlAddr(tl)] = [o.floating ? 1 : 0, o.at[0], o.at[1]];
+            if (o && o.at) m[tlAddr(tl)] = [o.floating ? 1 : 0, o.at[0], o.at[1], o.workspace ? o.workspace.id : 0];
         }
         if (JSON.stringify(m) !== JSON.stringify(winPos)) winPos = m;
     }
@@ -254,17 +254,20 @@ Scope {
     Connections {
         target: Hyprland
         function onRawEvent(event) {
+            // новое окно или переезд на другой воркспейс: значок ждёт, пока станет известно место, — спрашиваем сразу
+            if (/^(openwindow|movewindow)/.test(event.name)) root.winPosRefresh();
             if (/^(openwindow|closewindow|movewindow|changefloatingmode|activewindowv2|workspace|fullscreen)/.test(event.name)) winPosSoon.restart();
         }
     }
     // приложения воркспейса слева направо, как окна стоят в скроллинге (плавающие — в конце):
-    // [{ key, glyph, count, focused, addrs }]; у приложения с несколькими окнами место — по самому левому
+    // [{ key, glyph, count, focused, addrs }]; у приложения с несколькими окнами место — по самому левому.
+    // Окно, чьё место на этом воркспейсе ещё не известно, пропускаем: иначе значок сначала встал бы в конец,
+    // а через миг переезжал, как будто окна поменялись местами
     function wsApps(wsId) {
         const act = Hyprland.activeToplevel;
         const out = [], idx = {}, pos = winPos;
-        const far = [1, 1e9, 1e9];
-        const at = tl => pos[tlAddr(tl)] || far;
-        const tls = Hyprland.toplevels.values.filter(tl => tl.workspace && tl.workspace.id === wsId)
+        const at = tl => pos[tlAddr(tl)];
+        const tls = Hyprland.toplevels.values.filter(tl => tl.workspace && tl.workspace.id === wsId && at(tl) && at(tl)[3] === wsId)
             .sort((a, b) => { const p = at(a), q = at(b); return (p[0] - q[0]) || (p[1] - q[1]) || (p[2] - q[2]); });
         for (const tl of tls) {
             const name = stName(tl) || "?";
@@ -4527,6 +4530,8 @@ Scope {
                             ListModel { id: appModel }
                             readonly property var apps: root.wsApps(wsId)
                             property real movedAt: 0     // когда значки переставили: их сдвиг в Row — переезд, а не рост соседа
+                            property bool swapped: true  // поменялись местами старые значки (дуга) или встал на место новый (просто сдвиг)
+                            property var born: ({})      // когда значок появился
                             onAppsChanged: syncApps()
                             function syncApps() {
                                 const want = {};
@@ -4541,11 +4546,23 @@ Scope {
                                     if (e.addrs !== w.addrs) appModel.setProperty(i, "addrs", w.addrs);
                                     delete want[e.key];
                                 }
-                                for (const k in want) {
-                                    const a = want[k];
-                                    appModel.insert(Math.min(a.order, appModel.count),
+                                // новый значок — сразу за своим левым соседом: остальные раздвигаются, а не меняются местами
+                                const now = Date.now(), find = key => {
+                                    for (let i = 0; i < appModel.count; i++)
+                                        if (appModel.get(i).key === key && !appModel.get(i).dying) return i;
+                                    return -1;
+                                };
+                                apps.forEach((a, i) => {
+                                    if (!want[a.key]) return;
+                                    ws.born[a.key] = now;
+                                    appModel.insert(i > 0 ? find(apps[i - 1].key) + 1 : 0,
                                         { key: a.key, glyph: a.glyph, count: a.count, focused: a.focused, addrs: a.addrs, dying: false });
-                                }
+                                });
+                                // только что появившиеся не в счёт: поменялся ли порядок у остальных
+                                const old = key => now - (ws.born[key] || 0) > 600;
+                                const was = [];
+                                for (let i = 0; i < appModel.count; i++) { const e = appModel.get(i); if (!e.dying && old(e.key)) was.push(e.key); }
+                                const swap = was.join() !== apps.filter(a => old(a.key)).map(a => a.key).join();
                                 // порядок как в скроллинге: окна переставили — значки встают так же (рассыпающиеся не трогаем)
                                 let pos = 0;
                                 for (const a of apps) {
@@ -4554,7 +4571,7 @@ Scope {
                                     for (let i = pos; i < appModel.count; i++)
                                         if (appModel.get(i).key === a.key && !appModel.get(i).dying) { j = i; break; }
                                     if (j < 0) continue;
-                                    if (j !== pos) { ws.movedAt = Date.now(); appModel.move(j, pos, 1); }
+                                    if (j !== pos) { ws.movedAt = now; ws.swapped = swap; appModel.move(j, pos, 1); }
                                     pos++;
                                 }
                             }
@@ -4624,7 +4641,7 @@ Scope {
                                             onXChanged: {
                                                 if (Date.now() - wr.w.movedAt < 250 && Math.abs(x - lastX) > 1 && g >= 1) {
                                                     off += lastX - x;
-                                                    dir = x > lastX ? -1 : 1;
+                                                    dir = !wr.w.swapped ? 0 : x > lastX ? -1 : 1;
                                                     moveAnim.restart();
                                                 }
                                                 lastX = x;
