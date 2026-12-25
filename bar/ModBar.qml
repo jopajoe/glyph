@@ -5042,43 +5042,53 @@ Scope {
                 implicitHeight: privRow.implicitHeight
                 implicitWidth: privRow.implicitWidth   // слоты сами анимируют ширину
                 clip: true
-                // пиксельные значки 7×7 столбиком (микрофон / камера / экран): горящие стоят друг над другом,
-                // новый раздвигает место и проявляется, ушедший схлопывается
-                Column {
+                // пиксельные значки 7×7 (микрофон / камера / экран): один — посередине, два — столбиком,
+                // три — треугольником (один сверху, два снизу); значки плавно переезжают, ушедший гаснет
+                Item {
                     id: privRow
                     anchors.verticalCenter: parent.verticalCenter
-                    readonly property int px: Math.max(1, Math.floor((root.barHeight - 4) / 25))   // три значка влезают в высоту бара
+                    readonly property int px: Math.max(1, Math.floor((root.barHeight - 4) / 16))
+                    readonly property int sz: 7 * px
+                    readonly property int gap: 2
+                    readonly property var ons: [root.priv.mic.length > 0, root.priv.cam.length > 0, root.priv.screen.length > 0]
+                    readonly property var lit: [0, 1, 2].filter(i => ons[i])
+                    readonly property int n: lit.length
+                    // место под значок с номером r (среди горящих) при n горящих
+                    function slot(r) {
+                        if (n === 3) return r === 0 ? Qt.point(Math.round((sz + gap) / 2), 0) : Qt.point((r - 1) * (sz + gap), sz + gap);
+                        if (n === 2) return Qt.point(0, r * (sz + gap));
+                        return Qt.point(0, 0);
+                    }
+                    property real w: n === 0 ? 0 : n === 3 ? 2 * sz + gap : sz
+                    Behavior on w { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                    implicitWidth: w
+                    implicitHeight: n >= 2 ? 2 * sz + gap : sz
+                    width: w; height: implicitHeight
                     Repeater {
                         model: [
                             ["..XXX..", "..XXX..", "..XXX..", "X.XXX.X", "X.....X", ".XXXXX.", "...X..."],   // микрофон
                             [".......", "XXXXX..", "X...XX.", "X...X.X", "X...XX.", "XXXXX..", "......."],   // камера
                             ["XXXXXXX", "X.....X", "X.....X", "X.....X", "XXXXXXX", "...X...", "..XXX.."]    // экран
                         ]
-                        Item {
-                            id: pi
+                        Canvas {
+                            id: pc
                             required property var modelData
                             required property int index
-                            readonly property bool on: [root.priv.mic, root.priv.cam, root.priv.screen][index].length > 0
-                            property real g: on ? 1 : 0
-                            Behavior on g { NumberAnimation { duration: pi.on ? 260 : Fx.closeMs; easing.type: pi.on ? Easing.OutCubic : Fx.closeEasing } }
-                            readonly property int sz: 7 * privRow.px
-                            width: sz * Math.min(1, g * 3)
-                            height: (sz + (index < 2 ? 2 : 0)) * g
-                            clip: true
-                            Canvas {
-                                id: pc
-                                width: pi.sz; height: pi.sz
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.verticalCenter: parent.verticalCenter
-                                opacity: Math.min(1, pi.g * 1.5)
-                                readonly property color col: bar.keepCol(root.fgColor, pi)
-                                onColChanged: requestPaint()
-                                onPaint: {
-                                    const c = getContext("2d"), k = privRow.px;
-                                    c.reset(); c.fillStyle = col;
-                                    for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++)
-                                        if (pi.modelData[y][x] === "X") c.fillRect(x * k, y * k, k, k);
-                                }
+                            readonly property bool on: privRow.ons[index]
+                            readonly property point at: privRow.slot(Math.max(0, privRow.lit.indexOf(index)))
+                            width: privRow.sz; height: privRow.sz
+                            x: at.x; y: at.y
+                            Behavior on x { enabled: pc.on; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                            Behavior on y { enabled: pc.on; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                            opacity: on ? 1 : 0
+                            Behavior on opacity { NumberAnimation { duration: pc.on ? 260 : Fx.closeMs } }
+                            readonly property color col: bar.keepCol(root.fgColor, pc)
+                            onColChanged: requestPaint()
+                            onPaint: {
+                                const c = getContext("2d"), k = privRow.px;
+                                c.reset(); c.fillStyle = col;
+                                for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++)
+                                    if (modelData[y][x] === "X") c.fillRect(x * k, y * k, k, k);
                             }
                         }
                     }
