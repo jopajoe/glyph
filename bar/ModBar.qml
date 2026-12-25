@@ -5085,14 +5085,60 @@ Scope {
                             Behavior on y { enabled: pc.on; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                             opacity: on ? 1 : 0
                             Behavior on opacity { NumberAnimation { duration: pc.on ? 260 : Fx.closeMs } }
+                            // крупные (один значок): контур в 1 px, ножки / основания по 2 px — как у монитора
+                            readonly property var big: index === 0 ? [
+                                ".....XXXX.....",
+                                "....X....X....",
+                                "....X....X....",
+                                "....X....X....",
+                                "..X.X....X.X..",
+                                "..X.X....X.X..",
+                                "..X..XXXX..X..",
+                                "...X......X...",
+                                "....XXXXXX....",
+                                "......XX......",
+                                "......XX......",
+                                "...XXXXXXXX...",
+                                "...XXXXXXXX...",
+                                ".............."] : index === 1 ? [
+                                "..............",
+                                "..............",
+                                "..............",
+                                ".XXXXXXXXX....",
+                                ".X.......X..XX",
+                                ".X.......X.X.X",
+                                ".X.......XX..X",
+                                ".X.......XX..X",
+                                ".X.......X.X.X",
+                                ".X.......X..XX",
+                                ".XXXXXXXXX....",
+                                "..............",
+                                "..............",
+                                ".............."] : index === 2 ? [
+                                "..............",
+                                ".XXXXXXXXXXXX.",
+                                ".X..........X.",
+                                ".X..........X.",
+                                ".X..........X.",
+                                ".X..........X.",
+                                ".X..........X.",
+                                ".X..........X.",
+                                ".XXXXXXXXXXXX.",
+                                "......XX......",
+                                "......XX......",
+                                "...XXXXXXXX...",
+                                "...XXXXXXXX...",
+                                ".............."] : null
+                            readonly property var bmp: privRow.n === 1 && big ? big : modelData
+                            onBmpChanged: requestPaint()
                             readonly property color col: bar.keepCol(root.fgColor, pc)
                             onColChanged: requestPaint()
                             onWidthChanged: requestPaint()
                             onPaint: {
-                                const c = getContext("2d"), k = privRow.px;
+                                const c = getContext("2d"), m = bmp.length, k = privRow.sz / m;
                                 c.reset(); c.fillStyle = col;
-                                for (let y = 0; y < 7; y++) for (let x = 0; x < 7; x++)
-                                    if (modelData[y][x] === "X") c.fillRect(x * k, y * k, k, k);
+                                for (let y = 0; y < m; y++) for (let x = 0; x < m; x++)
+                                    if (bmp[y][x] === "X") c.fillRect(x * k, y * k, k, k);
                             }
                         }
                     }
@@ -5625,10 +5671,11 @@ Scope {
                         }
                     }
 
+                    // промежутки по 6 px — внутри элементов (spacing 0): иначе зазор у ящика появляется рывком
                     Row {
                         id: trayRow
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
+                        spacing: 0
 
                         // кнопка ящика: [+N] / [-]
                         BarText {
@@ -5638,6 +5685,10 @@ Scope {
                             property real p: 1
                             NumberAnimation { id: toggleFx; target: trayToggle; property: "p"; from: 0; to: 1; duration: 260 }
                             text: root.scramble(trayBox.open ? "[-]" : "[+" + trayBox.hiddenItems.length + "]", p)
+                            // ширина как у «[+N]»: при смене на «[-]» бар не прыгает на символ
+                            BarText { id: toggleProbe; visible: false; text: "[+" + trayBox.hiddenItems.length + "]" }
+                            width: toggleProbe.implicitWidth
+                            horizontalAlignment: Text.AlignHCenter
                             color: toggleMa.containsMouse ? root.fgColor : root.dimColor
                             MouseArea {
                                 id: toggleMa
@@ -5653,7 +5704,8 @@ Scope {
                         Item {
                             id: drawer
                             visible: width > 0.5
-                            width: drawerRow.implicitWidth * trayBox.openP
+                            // целые пиксели: дробная ширина двигала весь бар левее трея на полпикселя каждый кадр
+                            width: Math.round((drawerRow.implicitWidth + 6) * trayBox.openP)
                             height: 18
                             clip: true
                             Row {
@@ -5679,7 +5731,13 @@ Scope {
 
                         Repeater {
                             model: ScriptModel { values: trayBox.pinnedItems }
-                            TrayIcon {}
+                            Item {
+                                required property var modelData
+                                required property int index
+                                readonly property int lead: index > 0 || trayToggle.visible ? 6 : 0
+                                width: lead + 18; height: 18
+                                TrayIcon { x: parent.lead; modelData: parent.modelData }
+                            }
                         }
                     }
                 }
