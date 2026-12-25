@@ -57,7 +57,7 @@ Scope {
     Timer {
         id: hideTimer
         interval: root.hideAfter
-        onTriggered: root.shown = false
+        onTriggered: if (volHit.dragging) restart(); else root.shown = false   // шкалу держат мышкой — не прячем
     }
 
     function poke() {
@@ -95,13 +95,13 @@ Scope {
     readonly property real bumpMax: win.pad - 2
     function atWall(dir) { return dir > 0 ? volume >= 0.995 : volume <= 0.005; }
     function nudge(dir) {
-        if (!atWall(dir) || root.muted) return;
+        if (!atWall(dir)) return;
         if (Date.now() - volChangedAt < 150) return;   // этот шаг только что довёл до края — это ещё не упор
         bump(dir);
     }
     function bump(dir) {
         if (!armed) return;
-        if (dir !== bumpDir) { bumpIn.stop(); bumpBack.stop(); bumpX = 0; bumpT = 0; bumpK = 0; bumpDir = dir; }
+        bumpTurn(dir);
         poke();
         bumpBack.stop();
         // резинка: чем дальше растянута, тем меньше поддаётся
@@ -109,7 +109,27 @@ Scope {
         bumpIn.restart();
         bumpRelease.restart();   // пока щелчки идут (колесо, повтор клавиши) — держим
     }
-    Timer { id: bumpRelease; interval: 170; onTriggered: { root.bumpT = 0; bumpBack.restart(); } }
+    function bumpTurn(dir) {
+        if (dir === bumpDir) return;
+        bumpIn.stop(); bumpBack.stop();
+        bumpX = 0; bumpT = 0; bumpK = 0; bumpDir = dir;
+    }
+    // шкалу тянут мышкой за край: стенка едет за курсором (px — насколько он ушёл за край), чем дальше, тем туже;
+    // держат — стоит растянутой, отпустили — letGo()
+    function pull(dir, px) {
+        if (!armed) return;
+        poke();
+        bumpIn.stop(); bumpBack.stop(); bumpRelease.stop();
+        if (px > 0) bumpTurn(dir);
+        bumpT = bumpX = bumpMax * (1 - Math.exp(-px / (bumpMax * 1.6)));
+        bumpK = Math.min(1, px / 14);
+    }
+    function letGo() {
+        if (bumpT <= 0) return;
+        bumpT = 0;
+        bumpBack.restart();
+    }
+    Timer { id: bumpRelease; interval: 170; onTriggered: root.letGo() }
     ParallelAnimation {
         id: bumpIn
         NumberAnimation { target: root; property: "bumpX"; to: root.bumpT; duration: 70; easing.type: Easing.OutQuad }
@@ -324,7 +344,7 @@ Scope {
                     verticalAlignment: Text.AlignVCenter
                     text: root.bumpK > 0.5 ? (root.bumpDir > 0 ? "MAX" : "MIN")
                                            : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
-                    color: root.muted ? root.dimColor : root.bumpK > 0.05 ? root.bumpColor
+                    color: root.bumpK > 0.05 ? root.bumpColor : root.muted ? root.dimColor
                                       : (root.volume > 1 ? root.overColor : root.fgColor)
                     Behavior on color { ColorAnimation { duration: 200 } }
                 }
@@ -364,7 +384,7 @@ Scope {
                 readonly property real tx1: tx0 + titleTag.width + 6
                 readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
                 ShapePath {
-                    strokeColor: root.muted ? root.warnColor : root.bumpK > 0.02 ? root.bumpColor : root.fgColor
+                    strokeColor: root.bumpK > 0.02 ? root.bumpColor : root.muted ? root.warnColor : root.fgColor
                     strokeWidth: 1
                     fillColor: "transparent"
                     strokeStyle: ShapePath.DashLine
@@ -407,9 +427,19 @@ Scope {
                         root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, (x - mx0) / (mx1 - mx0))) * 100) / 100;
                 }
                 property bool dragging: false
+                function drop() { if (dragging) { dragging = false; root.letGo(); } }
                 onPressed: mouse => { dragging = onMeter; if (dragging) setAt(mouse.x); }
-                onPositionChanged: mouse => { if (dragging) setAt(mouse.x); }
-                onReleased: dragging = false
+                onPositionChanged: mouse => {
+                    if (!dragging) return;
+                    setAt(mouse.x);
+                    // курсор ушёл за край шкалы — тянем стенку за ним (первый символ за краем не в счёт)
+                    const far = mouse.x - mx1 - win.cw, near = mx0 - win.cw - mouse.x;
+                    if (far > 0) root.pull(1, far);
+                    else if (near > 0) root.pull(-1, near);
+                    else if (root.bumpT > 0) root.pull(root.bumpDir, 0);
+                }
+                onReleased: drop()
+                onCanceled: drop()
                 onClicked: if (onLabel && root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
                 onWheel: wheel => {
                     if (!root.sink || !root.sink.audio) return;
