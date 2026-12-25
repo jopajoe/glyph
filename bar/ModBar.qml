@@ -5044,36 +5044,25 @@ Scope {
                     anchors.verticalCenter: parent.verticalCenter
                     // три постоянных слота: значок раздвигает место и проявляется из шума, уходя — рассыпается и схлопывается
                     Repeater {
-                        model: [0xF036C, 0xF0100, 0xF0379]   // микрофон / камера / экран
+                        // кружки как в macOS: микрофон — оранжевый, камера — зелёный, экран — фиолетовый
+                        model: ["#ff9f0a", "#30d158", "#bf5af2"]
                         Item {
                             id: pi
-                            required property int modelData
+                            required property string modelData
                             required property int index
                             readonly property bool on: [root.priv.mic, root.priv.cam, root.priv.screen][index].length > 0
-                            property real g: on ? 1 : 0
+                            property real g: on ? 1 : 0          // место в ряду: раздвигается / схлопывается
                             Behavior on g { NumberAnimation { duration: pi.on ? 260 : Fx.closeMs; easing.type: pi.on ? Easing.OutCubic : Fx.closeEasing } }
-                            property real r: on ? 1 : 0          // 0..1: шум -> значок
-                            Behavior on r { NumberAnimation { duration: pi.on ? Fx.revealMs : Fx.closeMs } }
-                            width: (piGlyph.implicitWidth + 6) * g
-                            height: piGlyph.implicitHeight
+                            readonly property int d: 8
+                            width: (d + 6) * g
+                            height: d
                             anchors.verticalCenter: parent.verticalCenter
-                            clip: true
-                            property string noise: root.glitchChar()
-                            Timer { interval: 45; repeat: true; running: pi.r > 0 && pi.r < 1; onTriggered: pi.noise = root.glitchChar() }
-                            BarText {
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: pi.r > 0 && pi.r < 1
-                                text: pi.noise
-                                color: bar.keepCol("#ff7a7a", pi)
-                                opacity: Math.min(1, pi.r * 3)
-                            }
-                            BarText {
-                                id: piGlyph
-                                anchors.verticalCenter: parent.verticalCenter
-                                visible: pi.r >= 1
-                                text: String.fromCodePoint(pi.modelData)
-                                color: bar.keepCol("#ff7a7a", pi)
-                                font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: pi.d; height: pi.d; radius: pi.d / 2
+                                color: bar.keepCol(pi.modelData, pi)
+                                scale: pi.on ? 1 : 0
+                                Behavior on scale { NumberAnimation { duration: pi.on ? 320 : Fx.closeMs; easing.type: pi.on ? Easing.OutBack : Easing.InCubic } }
                             }
                         }
                     }
