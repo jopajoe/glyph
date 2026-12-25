@@ -34,7 +34,7 @@ params = {"barH": 34, "skip": None, "pause": False, "own": {}, "A": 0.0, "Lb": 0
 
 # окна оболочки посреди экрана: пока какое-то открыто, середину не снимаем — в кадр попал бы
 # их собственный фон, и плотность гонялась бы сама за собой (окна моргали)
-OWN_LAYERS = {"qs-launcher", "qs-settings", "qs-ai", "qs-windows", "qs-screenshot", "qs-sharepicker",
+OWN_LAYERS = {"qs-launcher", "qs-settings", "qs-windows", "qs-screenshot", "qs-sharepicker",
               "qs-recframe", "qs-notifications", "volume-osd", "qs-layout-osd", "qs-keybinds"}
 
 

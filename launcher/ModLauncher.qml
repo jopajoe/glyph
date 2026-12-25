@@ -493,7 +493,6 @@ Scope {
         { ex: "> kill",  what: "processes",   fill: "> kill " },
         { ex: "?",       what: "search",      fill: "?" },
         { ex: "~",       what: "files · recent", fill: "~" },
-        { ex: "ai",      what: "AI",          fill: "ai " },
         { ex: "5m",      what: "timer",       fill: "" },
         { ex: "timer",   what: "timers",      fill: "timer " },
         { ex: "2+2",     what: "calculator",  fill: "" },
@@ -599,7 +598,7 @@ Scope {
             x.send();
         }
     }
-    readonly property bool dictShown: live && mode === "" && !aiQuery && !aiStep && dictRes !== null && dictRes.d !== null
+    readonly property bool dictShown: live && mode === "" && dictRes !== null && dictRes.d !== null
         && dictRes.q === dictWord(query)
         && !!((dictRes.d[1] && dictRes.d[1].length > 0) || (dictRes.d[12] && dictRes.d[12].length > 0))   // !! — иначе undefined вместо false
     function dictMain(d) { return (d[0] || []).map(x => x[0] || "").join("").trim(); }
@@ -869,7 +868,7 @@ Scope {
     readonly property bool otherPreview: live && selRow !== null
                                       && ((mode === "clip" || mode === "sym" || mode === "file") && (selRow.kind === "clip" || selRow.kind === "sym" || selRow.kind === "file")
                                           || selRow.kind === "dict" || selRow.kind === "web" || selRow.kind === "update" || selRow.kind === "updated" || selRow.kind === "deps"
-                                          || selRow.kind === "color" || selRow.kind === "media") || dictShown || aiPane
+                                          || selRow.kind === "color" || selRow.kind === "media") || dictShown
     property string previewImg: ""       // file:// картинки из буфера
     property string previewText: ""      // полный текст записи буфера
     property string previewKey: ""       // какая запись сейчас грузится/показана
@@ -1165,8 +1164,7 @@ Scope {
         else anc = -1;
         cur = Math.max(0, Math.min(query.length, to));
     }
-    // Ctrl+C / Ctrl+V. Ctrl+C копирует: выделенный запрос → ответ ИИ → значение строки (калькулятор, символ) → запрос.
-    // Ключ API (шаг мастера ИИ) не копируется никогда.
+    // Ctrl+C / Ctrl+V. Ctrl+C копирует: выделенный запрос → выделенное в карточке → значение строки (калькулятор, символ) → запрос.
     property string flash: ""             // «copied» / «pasted» на месте заголовка рамки
     Timer { id: flashOff; interval: 1100; onTriggered: root.flash = "" }
     function flickBy(f, dy) {
@@ -1174,12 +1172,10 @@ Scope {
         f.contentY = Math.round(Math.max(0, Math.min(max, f.contentY - dy / 120 * 72)));
     }
     property string cardSel: ""
-    property Item keysItem: null           // обработчик клавиш лаунчера — сюда SelText пересылает нажатия            // текст, выделенный мышью в карточке (статья, словарь, ответ ИИ)
+    property Item keysItem: null           // обработчик клавиш лаунчера — сюда SelText пересылает нажатия            // текст, выделенный мышью в карточке (статья, словарь)
     function copyText() {
-        if (aiStep === "key") return "";
         if (hasSel) return query.slice(selA, selB);
         if (cardSel) return cardSel;
-        if (aiPane && aiText) return aiText;
         const r = results[sel];
         if (r && r.kind !== "app" && r.copy) return String(r.copy);
         return query;
@@ -1525,142 +1521,6 @@ Scope {
     }
 
     // ================= результаты: ответ калькулятора/валют сверху, потом приложения =================
-    // ================= ИИ: «ai вопрос» — ответ справа; мастер выбора провайдера =================
-    // бэкенд launcher/ai.py (Claude через официальный SDK или локальный сервер), ключ — в secrets/ai.json
-    readonly property bool aiQuery: Settings.launcher("ai") !== false && /^ai(\s|$)/i.test(query)
-    readonly property bool aiPane: live && (aiQuery || aiStep !== "")
-    readonly property string queryShown: aiStep === "key" ? "•".repeat(query.length) : query
-    property string aiQ: ""            // последний вопрос
-    property string aiText: ""         // ответ (растёт по мере стрима)
-    property string aiErr: ""
-    property bool aiBusy: false
-    property var aiHist: []            // [{role, content}] — для уточняющих вопросов, пока лаунчер открыт
-    property string aiStep: ""         // мастер: "" | pick | key | host | model
-    property var aiDraft: ({})
-    property var aiModels: []
-    property bool aiModelsBusy: false
-    property string aiModelsErr: ""
-    property var aiStatus: ({})        // что сейчас сохранено (без ключа)
-    readonly property string aiProvLabel: {
-        const st = aiStatus;
-        if (st.provider === "claude") return "Claude · " + (st.model || "claude-opus-5-5");
-        if (st.provider === "local") return "local · " + (st.model || "?") + " @ " + (st.host || "127.0.0.1") + ":" + (st.port || "");
-        return "not set up";
-    }
-    readonly property string aiScript: Quickshell.shellDir + "/launcher/ai.py"
-    // python из venv с SDK, если он есть; иначе системный (локальному серверу SDK не нужен)
-    function aiCmd(cmd) {
-        return ["sh", "-c", 'P="$HOME/.local/share/glyph/venv/bin/python"; [ -x "$P" ] || P=python3; exec "$P" "$@"', "sh", aiScript, cmd];
-    }
-    function aiRows() {
-        const q = query.replace(/^ai\s*/i, "").trim();
-        const out = [];
-        if (q) out.push({ kind: "ai", label: q, desc: aiStatus.provider ? "ask · " + aiProvLabel : "set up AI first", sign: "?", at: -1, len: 0 });
-        else out.push({ kind: "hint", label: "ask anything:  ai <question>", desc: aiProvLabel, sign: "?", at: -1, len: 0 });
-        if (aiHist.length) out.push({ kind: "aiclear", label: "new conversation", desc: aiHist.length / 2 + " exchanges so far", sign: "~", at: -1, len: 0 });
-        out.push({ kind: "aisetup", label: "AI provider…", desc: aiProvLabel, sign: "*", at: -1, len: 0 });
-        return out;
-    }
-    function aiSetupRows() {
-        const q = query.trim();
-        switch (aiStep) {
-        case "pick": return [
-            { kind: "aipick", v: "claude", label: "Claude API", desc: "Anthropic API key", sign: ">", at: -1, len: 0 },
-            { kind: "aipick", v: "ollama", label: "Local — Ollama", desc: "host:port", sign: ">", at: -1, len: 0 },
-            { kind: "aipick", v: "openai", label: "Local — OpenAI-compatible", desc: "llama.cpp · LM Studio · vLLM", sign: ">", at: -1, len: 0 } ];
-        case "key": return [{ kind: "aikey", sign: ">", at: -1, len: 0,
-            label: q ? "save key (" + q.length + " chars)" : (aiStatus.hasKey && aiStatus.provider === "claude" ? "Enter — keep current key" : "paste the API key"),
-            desc: "hidden while typing" }];
-        case "host": {
-            const def = "127.0.0.1:" + (aiDraft.kind === "ollama" ? "11434" : "8080");
-            return [{ kind: "aihost", label: "connect to " + (q || def), desc: "host:port", sign: ">", at: -1, len: 0 }];
-        }
-        case "model":
-            if (aiModelsBusy) return [{ kind: "hint", label: "loading models…", desc: "", sign: "~", at: -1, len: 0 }];
-            if (aiModelsErr) return [{ kind: "hint", label: aiModelsErr, desc: "Esc — back", sign: "!", at: -1, len: 0 }];
-            return aiModels.filter(m => !q || m.toLowerCase().includes(q.toLowerCase()))
-                .map(m => ({ kind: "aimodel", label: m, desc: m === "claude-opus-5-5" ? "default" : "", sign: ">", at: -1, len: 0 }));
-        }
-        return [];
-    }
-    function aiSetup() { aiModelsErr = ""; aiDraft = ({}); aiStep = "pick"; query = ""; }
-    function aiCancel() { aiStep = ""; aiDraft = ({}); query = "ai "; }
-    function aiPick(v) {
-        aiDraft = v === "claude" ? { provider: "claude" } : { provider: "local", kind: v };
-        aiStep = v === "claude" ? "key" : "host";
-        query = "";
-    }
-    function aiHost() {
-        const q = query.trim() || ("127.0.0.1:" + (aiDraft.kind === "ollama" ? "11434" : "8080"));
-        const m = q.replace(/^https?:\/\//, "").match(/^([^:\/]+)(?::(\d+))?/);
-        if (!m) return;
-        aiDraft = Object.assign({}, aiDraft, { host: m[1], port: m[2] || (aiDraft.kind === "ollama" ? "11434" : "8080") });
-        aiLoadModels();
-    }
-    function aiLoadModels() {
-        aiStep = "model"; query = ""; aiModels = []; aiModelsErr = ""; aiModelsBusy = true;
-        aiModelsProc.input = JSON.stringify(aiDraft);
-        aiModelsProc.command = aiCmd("models");
-        aiModelsProc.running = true;
-    }
-    function aiFinish(model) {
-        const conf = Object.assign({}, aiDraft, { model: model });
-        aiSaveProc.input = JSON.stringify(conf);
-        aiSaveProc.command = aiCmd("save");
-        aiSaveProc.running = true;
-        Settings.set("launcher", "aiProvider", conf.provider);
-        Settings.set("launcher", "aiModel", model);
-        aiStep = ""; aiDraft = ({}); aiHist = []; aiText = ""; aiErr = "";
-        query = "ai ";
-    }
-    function aiAsk(q) {
-        if (!aiStatus.provider) { aiSetup(); return; }
-        if (aiBusy) aiProc.running = false;
-        aiQ = q; aiText = ""; aiErr = ""; aiBusy = true;
-        // история: последние 3 обмена, длинные ответы обрезаны
-        const hist = aiHist.slice(-6).map(m => ({ role: m.role, content: String(m.content).slice(0, 20000) }));
-        aiProc.input = JSON.stringify({ messages: hist.concat([{ role: "user", content: q }]) });
-        aiProc.command = aiCmd("ask");
-        aiProc.running = true;
-    }
-    function aiRefreshStatus() { aiStatusProc.running = true; }
-    AiProcess {
-        id: aiProc
-        stdout: SplitParser {
-            onRead: line => {
-                let d; try { d = JSON.parse(line); } catch (e) { return; }
-                if (d.t === "delta") root.aiText += d.text;
-                else if (d.t === "done") {
-                    root.aiHist = root.aiHist.concat([{ role: "user", content: root.aiQ }, { role: "assistant", content: root.aiText }]);
-                } else if (d.t === "error") { root.aiErr = d.msg; if (d.setup) root.aiSetup(); }
-            }
-        }
-        onExited: { root.aiBusy = false; stdinEnabled = true; }
-    }
-    AiProcess {
-        id: aiModelsProc
-        stdout: SplitParser {
-            onRead: line => {
-                let d; try { d = JSON.parse(line); } catch (e) { return; }
-                if (d.t === "models") root.aiModels = d.list.length ? d.list : [];
-                else if (d.t === "error") root.aiModelsErr = d.msg;
-            }
-        }
-        onExited: {
-            root.aiModelsBusy = false; stdinEnabled = true;
-            if (!root.aiModelsErr && !root.aiModels.length) root.aiModelsErr = "no models found";
-        }
-    }
-    AiProcess {
-        id: aiSaveProc
-        onExited: { stdinEnabled = true; root.aiRefreshStatus(); }
-    }
-    Process {
-        id: aiStatusProc
-        command: root.aiCmd("status")
-        stdout: SplitParser { onRead: line => { try { const d = JSON.parse(line); if (d.t === "status") root.aiStatus = d; } catch (e) {} } }
-    }
-
     // зажатый Shift раскрывает под выбранной строкой её доп. действия (стрелки ходят по ним, Enter — выполнить)
     property bool shiftHeld: false
     property bool shiftArmed: false       // Shift зажат один, без других клавиш — ждём, не заглавную ли букву пишут
@@ -1730,8 +1590,6 @@ Scope {
         }
     }
     readonly property var baseResults: {
-        if (aiStep) return aiSetupRows();
-        if (aiQuery) return aiRows();
         switch (mode) {
         case "help": return guideRows();
         case "clip": return clipRows(modeQuery);
@@ -1771,9 +1629,9 @@ Scope {
         // ни Википедии. Иначе Google на каждую букву поиска программ считал нас роботом и блокировал IP
         const ql = query.trim().toLowerCase();
         appHit = mode === "" && ql !== "" && apps.some(e => scoreOf(e, ql) !== null);
-        dictWant = mode === "" && !appHit && !aiQuery && !aiStep && Settings.launcher("wiki") !== false && !parseColor(query.trim()) ? dictWord(query) : "";
+        dictWant = mode === "" && !appHit && Settings.launcher("wiki") !== false && !parseColor(query.trim()) ? dictWord(query) : "";
         dictDelay.restart();
-        sugWant = aiQuery || aiStep ? "" : mode === "" ? (appHit ? "" : query.trim()) : mode === "web" ? modeQuery : "";
+        sugWant = mode === "" ? (appHit ? "" : query.trim()) : mode === "web" ? modeQuery : "";
         sugDelay.restart();
         cardDelay.restart();
         cardPrefetch.restart();
@@ -1818,7 +1676,7 @@ Scope {
         bindsCheck();
         toyRender();
     }
-    function hide() { if (updDoneShown) { updDoneShown = false; updDoneMark({ seen: true }); } shiftOff(); open = false; aiStep = ""; aiDraft = ({}); }
+    function hide() { if (updDoneShown) { updDoneShown = false; updDoneMark({ seen: true }); } shiftOff(); open = false; }
     // бар узнаёт, что лаунчер открыт (отпускает свою клавиатуру), и сообщает, где его окна
     FileView { id: stateOut; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-launcher-state"; printErrors: false }
     // меню бара, окно текста, уведомления: {x, y, w, h} в координатах экрана
@@ -1843,13 +1701,6 @@ Scope {
         if (r.kind === "x") { doExtra(r); return; }
         switch (r.kind) {
         case "hint": return;
-        case "ai": aiAsk(r.label); return;
-        case "aisetup": aiSetup(); return;
-        case "aiclear": aiHist = []; aiText = ""; aiQ = ""; aiErr = ""; query = "ai "; return;
-        case "aipick": aiPick(r.v); return;
-        case "aikey": aiDraft = Object.assign({}, aiDraft, { key: query.trim() }); aiLoadModels(); return;
-        case "aihost": aiHost(); return;
-        case "aimodel": aiFinish(r.label); return;
         case "dictwait": return;
         case "guide": query = r.fill; return;   // подставляем префикс и остаёмся в лаунчере
         case "cmd": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold", r.label]); hide(); return;
@@ -1959,7 +1810,6 @@ Scope {
         function checkUpdates(): void { root.updCheck(); }   // проверить обновления Glyph сейчас
         // для проверки: открыть с запросом и выбрать строку
         function search(q: string): void { root.show(); root.query = q; }
-        function aiSetup(): void { root.show(); root.aiSetup(); }
         function select(i: int): void { root.sel = i; }
         function image(i: int): void { const w = root.card && root.card.wiki; root.lightbox = w && w.imgs ? w.imgs[i] || null : null; }
     }
@@ -2009,7 +1859,6 @@ Scope {
     }
     onOpenChanged: {
         anc = -1; cur = query.length;
-        if (open) aiRefreshStatus();
         if (open) dropTimer.stop(); else dropTimer.restart();
         if (!open) lightbox = null;
         stateOut.setText(JSON.stringify({ open: open }));
@@ -2068,7 +1917,7 @@ Scope {
                 // Ctrl+C копирует выделенное (без выделения — результат строки), Ctrl+X вырезает; буква/вставка заменяют выделенное
                 if (k === Qt.Key_A && ctrl) { if (root.query.length) { root.anc = 0; root.cur = root.query.length; } ev.accepted = true; return; }
                 if ((k === Qt.Key_C || k === Qt.Key_Insert) && ctrl) { root.doCopy(); ev.accepted = true; return; }
-                if (k === Qt.Key_X && ctrl) { if (root.hasSel && root.aiStep !== "key") { root.doCopy(); root.cutSel(); } root.blinkOn = true; ev.accepted = true; return; }
+                if (k === Qt.Key_X && ctrl) { if (root.hasSel) { root.doCopy(); root.cutSel(); } root.blinkOn = true; ev.accepted = true; return; }
                 if ((k === Qt.Key_V && ctrl) || (k === Qt.Key_Insert && shift)) {
                     pasteProc.running = true; root.blinkOn = true; ev.accepted = true; return;
                 }
@@ -2085,7 +1934,7 @@ Scope {
                 if (root.lightbox && (k === Qt.Key_Plus || k === Qt.Key_Equal)) { lb.zoomAt(lb.zoom * 1.5, lb.width / 2, lb.height / 2); ev.accepted = true; return; }
                 if (root.lightbox && k === Qt.Key_Minus) { lb.zoomAt(lb.zoom / 1.5, lb.width / 2, lb.height / 2); ev.accepted = true; return; }
                 if (root.lightbox && k === Qt.Key_0) { lb.resetZoom(true); ev.accepted = true; return; }
-                if (k === Qt.Key_Escape) { if (root.lightbox && lb.zoomed) lb.resetZoom(true); else if (root.lightbox) root.lightbox = null; else if (root.aiStep) root.aiCancel(); else if (root.query) root.query = ""; else root.hide(); }
+                if (k === Qt.Key_Escape) { if (root.lightbox && lb.zoomed) lb.resetZoom(true); else if (root.lightbox) root.lightbox = null; else if (root.query) root.query = ""; else root.hide(); }
                 else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
                     root.shiftLaunch = (ev.modifiers & Qt.ShiftModifier) !== 0;
                     root.launch(root.sel);
@@ -2400,7 +2249,7 @@ Scope {
                 width: box.width; height: box.height
                 opacity: box.opacity
                 visible: box.visible
-                // уголки-скобки, как у окна ИИ и настроек
+                // уголки-скобки, как у окна настроек
                 Repeater {
                     model: root.tui || Theme.hyprRounding > 0 ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                     Item {
@@ -2451,10 +2300,10 @@ Scope {
                           + " " + root.escH(root.promptChar) + "&nbsp;"   // обычный пробел в конце Qt съедает
                     color: root.tui ? root.fgColor : root.dimColor
                 }
-                Label { id: qMeasure; visible: false; text: root.queryShown }
-                Label { id: curMeasure; visible: false; text: root.queryShown.slice(0, root.cur) }
-                Label { id: selAMeasure; visible: false; text: root.queryShown.slice(0, root.hasSel ? root.selA : root.cur) }
-                Label { id: selBMeasure; visible: false; text: root.queryShown.slice(0, root.hasSel ? root.selB : root.cur) }
+                Label { id: qMeasure; visible: false; text: root.query }
+                Label { id: curMeasure; visible: false; text: root.query.slice(0, root.cur) }
+                Label { id: selAMeasure; visible: false; text: root.query.slice(0, root.hasSel ? root.selA : root.cur) }
+                Label { id: selBMeasure; visible: false; text: root.query.slice(0, root.hasSel ? root.selB : root.cur) }
                 Rectangle {   // выделение (Ctrl+A / Shift+стрелки): растекается, снимается — сжимается
                     visible: width > 0.5
                     x: prompt.implicitWidth - 1 + selAMeasure.implicitWidth
@@ -2468,12 +2317,12 @@ Scope {
                     id: qText
                     x: prompt.implicitWidth
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.queryShown
+                    text: root.query
                 }
                 // есть обновление Glyph — подпись справа в строке поиска (Enter на строке «обновление» / клик — обновить)
                 Label {
                     id: updNote
-                    readonly property bool want: root.upd.behind > 0 && !root.aiPane
+                    readonly property bool want: root.upd.behind > 0
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: want && prompt.implicitWidth + qMeasure.implicitWidth + 24 < x
@@ -2496,7 +2345,7 @@ Scope {
                     color: root.fgColor
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
-                        text: root.queryShown.charAt(root.cur)
+                        text: root.query.charAt(root.cur)
                         color: "#000000"
                     }
                 }
@@ -2671,7 +2520,7 @@ Scope {
             // ---- предпросмотр справа (буфер: картинка / полный текст; значки: крупно) ----
             Item {
                 id: previewPane
-                readonly property int pcols: root.dictShown || root.aiPane || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update" || r.kind === "updated" || r.kind === "deps" || r.kind === "media")) ? root.dictCols : root.previewCols
+                readonly property int pcols: root.dictShown || (r && (r.kind === "dict" || r.kind === "web" || r.kind === "update" || r.kind === "updated" || r.kind === "deps" || r.kind === "media")) ? root.dictCols : root.previewCols
                 readonly property real room: root.previewOn ? Math.ceil(pcols * win.cw) : 0
                 property real shown: root.previewOn ? 1 : 0
                 Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -3043,75 +2892,6 @@ Scope {
                     font.pixelSize: 14
                     font.hintingPreference: Font.PreferFullHinting
                     renderType: Text.NativeRendering
-                }
-                Flickable {   // ИИ: вопрос, ответ по мере стрима; в мастере — пояснение к шагу
-                    id: aiFlick
-                    anchors.fill: parent
-                    // текст выделяется мышью, поэтому перетаскивание не листает — листает колесо
-                    interactive: false
-                    WheelHandler { onWheel: e => root.flickBy(aiFlick, e.angleDelta.y) }
-                    visible: root.aiPane
-                    contentHeight: aiCol.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    // ответ растёт — держим низ в поле зрения, пока его не прокрутили вверх вручную
-                    property bool follow: true
-                    onMovementEnded: follow = contentY >= contentHeight - height - 4
-                    onContentHeightChanged: if (follow && contentHeight > height) contentY = contentHeight - height
-                    Column {
-                        id: aiCol
-                        width: aiFlick.width - 8
-                        x: 4
-                        spacing: 10
-                        Text {   // заголовок: пиксельный Times, как у словаря
-                            text: root.aiStep ? "AI setup" : "Ask"
-                            color: "#ffffff"
-                            font.family: Settings.serif; font.pixelSize: 64
-                            font.hintingPreference: Font.PreferFullHinting
-                            renderType: Text.NativeRendering
-                        }
-                        Text {
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            color: root.dimColor
-                            font.family: root.fontName; font.pixelSize: 14
-                            text: {
-                                switch (root.aiStep) {
-                                case "pick": return "1 / 3 · choose where answers come from.\n\nClaude API — Anthropic's models, needs an API key (console.anthropic.com).\nLocal — your own server on this machine or the network: Ollama, llama.cpp, LM Studio, vLLM.";
-                                case "key": return "2 / 3 · paste the API key and press Enter.\n\nIt is stored only in ~/.config/quickshell/secrets/ai.json (permissions 600) and sent only to the Anthropic API.";
-                                case "host": return "2 / 3 · type host:port of the server and press Enter.\n\nEmpty — " + (root.aiDraft.kind === "ollama" ? "127.0.0.1:11434 (Ollama default)" : "127.0.0.1:8080");
-                                case "model": return "3 / 3 · pick a model. Type to filter.";
-                                }
-                                if (!root.aiQ) return root.aiStatus.provider ? "provider: " + root.aiProvLabel + "\n\ntype a question after «ai » and press Enter.\nFollow-up questions remember the last answers until the launcher closes."
-                                                                             : "AI is not set up yet — choose «AI provider…».";
-                                return "› " + root.aiQ;
-                            }
-                        }
-                        SelText {   // ответ
-                            owner: root
-                            visible: !root.aiStep && root.aiQ !== ""
-                            width: parent.width
-                            textFormat: TextEdit.MarkdownText
-                            color: root.fgColor
-                            font.family: root.fontName; font.pixelSize: 16
-                            src: root.aiText + (root.aiBusy ? (root.blinkOn ? " ▌" : "  ") : "")
-                            onLinkActivated: link => Quickshell.execDetached(["xdg-open", link])
-                        }
-                        Text {
-                            visible: !root.aiStep && root.aiBusy && root.aiText === ""
-                            color: root.dimColor
-                            font.family: root.fontName; font.pixelSize: 14
-                            text: "thinking…"
-                        }
-                        Text {
-                            visible: root.aiErr !== "" && !root.aiStep
-                            width: parent.width
-                            wrapMode: Text.Wrap
-                            color: "#ff7a7a"
-                            font.family: root.fontName; font.pixelSize: 14
-                            text: "! " + root.aiErr
-                        }
-                    }
                 }
                 Flickable {   // словарная статья
                     id: dictFlick

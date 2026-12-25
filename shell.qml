@@ -1,6 +1,6 @@
 // Вся оболочка одним процессом: один Qt, один QML-движок, общие Theme/Fx.
 // Запуск: qs (или ~/.config/quickshell/qs-run)   IPC: qs ipc call <target> <fn>
-//   цели: launcher windows bar theme layout screenshot volume notifs desktop settings ai keybinds shell
+//   цели: launcher windows bar theme layout screenshot volume notifs desktop settings keybinds shell
 // Модули живут в своих папках (launcher/ModLauncher.qml и т.д.); sharepicker — отдельно (qs -p ~/.config/quickshell/sharepicker/shell.qml).
 import QtQuick
 import Quickshell
@@ -14,7 +14,6 @@ import "volume"
 import "Notifications"
 import "desktop"
 import "settings"
-import "ai"
 import "keybinds"
 
 ShellRoot {
@@ -28,7 +27,6 @@ ShellRoot {
     ModNotifications {}
     ModDesktop {}
     ModSettings {}
-    ModAi {}
     ModKeybinds {}
 
     // ярлыки Glyph в лаунчере (applications/*.desktop): после обновления появляются сами, без install.sh

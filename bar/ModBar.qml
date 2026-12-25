@@ -4373,21 +4373,6 @@ Scope {
                     onClicked: bar.popupAt("dict", null, dictBtn)
                 }
 
-                // ИИ-чат (Super+I): своё окно, ai/ModAi.qml
-                BarButton {
-                    id: aiBtn
-                    Layout.row: 0; Layout.column: root.lcol("ai")
-                    visible: Settings.shown("left", "ai")
-                    idle: true
-                    idlePhase: 23
-                    text: String.fromCodePoint(0xF06A9)
-                    font.family: root.iconFont
-                    font.pixelSize: 15
-                    font.bold: false
-                    Layout.rightMargin: 13
-                    onClicked: Quickshell.execDetached(["qs", "ipc", "call", "ai", "toggle"])
-                }
-
                 // помидор: ЛКМ — меню, ПКМ — старт/пауза, СКМ — сброс
                 Item {
                     id: pomoBtn

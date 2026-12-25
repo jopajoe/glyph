@@ -81,13 +81,13 @@ shopt -s nullglob
 st=("$state"/qs-{dict,launcher,lyrics,screentime,sleep,theme,weather}* "$state"/glyph-*)
 shopt -u nullglob
 if ((${#st[@]})); then rm -rf "${st[@]}"; echo "removed saved state (${#st[@]} files: history, theme, screen time...)"; fi
-if [ -d "$data/glyph" ] && ask "Remove the AI chat Python SDK ($data/glyph)?"; then rm -rf "$data/glyph"; echo "removed"; fi
+if [ -d "$data/glyph" ] && ask "Remove the old AI chat Python SDK ($data/glyph)?"; then rm -rf "$data/glyph"; echo "removed"; fi
 
 # ---------- 5. the shell itself ----------
 say "== Shell folder"
 if ((is_glyph)); then
   if [ -e "$dst/settings.json" ] || [ -d "$dst/secrets" ]; then
-    if ask "Keep a copy of your settings and AI keys in $HOME/glyph-settings-$stamp?"; then
+    if ask "Keep a copy of your settings and keys in $HOME/glyph-settings-$stamp?"; then
       mkdir -p "$HOME/glyph-settings-$stamp"
       ( cd "$dst" && for f in settings.json secrets sharepicker/settings.json; do [ -e "$f" ] && cp -a --parents "$f" "$HOME/glyph-settings-$stamp/"; done ) || true
       echo "saved to $HOME/glyph-settings-$stamp"

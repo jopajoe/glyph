@@ -11,7 +11,6 @@ end)
 hl.bind("SUPER + R", hl.dsp.global("qs:launcher"))                     -- launcher
 hl.bind("SUPER + A", hl.dsp.global("qs:windows"))                      -- all windows in a grid
 hl.bind("SUPER + D", hl.dsp.global("qs:dict"))                         -- dictionary / translator
-hl.bind("SUPER + I", hl.dsp.global("qs:ai"))                           -- AI chat
 hl.bind("SUPER + X", hl.dsp.exec_cmd("qs ipc call shell toggleBar"))   -- hide / show the bar
 hl.bind(" + Print",  hl.dsp.exec_cmd("qs ipc call screenshot shoot"))  -- screenshot / screen recording
 -- volume key: a second bind next to your own (wpctl … 5%+ stays as is) — at 100% the volume popup bumps into the wall
@@ -29,7 +28,7 @@ end)
 -- blur under the shell's panels
 hl.layer_rule({
     name = "glyph-blur",
-    match = {namespace = "qs-bar|qs-bar-menu|qs-bar-lyrics|qs-bar-edge|qs-notifications|qs-layout-osd|qs-layout-plate|qs-launcher|qs-desk-cards|qs-sharepicker|qs-windows|qs-settings|qs-ai|qs-keybinds|volume-osd"},
+    match = {namespace = "qs-bar|qs-bar-menu|qs-bar-lyrics|qs-bar-edge|qs-notifications|qs-layout-osd|qs-layout-plate|qs-launcher|qs-desk-cards|qs-sharepicker|qs-windows|qs-settings|qs-keybinds|volume-osd"},
     blur = true,
     ignore_alpha = 0.3,
     blur_popups = true,
@@ -37,7 +36,7 @@ hl.layer_rule({
 -- these windows animate themselves (otherwise they "blink" when closing)
 hl.layer_rule({
     name = "glyph-noanim",
-    match = {namespace = "qs-settings|qs-ai|qs-keybinds"},
+    match = {namespace = "qs-settings|qs-keybinds"},
     no_anim = true,
 })
 -- screenshot, screen-share picker and launcher overlays: fade only

@@ -65,7 +65,7 @@ Scope {
     readonly property var names: ({ cpu: "CPU", gpu: "GPU", ram: "RAM", layout: "keyboard layout", net: "network", bluetooth: "bluetooth",
         mic: "microphone", volume: "volume", cava: "visualizer (cava)", tray: "tray", weather: "weather",
         clock: "date & time", bell: "notifications",
-        arch: "arch menu", dict: "dictionary", ai: "AI chat", pomo: "pomodoro", screen: "screen time", theme: "theme",
+        arch: "arch menu", dict: "dictionary", pomo: "pomodoro", screen: "screen time", theme: "theme",
         ws: "workspaces", title: "window title" })
     // строки «ord» — места под модули группы (сами строки рисует ordLayer: едут при перестановке)
     function groupRows(g) { return Settings.keysOf(g).map((k, i) => ({ kind: "ord", grp: g, slot: i })); }
@@ -232,7 +232,7 @@ Scope {
             { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line", tip: "a thin level line next to the microphone while it is in use" },
             { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation", tip: "text appears out of noise; off = plain fade" } ] },
-        { label: "Apps", hint: "launcher and AI", rows: [
+        { label: "Apps", hint: "launcher and dictionary", rows: [
             hd("launcher"),
             { kind: "ch", sect: "launcher", key: "pos", label: "position", opts: ["center", "top", "bottom", "custom"] },
             { kind: "txt", sect: "launcher", key: "x", label: "  x, px", dep: "pos=custom", placeholder: "from the left edge", num: true },
@@ -247,12 +247,6 @@ Scope {
               tip: "natural = green leaves and brown wood, mono = greys like the rest of Glyph" },
             { kind: "act", label: "  plant a new bonsai", act: "bonsaiNew", dep: () => root.toyHas.bonsai && Settings.launcher("toy") !== "off" && Settings.launcher("toy") !== "cowsay",
               tip: "a new seed: the tree starts again from a sprout", valueText: () => "" },
-            hd("AI"),
-            { kind: "act", label: "provider…", act: "aiSetup", tip: "Claude API key or a local model (Ollama / OpenAI-compatible)",
-              valueText: () => { const v = Settings.launcher("aiProvider"), m = Settings.launcher("aiModel");
-                                 return (v === "claude" ? "Claude" : v === "local" ? "local" : "not set") + (v && m ? " · " + m : ""); } },
-            { kind: "act", label: "open chat", act: "aiOpen", valueText: () => "Super+I" },
-            { kind: "sw", sect: "launcher", key: "ai", label: "ask from launcher  (ai …)", tip: "start the query with  ai  to ask the model" },
             hd("dictionary"),
             { kind: "txt", secret: "deepl", label: "DeepL key", placeholder: "optional: better phrases",
               tip: "free key: deepl.com/pro-api (500k chars a month). Enter, Ctrl+V, Enter. Kept only in secrets/deepl.json. Words: Wiktionary, phrases: DeepL, else Google" } ] },
@@ -360,14 +354,12 @@ Scope {
         stdout: StdioCollector { onStreamFinished: if (root.editing) root.draft = (root.draft + this.text.replace(/[\r\n\t]+/g, " ").trim()).slice(0, 120) }
     }
     function runAct(r) {
-        if (r.act === "aiSetup") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "setup"]); }
-        else if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — прячем на время диалога
+        if (r.act === "barImgPick") { hide(); imgPick.running = true; }   // окно настроек поверх всего — прячем на время диалога
         else if (r.act === "resetAll") {   // два нажатия подряд: первое — взвести, второе — сбросить
             if (resetArmed) { resetArmed = false; Settings.reset(); } else { resetArmed = true; resetDisarm.restart(); }
         }
         else if (r.act === "barImgClear") Settings.set("barImg", "path", "");
         else if (r.act === "bonsaiNew") Quickshell.execDetached(["qs", "ipc", "call", "launcher", "bonsaiNew"]);
-        else if (r.act === "aiOpen") { hide(); Quickshell.execDetached(["qs", "ipc", "call", "ai", "open"]); }
     }
     function on(r) { return valueOf(r) !== false; }
     function cycle(r, d) {

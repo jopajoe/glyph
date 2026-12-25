@@ -33,9 +33,9 @@ DIRS = {"l": "left", "r": "right", "u": "up", "d": "down", "left": "left", "righ
         "t": "up", "b": "down"}
 
 # действия Glyph (hl.dsp.global("qs:…") и qs ipc call …)
-GLYPH = {"launcher": "launcher", "windows": "all windows (grid)", "dict": "dictionary / translator", "ai": "AI chat",
+GLYPH = {"launcher": "launcher", "windows": "all windows (grid)", "dict": "dictionary / translator",
          "shell toggleBar": "show / hide the bar", "screenshot shoot": "screenshot / screen recording",
-         "launcher toggle": "launcher", "windows toggle": "all windows (grid)", "ai toggle": "AI chat",
+         "launcher toggle": "launcher", "windows toggle": "all windows (grid)",
          "settings toggle": "Glyph settings", "settings open": "Glyph settings"}
 
 
@@ -506,7 +506,6 @@ NEEDED = [
     ("launcher", "SUPER + R", "qs:launcher", r"qs:launcher\b|ipc call launcher (toggle|open)\b"),
     ("all windows", "SUPER + A", "qs:windows", r"qs:windows\b|ipc call windows\b"),
     ("dictionary", "SUPER + D", "qs:dict", r"qs:dict\b|ipc call bar open dict\b"),
-    ("AI chat", "SUPER + I", "qs:ai", r"qs:ai\b|ipc call ai\b"),
     ("screenshot", " + Print", "exec:qs ipc call screenshot shoot", r"ipc call screenshot\b"),
 ]
 

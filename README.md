@@ -1,6 +1,6 @@
 # Glyph
 
-ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary, AI chat,
+ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary,
 window overview, notifications, screenshots, screen-share picker and a settings window.
 
 **Install (Arch), one command inside Hyprland:**
@@ -72,11 +72,10 @@ The script:
 2. checks dependencies and, if you agree, installs the missing ones with `pacman`;
 3. installs the Terminus (TTF) font and the "Glyph settings" launcher entry;
 4. sets up the screen-share window picker (`~/.config/hypr/xdph.conf`);
-5. optionally installs the Python SDK for the Claude AI chat;
-6. shows what it adds to Hyprland ([hypr/glyph.lua](hypr/glyph.lua): autostart, Super+R/A/D/I/X/W and Print, blur and animation rules),
+5. shows what it adds to Hyprland ([hypr/glyph.lua](hypr/glyph.lua): autostart, Super+R/A/D/X/W and Print, blur and animation rules),
    warns about keys already taken in your config, and lets you choose: paste it into `hyprland.lua`,
    put it in its own `~/.config/hypr/glyph.lua` loaded with one `dofile` line, or skip. `hyprland.lua` is backed up first;
-7. starts the shell right away.
+6. starts the shell right away.
 
 Volume keys are not added: Hyprland's default config already has them (`wpctl`), the shell only draws the OSD.
 If a key is taken, change it in the Glyph part of your config.
@@ -88,17 +87,16 @@ bash <(curl -fsSL https://raw.githubusercontent.com/jopajoe/glyph/main/uninstall
 ```
 
 Stops the shell, removes the Glyph block from `hyprland.lua` (backed up first), the screen-share picker line,
-the font copy, the launcher entry, saved state and logs. It asks before deleting the AI SDK and `~/.config/quickshell`,
-offers to keep a copy of `settings.json` and AI keys, and to bring back a config the installer moved aside.
+the font copy, the launcher entry, saved state and logs. It asks before deleting the old AI chat SDK (if an earlier version installed it) and `~/.config/quickshell`,
+offers to keep a copy of `settings.json` and `secrets/`, and to bring back a config the installer moved aside.
 Packages stay installed.
 
 ## Keys
 
 | | |
 |---|---|
-| Super+R | launcher (apps, files, calculator, symbols, timers, `?` search, `ai` question) |
+| Super+R | launcher (apps, files, calculator, symbols, timers, `?` search) |
 | Super+D | dictionary / translator |
-| Super+I | AI chat (Claude with an API key, or a local model: Ollama, OpenAI-compatible server) |
 | Super+A | all windows in a grid |
 | Super+W | tiling dwindle ↔ scrolling |
 | Super+X | hide / show the bar |
@@ -109,14 +107,13 @@ The "Keybinds" app (Super+R → keybinds) lists all your Hyprland keybinds and w
 and scrolling. The list comes from `hyprctl binds`, so a new bind shows up right away; the meaning is worked out from
 the action in your config (`hyprland.lua` or `hyprland.conf`): a bind's own description (`bindd`,
 `description = "…"`) wins, then a built-in rule for the action, then the comment at the end of the line.
-If a shell keybind is missing (launcher, windows, dictionary, AI, screenshot), the launcher says so in red;
+If a shell keybind is missing (launcher, windows, dictionary, screenshot), the launcher says so in red;
 Enter copies the lines to add to your Hyprland config.
 
 ## Settings
 
 - Window: Super+R → "glyph settings", or the Arch button menu in the bar.
 - File: `~/.config/quickshell/settings.json` is created automatically; you can edit it by hand, changes apply at once.
-- The AI key is entered in the AI window and stored only in `~/.config/quickshell/secrets/ai.json` (mode 600).
 - The terminal for launcher commands comes from `TERMINAL`, otherwise the first one found
   (kitty, foot, alacritty, wezterm, ghostty, konsole…).
 - Weather finds your city by IP (several services) or uses the city set in Settings → Weather; the forecast comes from open-meteo.com.

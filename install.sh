@@ -97,7 +97,7 @@ else
   fi
   mkdir -p "$(dirname "$dst")"
   cp -a "$src" "$dst"
-  # keep .git: the launcher finds updates through it; never copy personal files: AI keys, own settings
+  # keep .git: the launcher finds updates through it; never copy personal files: keys (secrets/), own settings
   rm -rf "$dst/secrets" "$dst/settings.json" "$dst/sharepicker/settings.json"
   echo "copied to $dst"
 fi
@@ -130,21 +130,10 @@ else
   warn "$xdph has no custom_picker_binary; add to the screencopy { } block: $line"
 fi
 
-# ---------- 4. AI (optional) ----------
-say "== AI chat (Super+I)"
-venv="${XDG_DATA_HOME:-$HOME/.local/share}/glyph/venv"
-if [ -x "$venv/bin/python" ] && "$venv/bin/python" -c 'import anthropic' 2>/dev/null; then
-  echo "Claude SDK already installed"
-elif ask "Install the Python SDK for Claude (into $venv)? Not needed for a local model (Ollama etc.)"; then
-  python3 -m venv "$venv" && "$venv/bin/pip" install -q --upgrade anthropic && echo "done"
-else
-  echo "skipped: local models work without it, Claude can be added later by running this script again"
-fi
-
-# ---------- 5. Hyprland: autostart, keybinds, blur rules ----------
+# ---------- 4. Hyprland: autostart, keybinds, blur rules ----------
 say "== Hyprland"
 hl="$hypr/hyprland.lua"
-snip="$dst/hypr/glyph.lua"          # autostart, Super+R/A/D/I/X/W, Print, blur and animation rules
+snip="$dst/hypr/glyph.lua"          # autostart, Super+R/A/D/X/W, Print, blur and animation rules
 if grep -qs '>>> Glyph >>>\|hypr/glyph.lua\|qs:launcher' "$hl"; then
   echo "hyprland.lua already has the shell's keybinds"
 elif [ ! -e "$hl" ]; then
@@ -192,7 +181,7 @@ else
 fi
 echo "If another bar, notification daemon (mako, dunst, swaync) or hypridle is running, turn it off: the shell does that itself."
 
-# ---------- 6. start the shell right away ----------
+# ---------- 5. start the shell right away ----------
 say "== Start"
 if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
   if pgrep -f 'quickshell/qs-run' >/dev/null 2>&1; then

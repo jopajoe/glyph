@@ -22,7 +22,7 @@ Singleton {
         look: { mono: "Terminus (TTF)", serif: "Pixelated Times New Roman" },
         // левая часть бара: что видно (порядок — left.order)
         left: {
-            arch: true, dict: true, ai: true, pomo: true, screen: true, theme: true, ws: true, title: true
+            arch: true, dict: true, pomo: true, screen: true, theme: true, ws: true, title: true
         },
         // погода: mode auto — город по IP, manual — city (пример: "Berlin", "Москва")
         weather: { mode: "auto", city: "" },
@@ -38,9 +38,6 @@ Singleton {
             symbols: true,    // эмодзи и символы
             toy: "off",       // справа при пустом поиске: off | auto | bonsai | cowsay (по умолчанию нет)
             toyColors: "natural",
-            ai: true,         // вопрос ИИ: префикс «ai » или «?»
-            aiProvider: "",   // "claude" | "local" ("" — ещё не настроен)
-            aiModel: "",
             style: "tui",     // tui — как программа в терминале, classic — прежний вид
             pos: "center",    // center / top / bottom — по центру по горизонтали; custom — по x/y (px)
             x: 0, y: 0
@@ -110,7 +107,7 @@ Singleton {
         set("bar", "order", o);
     }
     // группы с порядком: правая часть бара (bar) и левая (left)
-    readonly property var leftKeys: ["arch", "dict", "ai", "pomo", "screen", "theme", "ws", "title"]
+    readonly property var leftKeys: ["arch", "dict", "pomo", "screen", "theme", "ws", "title"]
     function keysOf(g) { return g === "left" ? leftKeys : barKeys; }
     readonly property var leftOrder: {
         const o = (data.left && Array.isArray(data.left.order) ? data.left.order : []).filter(k => leftKeys.includes(k));
