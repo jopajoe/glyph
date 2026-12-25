@@ -77,23 +77,31 @@ Scope {
         function test(): void { root.shown = true; hideTimer.restart(); }
         // клавиша «громче» (второй бинд рядом с wpctl, hypr/glyph.lua): на 100% wpctl ничего не меняет —
         // если громкость за 120 мс не сдвинулась, значит упёрлись: показываем удар об стенку
-        function nudge(): void { root.nudge(); }
-        function bumpTest(): void { root.shown = true; hideTimer.restart(); root.bump(); }
+        function nudge(): void { root.nudge(1); }
+        function nudgeDown(): void { root.nudge(-1); }      // то же для клавиши «тише» на нуле
+        function bumpTest(): void { root.shown = true; hideTimer.restart(); root.bump(1); }
+        function bumpTestDown(): void { root.shown = true; hideTimer.restart(); root.bump(-1); }
     }
 
-    // ---- упор в 100%: окно прижимается к стенке и светится, пока жмёшь/крутишь; отпустил — отскок ----
-    property real bumpX: 0          // насколько уехала правая стенка, px
+    // ---- упор в 100% (правая стенка) и в 0% (левая): тянется, как резинка, и светится, пока жмёшь/крутишь; отпустил — отскок ----
+    property int bumpDir: 1         // 1 — вправо (MAX), -1 — влево (MIN)
+    property real bumpX: 0          // насколько уехала стенка, px
+    readonly property real bumpR: bumpDir > 0 ? bumpX : 0
+    readonly property int bumpL: bumpDir < 0 ? Math.round(bumpX) : 0   // целые px: заголовок рамки стоит на месте и не дрожит
+    readonly property color bumpColor: Qt.tint(fgColor, bumpDir > 0 ? Qt.rgba(1, 0.42, 0.42, bumpK) : Qt.rgba(0.4, 0.72, 1, bumpK))
     property real bumpK: 0          // 1 — вспышка, гаснет к 0
     property real bumpT: 0          // куда стенка тянется сейчас
     property real volChangedAt: 0
     readonly property real bumpMax: win.pad - 2
-    function nudge() {
-        if (root.volume < 0.995 || root.muted) return;
-        if (Date.now() - volChangedAt < 150) return;   // этот шаг только что довёл до 100 — это ещё не упор
-        bump();
+    function atWall(dir) { return dir > 0 ? volume >= 0.995 : volume <= 0.005; }
+    function nudge(dir) {
+        if (!atWall(dir) || root.muted) return;
+        if (Date.now() - volChangedAt < 150) return;   // этот шаг только что довёл до края — это ещё не упор
+        bump(dir);
     }
-    function bump() {
+    function bump(dir) {
         if (!armed) return;
+        if (dir !== bumpDir) { bumpIn.stop(); bumpBack.stop(); bumpX = 0; bumpT = 0; bumpK = 0; bumpDir = dir; }
         poke();
         bumpBack.stop();
         // резинка: чем дальше растянута, тем меньше поддаётся
@@ -166,7 +174,7 @@ Scope {
         // "| VOL  ⣿⣿...⣀  100% |"
         readonly property int cols: 2 + 4 + 2 + root.cells + 2 + 4 + 2
         readonly property int bodyW: Math.ceil(cols * cw) + 2
-        readonly property int pad: Math.round(8 * cw)   // с каждой стороны: запас под уезжающую стенку (упор в 100%)
+        readonly property int pad: Math.round(8 * cw)   // с каждой стороны: запас под уезжающую стенку (упор в 100% и в 0%)
         implicitWidth: bodyW + 2 * pad
         implicitHeight: 3 * lh
 
@@ -244,12 +252,13 @@ Scope {
             height: parent.height
             // фон: разворачивается со строками, потом ужимается до линии
             Rectangle {
-                x: (frame.x0 - 0.5) * win.morph
+                readonly property real x0: (frame.x0 - 0.5) * win.morph
+                x: x0 - Math.max(0, root.bumpL) * win.morph
                 y: (frame.y0 - 0.5) * win.morph
-                width: win.bodyW - 2 * x + Math.max(0, root.bumpX) * win.morph
+                width: win.bodyW - 2 * x0 + Math.max(0, root.bumpR, root.bumpL) * win.morph
                 height: Math.min(3, Math.ceil(win.shownRows)) * win.lh - 2 * y
                 color: root.bgColor
-                radius: Theme.radiusFor(win.bodyW - 2 * x, height) * win.morph    // скругление как у окон Hyprland
+                radius: Theme.radiusFor(win.bodyW - 2 * x0, height) * win.morph    // скругление как у окон Hyprland
             }
 
             // ASCII-рамка (гаснет при морфинге)
@@ -284,6 +293,7 @@ Scope {
                 Label {
                     width: 6 * win.cw
                     height: win.lh
+                    transform: Translate { x: -root.bumpL }   // упор в 0%: метка едет вместе с левой стенкой
                     verticalAlignment: Text.AlignVCenter
                     text: root.scramble(root.muted ? "MUTE" : "VOL", Math.min(win.progress(1), root.muteP))
                     color: root.muted ? root.warnColor : root.fgColor
@@ -297,14 +307,14 @@ Scope {
                 }
                 // упор: шкала стоит, а место до уехавшей стенки заполняется её же точками
                 Item {
-                    width: Math.max(0, root.bumpX)
+                    width: Math.max(0, root.bumpR)
                     height: win.lh
                     clip: true
                     Label {
                         height: win.lh
                         verticalAlignment: Text.AlignVCenter
                         text: String.fromCharCode(0x28FF).repeat(10)
-                        color: Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK))
+                        color: root.bumpColor
                     }
                 }
                 Label {
@@ -312,11 +322,28 @@ Scope {
                     height: win.lh
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignVCenter
-                    text: root.bumpK > 0.5 ? "MAX"
+                    text: root.bumpK > 0.5 ? (root.bumpDir > 0 ? "MAX" : "MIN")
                                            : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
-                    color: root.muted ? root.dimColor : root.bumpK > 0.05 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK))
+                    color: root.muted ? root.dimColor : root.bumpK > 0.05 ? root.bumpColor
                                       : (root.volume > 1 ? root.overColor : root.fgColor)
                     Behavior on color { ColorAnimation { duration: 200 } }
+                }
+            }
+
+            // то же слева: пустые точки шкалы тянутся за уехавшей меткой
+            Item {
+                visible: root.bumpL > 0 && win.progress(1) >= 1
+                x: 8 * win.cw - width
+                y: win.lh
+                width: Math.max(0, root.bumpL)
+                height: win.lh
+                clip: true
+                Label {
+                    anchors.right: parent.right
+                    height: win.lh
+                    verticalAlignment: Text.AlignVCenter
+                    text: String.fromCharCode(0x28C0).repeat(10)
+                    color: root.bumpColor
                 }
             }
 
@@ -325,18 +352,19 @@ Scope {
                 id: frame
                 opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
-                anchors.rightMargin: -root.bumpX
+                anchors.rightMargin: -root.bumpR
+                anchors.leftMargin: -root.bumpL
                 visible: win.morph > 0
                 preferredRendererType: Shape.CurveRenderer
                 readonly property real x0: Math.round(win.cw / 2) + 0.5
                 readonly property real y0: Math.round(win.lh / 2) + 0.5
                 readonly property real x1: Math.round(width - win.cw / 2) - 0.5
                 readonly property real y1: Math.round(height - win.lh / 2) - 0.5
-                readonly property real tx0: 2 * win.cw - 3
+                readonly property real tx0: 2 * win.cw - 3 + root.bumpL
                 readonly property real tx1: tx0 + titleTag.width + 6
                 readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
                 ShapePath {
-                    strokeColor: root.muted ? root.warnColor : root.bumpK > 0.02 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK)) : root.fgColor
+                    strokeColor: root.muted ? root.warnColor : root.bumpK > 0.02 ? root.bumpColor : root.fgColor
                     strokeWidth: 1
                     fillColor: "transparent"
                     strokeStyle: ShapePath.DashLine
@@ -344,7 +372,7 @@ Scope {
                     dashOffset: (frame.per + 2) * (1 - win.morph)
                     startX: frame.tx1; startY: frame.y0
                     // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
-                    PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0 - root.bumpX, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
+                    PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0 - root.bumpR - root.bumpL, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
                 }
             }
             Rectangle {
@@ -385,8 +413,9 @@ Scope {
                 onClicked: if (onLabel && root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
                 onWheel: wheel => {
                     if (!root.sink || !root.sink.audio) return;
-                    if (wheel.angleDelta.y > 0 && root.sink.audio.volume >= 0.995) { root.bump(); return; }   // упор
-                    const v = root.sink.audio.volume + (wheel.angleDelta.y > 0 ? 0.05 : -0.05);
+                    const dir = wheel.angleDelta.y > 0 ? 1 : -1;
+                    if (root.atWall(dir)) { root.bump(dir); return; }   // упор
+                    const v = root.sink.audio.volume + dir * 0.05;
                     root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
                 }
                 onContainsMouseChanged: if (containsMouse) hideTimer.stop(); else if (root.shown) hideTimer.restart()

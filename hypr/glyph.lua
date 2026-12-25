@@ -13,8 +13,9 @@ hl.bind("SUPER + A", hl.dsp.global("qs:windows"))                      -- all wi
 hl.bind("SUPER + D", hl.dsp.global("qs:dict"))                         -- dictionary / translator
 hl.bind("SUPER + X", hl.dsp.exec_cmd("qs ipc call shell toggleBar"))   -- hide / show the bar
 hl.bind(" + Print",  hl.dsp.exec_cmd("qs ipc call screenshot shoot"))  -- screenshot / screen recording
--- volume key: a second bind next to your own (wpctl … 5%+ stays as is) — at 100% the volume popup bumps into the wall
+-- volume keys: a second bind next to your own (wpctl … stays as is) — at 100% and at 0% the volume popup bumps into the wall
 hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("qs ipc call volume nudge"), { locked = true, repeating = true })
+hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("qs ipc call volume nudgeDown"), { locked = true, repeating = true })
 
 -- tiling dwindle <-> scrolling, with the [ LAYOUT ] plate
 hl.bind("SUPER + W", function()
