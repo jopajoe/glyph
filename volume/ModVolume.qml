@@ -68,13 +68,45 @@ Scope {
 
     Connections {
         target: root.sink ? root.sink.audio : null
-        function onVolumeChanged() { root.poke(); }
+        function onVolumeChanged() { nudgeCheck.stop(); root.poke(); }
         function onMutedChanged() { root.poke(); muteFx.restart(); }
     }
 
     IpcHandler {
         target: "volume"
         function test(): void { root.shown = true; hideTimer.restart(); }
+        // клавиша «громче» (второй бинд рядом с wpctl, hypr/glyph.lua): на 100% wpctl ничего не меняет —
+        // если громкость за 120 мс не сдвинулась, значит упёрлись: показываем удар об стенку
+        function nudge(): void { root.nudge(); }
+        function bumpTest(): void { root.shown = true; hideTimer.restart(); root.bump(); }
+    }
+
+    // ---- упор в 100%: окно бьётся об стенку и отскакивает, рамка и число вспыхивают, «MAX» ----
+    property real bumpX: 0
+    property real bumpK: 0          // 1 — вспышка, гаснет к 0
+    function nudge() {
+        if (root.volume < 0.995 || root.muted) return;
+        nudgeCheck.restart();
+    }
+    Timer { id: nudgeCheck; interval: 120; onTriggered: if (root.volume >= 0.995) root.bump() }
+    function bump() {
+        if (!armed) return;
+        poke();
+        bumpAnim.restart();
+    }
+    ParallelAnimation {
+        id: bumpAnim
+        SequentialAnimation {
+            NumberAnimation { target: root; property: "bumpX"; to: 7; duration: 55; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "bumpX"; to: -3; duration: 90; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bumpX"; to: 1.5; duration: 80; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bumpX"; to: 0; duration: 70; easing.type: Easing.OutQuad }
+        }
+        SequentialAnimation {
+            NumberAnimation { target: root; property: "bumpK"; to: 1; duration: 40 }
+            PauseAnimation { duration: 160 }
+            NumberAnimation { target: root; property: "bumpK"; to: 0; duration: 420; easing.type: Easing.InQuad }
+        }
     }
 
     // число докручивается к текущему значению
@@ -228,7 +260,7 @@ Scope {
         // средняя строка: метка, шкала, число
         Row {
             y: win.lh
-            x: 2 * win.cw
+            x: 2 * win.cw + root.bumpX
             height: win.lh
             visible: win.progress(1) > 0
             Label {
@@ -250,8 +282,10 @@ Scope {
                 height: win.lh
                 horizontalAlignment: Text.AlignRight
                 verticalAlignment: Text.AlignVCenter
-                text: root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
-                color: root.muted ? root.dimColor : (root.volume > 1 ? root.overColor : root.fgColor)
+                text: root.bumpK > 0.5 ? root.scramble("MAX", 1 - (root.bumpK - 0.5) * 0.6)
+                                       : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
+                color: root.muted ? root.dimColor : root.bumpK > 0.05 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.70, 0.28, root.bumpK))
+                                  : (root.volume > 1 ? root.overColor : root.fgColor)
                 Behavior on color { ColorAnimation { duration: 200 } }
             }
         }
@@ -261,6 +295,7 @@ Scope {
             id: frame
             opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
             anchors.fill: parent
+            anchors.leftMargin: root.bumpX * 0.5; anchors.rightMargin: -root.bumpX * 0.5
             visible: win.morph > 0
             preferredRendererType: Shape.CurveRenderer
             readonly property real x0: Math.round(win.cw / 2) + 0.5
@@ -271,7 +306,7 @@ Scope {
             readonly property real tx1: tx0 + titleTag.width + 6
             readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
             ShapePath {
-                strokeColor: root.muted ? root.warnColor : root.fgColor
+                strokeColor: root.muted ? root.warnColor : root.bumpK > 0.02 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.70, 0.28, root.bumpK)) : root.fgColor
                 strokeWidth: 1
                 fillColor: "transparent"
                 strokeStyle: ShapePath.DashLine
@@ -320,8 +355,9 @@ Scope {
             onClicked: if (onLabel && root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
             onWheel: wheel => {
                 if (!root.sink || !root.sink.audio) return;
+                if (wheel.angleDelta.y > 0 && root.sink.audio.volume >= 0.995) { root.bump(); return; }   // упор
                 const v = root.sink.audio.volume + (wheel.angleDelta.y > 0 ? 0.05 : -0.05);
-                root.sink.audio.volume = Math.round(Math.max(0, Math.min(1.5, v)) * 100) / 100;
+                root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
             }
             onContainsMouseChanged: if (containsMouse) hideTimer.stop(); else if (root.shown) hideTimer.restart()
         }

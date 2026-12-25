@@ -14,6 +14,8 @@ hl.bind("SUPER + D", hl.dsp.global("qs:dict"))                         -- dictio
 hl.bind("SUPER + I", hl.dsp.global("qs:ai"))                           -- AI chat
 hl.bind("SUPER + X", hl.dsp.exec_cmd("qs ipc call shell toggleBar"))   -- hide / show the bar
 hl.bind(" + Print",  hl.dsp.exec_cmd("qs ipc call screenshot shoot"))  -- screenshot / screen recording
+-- volume key: a second bind next to your own (wpctl … 5%+ stays as is) — at 100% the volume popup bumps into the wall
+hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("qs ipc call volume nudge"), { locked = true, repeating = true })
 
 -- tiling dwindle <-> scrolling, with the [ LAYOUT ] plate
 hl.bind("SUPER + W", function()
