@@ -4741,7 +4741,7 @@ Scope {
                     fontName: root.fontName
                     fontSize: root.fontSize
                     screenW: bar.width
-                    style: String(Settings.get("bar", "titleAnim") || "curtain")
+                    style: String(Settings.get("bar", "titleAnim") || "roll")
                 }
             }
 
