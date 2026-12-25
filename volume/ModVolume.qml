@@ -294,14 +294,24 @@ Scope {
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.StyledText
                     text: win.progress(1) >= 1 ? win.meterHtml : root.scramble("-".repeat(root.cells), win.progress(1))
-                    transform: Translate { x: root.bumpX }
+                }
+                // упор: шкала стоит, а место до уехавшей стенки заполняется её же точками
+                Item {
+                    width: Math.max(0, root.bumpX)
+                    height: win.lh
+                    clip: true
+                    Label {
+                        height: win.lh
+                        verticalAlignment: Text.AlignVCenter
+                        text: String.fromCharCode(0x28FF).repeat(5)
+                        color: Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK))
+                    }
                 }
                 Label {
                     width: 6 * win.cw
                     height: win.lh
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignVCenter
-                    transform: Translate { x: root.bumpX }
                     text: root.bumpK > 0.5 ? "MAX"
                                            : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
                     color: root.muted ? root.dimColor : root.bumpK > 0.05 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK))
