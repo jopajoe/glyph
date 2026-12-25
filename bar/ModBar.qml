@@ -5800,7 +5800,7 @@ Scope {
                     opacity: bellBtn_hv.hovered ? 1 : root.restOp
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.row: 0; Layout.column: root.col("bell")
-                    Layout.leftMargin: -6   // у колокольчика широкое поле слева в шрифте — иначе дыра после часов
+                    Layout.leftMargin: 4   // у колокольчика широкое поле слева в шрифте — иначе дыра после часов
                     visible: Settings.bar("bell")
                     Layout.alignment: Qt.AlignVCenter
                     // место под цифру появляется вместе с ней
