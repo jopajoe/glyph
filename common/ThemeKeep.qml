@@ -1,7 +1,7 @@
 import QtQuick
 
-// эффект для картинок/иконок: в светлой теме цветная иконка сохраняет родные цвета целиком,
-// одноцветная (белые значки трея) переворачивается вместе с темой — см. themekeep.frag.
+// эффект для картинок/иконок: в светлой теме иконка сохраняет родные цвета, в том числе чёрно-белая;
+// только светлый силуэт (белые значки трея) переворачивается вместе с темой — см. iconkeep.frag.
 // использование: IconImage { layer.enabled: Theme.fxActive; layer.effect: ThemeKeep { src: <эта иконка>; winX: <x окна>; screenW: ... } }
 ShaderEffect {
     property Item src
@@ -11,5 +11,5 @@ ShaderEffect {
     readonly property real gx: (Theme.wipe, src ? winX + src.mapToItem(null, src.width / 2, 0).x : 0)
     readonly property real inv: Theme.stateAt(gx, screenW)
     property real full: 0          // 1 — картинка целиком в родных цветах (превью окон), а не только цветные иконки
-    fragmentShader: Qt.resolvedUrl("themekeep.frag.qsb")
+    fragmentShader: Qt.resolvedUrl("iconkeep.frag.qsb")
 }

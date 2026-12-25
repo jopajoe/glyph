@@ -252,8 +252,14 @@ Scope {
                 border.width: 1
                 border.color: "#44ffffff"
                 clip: true
-                Image { anchors.fill: parent; source: gh.shot; visible: gh.shot != "" }
+                Image {
+                    id: ghShot
+                    anchors.fill: parent; source: gh.shot; visible: gh.shot != ""
+                    layer.enabled: Theme.fxActive; layer.effect: ThemeKeep { src: ghShot; screenW: win.width; full: 1 }
+                }
                 IconImage {
+                    id: ghIcon
+                    layer.enabled: Theme.fxActive; layer.effect: ThemeKeep { src: ghIcon; screenW: win.width }
                     anchors.centerIn: parent
                     implicitSize: 64
                     visible: gh.shot == "" && source != ""

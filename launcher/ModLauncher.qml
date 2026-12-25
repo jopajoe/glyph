@@ -2032,6 +2032,10 @@ Scope {
             Image {   // большую скачать не вышло — превью в родном размере (не растягиваем, чтобы не мылить)
                 id: lbSmall
                 anchors.centerIn: parent
+                // светлая тема: картинка в родных цветах; текстура слоя — в разрешении картинки, чтобы зум не мылил
+                readonly property real layerK: Math.max(1, Math.min(3, sourceSize.width / Math.max(1, width)))
+                layer.textureSize: Qt.size(Math.round(width * layerK), Math.round(height * layerK)); layer.smooth: true
+                layer.enabled: Theme.fxActive; layer.effect: ThemeKeep { src: lbSmall; screenW: win.width; full: 1 }
                 width: Math.min(parent.width * 0.8, sourceSize.width)
                 height: Math.min(parent.height * 0.8, sourceSize.height)
                 fillMode: Image.PreserveAspectFit
@@ -2046,6 +2050,9 @@ Scope {
             Image {   // большая, когда докачается — поверх превью
                 id: lbBig
                 anchors.centerIn: parent
+                readonly property real layerK: Math.max(1, Math.min(3, sourceSize.width / Math.max(1, width)))
+                layer.textureSize: Qt.size(Math.round(width * layerK), Math.round(height * layerK)); layer.smooth: true
+                layer.enabled: Theme.fxActive; layer.effect: ThemeKeep { src: lbBig; screenW: win.width; full: 1 }
                 width: Math.min(parent.width * 0.8, sourceSize.width)
                 height: Math.min(parent.height * 0.8, sourceSize.height)
                 fillMode: Image.PreserveAspectFit
@@ -2662,6 +2669,8 @@ Scope {
                                 fillMode: Image.PreserveAspectCrop
                                 asynchronous: true; cache: true
                                 sourceSize.width: 300; sourceSize.height: 300
+                                // светлая тема: обложка в родных цветах
+                                layer.enabled: Theme.fxActive; layer.effect: ThemeKeep { src: art; screenW: win.width; full: 1 }
                             }
                         }
                         Column {
