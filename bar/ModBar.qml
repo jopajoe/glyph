@@ -51,7 +51,7 @@ Scope {
     // меню, у которых после развёртки ASCII-рамка превращается в белую линию (пусто = выключено)
     // трей: эти значки видны всегда (id или его часть, без учёта регистра), остальные — в выдвижном ящике
     readonly property var trayPinned: ["telegram", "vesktop"]
-    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "sleep"]
+    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "sleep", "privacy"]
     readonly property real cavaHeadroom: Math.max(0.2, Math.min(1, Number(Settings.get("cava", "height")) || 0.95))
 
     // ---- слип мод ----
