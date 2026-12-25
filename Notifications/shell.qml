@@ -1,0 +1,895 @@
+// Quickshell: сервер уведомлений в стиле бара (ASCII-рамки, проявление из шума).
+// Запуск: qs -c Notifications
+// Проверка: notify-send -a Test "Заголовок" "Текст уведомления" ; notify-send -u critical "Срочно" "..."
+// ЛКМ по карточке — основное действие приложения + переход в его окно (или запуск), ПКМ — закрыть,
+// наведение — пауза таймера.
+// Центр уведомлений (история + «не беспокоить»): ПКМ по дате/времени в баре,
+// или qs -c Notifications ipc call notifs toggleCenter
+
+import QtQuick
+import QtQuick.Shapes
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import Quickshell.Hyprland
+import Quickshell.Widgets
+import Quickshell.Services.Notifications
+import "common"
+
+ShellRoot {
+    id: root
+
+    // ---- настройки ----
+    readonly property string fontName: "Terminus (TTF)"
+    readonly property int fontSize: 16            // Terminus чёткий на 12/14/16
+    readonly property color fgColor: "#e6e6e6"
+    readonly property color dimColor: "#8a8a8a"
+    readonly property color warnColor: "#ff7a7a"
+    readonly property color bgColor: Theme.bg(0.6)   // в светлой теме плотнее, шейдер делает белым
+    readonly property int cols: 46              // ширина карточки в символах
+    readonly property int maxBody: 4            // строк текста
+    readonly property int defaultTimeout: 6000  // мс, если приложение не указало своё
+    readonly property int maxShown: 5
+    readonly property int topMargin: 34         // под баром
+    readonly property string glitch: "#%&@$*+=/\\<>01"
+
+    function scramble(str, p) {
+        return Fx.scramble(str, p, "notifications");   // общий пресет: common/Fx.qml
+    }
+    function plain(t) {   // body может прийти с разметкой
+        return (t || "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&lt;/g, "<")
+                        .replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").trim();
+    }
+    function wrap(text, width, maxLines) {
+        const out = [];
+        for (const para of text.split("\n")) {
+            let line = "";
+            for (let w of para.split(/\s+/).filter(x => x)) {
+                while (w.length > width) {   // слишком длинное слово режем
+                    if (line) { out.push(line); line = ""; }
+                    out.push(w.slice(0, width)); w = w.slice(width);
+                }
+                if (!line) line = w;
+                else if (line.length + 1 + w.length <= width) line += " " + w;
+                else { out.push(line); line = w; }
+            }
+            if (line) out.push(line);
+        }
+        if (out.length > maxLines) {
+            out.length = maxLines;
+            out[maxLines - 1] = out[maxLines - 1].slice(0, width - 3).padEnd(width - 3) .replace(/\s+$/, "") + "...";
+        }
+        return out;
+    }
+
+    // ---- сервер ----
+    property var list: []        // [{ n, t }] t — время прихода
+
+    NotificationServer {
+        keepOnReload: false
+        bodySupported: true
+        bodyMarkupSupported: true
+        actionsSupported: true
+        imageSupported: true
+        persistenceSupported: true
+        onNotification: n => {
+            n.tracked = true;
+            const t = new Date();
+            root.addHistory(n, t);
+            // «не беспокоить»: всплывают только срочные
+            if (root.dnd && n.urgency !== NotificationUrgency.Critical) return;
+            if (root.centerOpen) return;   // центр открыт — уведомление и так в списке
+            root.list = [{ n: n, t: t }].concat(root.list);
+        }
+    }
+    function drop(entry) { list = list.filter(e => e !== entry); }
+
+    // ---- история и «не беспокоить» ----
+    property var history: []     // [{ id, n, app, summary, body, icon, t, desktopEntry, appName }]
+    property bool dnd: false
+    property int histSeq: 0
+    readonly property int maxHistory: 50
+    function iconFor(n) {
+        if (!n) return "";
+        const img = n.image || "";
+        if (img.startsWith("image://icon/")) return Quickshell.iconPath(img.slice(13), true);
+        if (img.startsWith("/")) return "file://" + img;          // голый путь IconImage не грузит
+        if (img) return img;
+        if (!n.appIcon) return "";
+        if (n.appIcon.startsWith("/")) return "file://" + n.appIcon;
+        if (n.appIcon.startsWith("file:")) return n.appIcon;
+        return Quickshell.iconPath(n.appIcon, true);
+    }
+    function addHistory(n, t) {
+        const e = { id: ++histSeq, n: n, t: t,
+                    app: n.appName || "notification", summary: plain(n.summary).replace(/\n/g, " "),
+                    body: plain(n.body), icon: iconFor(n),
+                    desktopEntry: n.desktopEntry, appName: n.appName };
+        history = [e].concat(history).slice(0, maxHistory);
+        if (centerOpen) seenSeq = histSeq;   // пришло при открытом центре — уже увидели
+        syncState();
+    }
+    function removeHistory(e) { history = history.filter(x => x !== e); syncState(); }
+    function clearHistory() {
+        for (const e of history) { try { e.n.dismiss(); } catch (err) {} }
+        history = [];
+        syncState();
+    }
+    function openEntry(e) {
+        try {
+            const a = e.n.actions.find(x => x.identifier === "default");
+            if (a) a.invoke();
+        } catch (err) {}   // уведомление уже закрыто приложением
+        focusApp(e);
+        removeHistory(e);
+        closeCenter();
+    }
+    // состояние для бара: число уведомлений и «не беспокоить»
+    FileView { id: stateFile; path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-notif-state"; blockLoading: true; printErrors: false }   // при первом запуске файла ещё нет
+    property bool stateReady: false
+    function syncState() {
+        if (!stateReady) return;
+        // area — где на экране сейчас уведомления: окна бара съезжают под них
+        stateFile.setText(JSON.stringify({ count: history.length, unread: unread, dnd: dnd, center: centerOpen,
+            area: { x: win.screen.width - 10 - win.width, y: topMargin, w: win.width, h: areaH } }));
+    }
+    onDndChanged: syncState()
+    // высота занятой области: центр, если открыт, иначе стопка карточек (без уезжающих)
+    readonly property real areaH: centerOpen ? center.fullH : (list.length > 0 ? win.fullH : 0)
+    onAreaHChanged: syncState()
+    onCenterOpenChanged: syncState()
+    // «не беспокоить» переживает перезапуск сервера (до перезагрузки компьютера)
+    Component.onCompleted: {
+        try { dnd = !!JSON.parse(stateFile.text()).dnd; } catch (e) {}
+        stateReady = true;
+        syncState();
+    }
+
+    // ---- центр: открытие / закрытие ----
+    property bool centerOpen: false
+    property real lastClosed: 0
+    // непрочитанные: пришли после последнего открытия центра (и ещё лежат в истории)
+    property int seenSeq: 0
+    readonly property int unread: history.filter(e => e.id > seenSeq).length
+    onUnreadChanged: syncState()
+    function openCenter() {
+        if (centerOpen) return;
+        centerOpen = true;
+        seenSeq = histSeq;
+        list = [];   // всплывающие убираем, они есть в центре
+    }
+    function closeCenter() {
+        if (!centerOpen) return;
+        centerOpen = false;
+        lastClosed = Date.now();
+    }
+    function toggleCenter() {
+        if (centerOpen) closeCenter();
+        // клик по бару сначала снимает фокус центра (он закрывается), а потом шлёт toggle —
+        // не открываем заново сразу после такого закрытия
+        else if (Date.now() - lastClosed > 300) openCenter();
+    }
+    IpcHandler {
+        target: "notifs"
+        function toggleCenter(): void { root.toggleCenter(); }
+        function openCenter(): void { root.openCenter(); }
+        function closeCenter(): void { root.closeCenter(); }
+        function toggleDnd(): void { root.dnd = !root.dnd; }
+        // при открытом центре — с той же анимацией, что у кнопки [ clear all ]
+        function clear(): void { if (root.centerOpen) center.clearAll(); else root.clearHistory(); }
+    }
+
+    // перейти в окно приложения, приславшего уведомление; если окна нет — запустить приложение
+    function focusApp(n) {
+        const keys = [n.desktopEntry, n.appName].filter(k => k).map(k => k.toLowerCase());
+        if (!keys.length) return;
+        const match = id => {
+            id = (id || "").toLowerCase();
+            return id && keys.some(k => id === k || id.endsWith("." + k) || k.endsWith("." + id) || id.includes(k));
+        };
+        const win = ToplevelManager.toplevels.values.find(t => match(t.appId));
+        if (win) { win.activate(); return; }
+        const entry = (n.desktopEntry && DesktopEntries.byId(n.desktopEntry)) || DesktopEntries.heuristicLookup(n.appName);
+        if (entry) entry.execute();
+    }
+
+    component Label: Text {
+        color: root.fgColor
+        font.family: root.fontName
+        font.pixelSize: root.fontSize
+        font.bold: true
+        font.hintingPreference: Font.PreferFullHinting
+        renderType: Text.NativeRendering
+    }
+
+    PanelWindow {
+        id: win
+        screen: Quickshell.screens[0]
+        anchors { top: true; right: true }
+        margins { top: root.topMargin; right: 10 }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "qs-notifications"
+        color: "transparent"
+        visible: root.list.length > 0 && !root.centerOpen
+        // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
+        Component { id: winFx; ThemeFx { itemX: win.screen.width - win.width - 10; screenW: win.screen.width } }
+        Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
+        Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
+        implicitWidth: Math.ceil(root.cols * cw) + 2
+        // карточка сворачивается анимацией — окно ужимаем один раз в конце, без ресайза на каждом кадре
+        HeldSize { id: winH; target: Math.max(1, stack.implicitHeight) }
+        implicitHeight: winH.value
+        mask: Region { item: stack }
+        // итоговая высота стопки — без анимации появления/схлопывания карточек
+        readonly property real fullH: {
+            let h = 0;
+            for (const c of stack.children)
+                if (c.lineCount !== undefined && !c.collapsing) h += c.lineCount * lh + 8;
+            return h;
+        }
+
+        Label { id: probe; visible: false; text: "M".repeat(100) }
+        readonly property real cw: probe.implicitWidth / 100
+        readonly property int lh: probe.implicitHeight + 3
+
+        Column {
+            id: stack
+            width: parent.width
+            spacing: 0
+
+            Repeater {
+                model: ScriptModel { values: root.list.slice(0, root.maxShown) }
+
+                Item {
+                    id: card
+                    required property var modelData
+                    readonly property var n: modelData.n
+                    readonly property bool critical: !!n && n.urgency === NotificationUrgency.Critical
+                    // картинка/иконка: имена из темы проверяем, чтобы не рисовать заглушку
+                    // карточка переживает своё уведомление на время ухода — n может быть уже null
+                    readonly property string icon: root.iconFor(n)
+                    readonly property bool hasIcon: icon !== ""
+                    readonly property int iconCols: hasIcon ? 7 : 0
+                    readonly property int inner: root.cols - 4               // между "| " и " |"
+                    readonly property int textW: inner - iconCols
+                    readonly property var actions: (n ? n.actions : []).filter(a => a.identifier !== "default" && a.text)
+                    readonly property var defaultAction: (n ? n.actions : []).find(a => a.identifier === "default") || null
+
+                    readonly property string app: ((n && n.appName) || "notification").toUpperCase().slice(0, root.cols - 20)
+                    readonly property string time: Qt.formatTime(modelData.t, "HH:mm")
+                    readonly property string summary: root.plain(n ? n.summary : "").replace(/\n/g, " ")
+                    readonly property var bodyLines: root.wrap(root.plain(n ? n.body : ""), textW, root.maxBody)
+
+                    // строки карточки (без нижней рамки — она таймер)
+                    readonly property var lines: {
+                        const out = [];
+                        const head = "+-[ " + app + " ]";
+                        const tail = " " + time + " -+";
+                        out.push({ t: head + "-".repeat(Math.max(1, root.cols - head.length - tail.length)) + tail, k: "border" });
+                        const s = summary.length > textW ? summary.slice(0, textW - 3) + "..." : summary;
+                        out.push({ t: s, k: "summary" });
+                        for (const b of bodyLines) out.push({ t: b, k: "body" });
+                        // иконке нужно минимум 3 строки
+                        while (hasIcon && out.length < 4) out.push({ t: "", k: "body" });
+                        if (actions.length) out.push({ t: "", k: "actions" });
+                        return out;
+                    }
+                    readonly property int lineCount: lines.length + 1
+
+                    // ---- печатная машинка: где в общем потоке символов начинается каждая строка текста ----
+                    readonly property var typeStart: {
+                        const st = []; let pos = 0;
+                        for (const l of lines) {
+                            st.push(pos);
+                            if (l.k === "summary" || l.k === "body") pos += l.t.length + 1;
+                        }
+                        return st;
+                    }
+                    readonly property int typeTotal: {
+                        let pos = 0;
+                        for (const l of lines) if (l.k === "summary" || l.k === "body") pos += l.t.length + 1;
+                        return Math.max(0, pos - 1);
+                    }
+                    property real typed: 0          // сколько символов напечатано
+                    property bool cursorOn: false   // блок-курсор █ у края текста
+                    property bool typedDone: false
+                    property int delDur: 200
+                    property real slide: 0          // сдвиг вправо при закрытии
+                    transform: Translate { x: card.slide }
+
+                    width: stack.width
+                    // при закрытии высота схлопывается, остальные подъезжают
+                    property real grow: 1
+                    height: (lineCount * win.lh + 8) * grow
+                    clip: true
+
+                    // ---- анимация появления / исчезновения ----
+                    property real shown: 0
+                    readonly property int scrambleRows: 4
+                    property bool closing: false
+                    property bool collapsing: false
+                    Timer {
+                        interval: 16; repeat: true
+                        running: !card.closing && card.shown < card.lineCount + card.scrambleRows
+                        onTriggered: card.shown = Math.min(card.lineCount + card.scrambleRows, card.shown + Fx.revealStep(card.lineCount + card.scrambleRows))
+                    }
+                    function progress(i) { return Math.max(0, Math.min(1, (shown - i) / scrambleRows)); }
+
+                    // ASCII-рамка -> белая линия после развёртки (как в меню бара)
+                    property real morph: 0
+                    function tryMorph() {
+                        if (!closing && typedDone && shown >= lineCount + scrambleRows - Fx.morphLead && morph === 0 && !morphAnim.running) morphAnim.start();
+                    }
+                    onShownChanged: {
+                        // рамка нарисовалась сверху — начинаем печатать
+                        if (!closing && !typedDone && !typeSeq.running && shown >= scrambleRows) typeSeq.start();
+                        tryMorph();
+                    }
+                    SequentialAnimation {
+                        id: typeSeq
+                        ScriptAction { script: card.cursorOn = true }
+                        NumberAnimation {
+                            target: card; property: "typed"; from: 0; to: card.typeTotal
+                            duration: Math.max(250, Math.min(900, card.typeTotal * 8))
+                        }
+                        PauseAnimation { duration: 220 }   // курсор стоит в конце
+                        ScriptAction { script: { card.cursorOn = false; card.typedDone = true; card.tryMorph(); } }
+                    }
+                    NumberAnimation { id: morphAnim; target: card; property: "morph"; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
+                    readonly property color lineColor: critical ? root.warnColor : root.fgColor
+
+                    // закрытие: текст стирается backspace'ом, карточка уезжает вправо, потом схлопывается
+                    SequentialAnimation {
+                        id: closeAnim
+                        ScriptAction { script: {
+                            morphAnim.stop(); typeSeq.stop();
+                            card.cursorOn = true;
+                            card.delDur = Math.max(140, Math.min(420, card.typed * 4));
+                        } }
+                        ParallelAnimation {
+                            NumberAnimation { target: card; property: "typed"; to: 0; duration: card.delDur }
+                            SequentialAnimation {
+                                PauseAnimation { duration: card.delDur * 0.6 }
+                                NumberAnimation { target: card; property: "slide"; to: card.width + 20; duration: 320; easing.type: Easing.InCubic }
+                            }
+                        }
+                        // место освобождается только сейчас — окна бара поднимаются вместе со схлопыванием
+                        ScriptAction { script: card.collapsing = true }
+                        NumberAnimation { target: card; property: "grow"; to: 0; duration: Fx.resizeMs; easing.type: Fx.resizeEasing }
+                        ScriptAction { script: root.drop(card.modelData) }
+                    }
+                    function close(how) {
+                        if (closing) return;
+                        closing = true;
+                        if (n && how === "dismiss") n.dismiss();
+                        else if (n && how === "expire") n.expire();
+                        closeAnim.start();
+                    }
+                    // закрыто приложением
+                    Connections {
+                        target: card.n
+                        function onClosed() { card.close(""); }
+                    }
+
+                    // ---- таймер (нижняя рамка) ----
+                    readonly property int timeout: critical ? 0 : (n && n.expireTimeout > 0 ? n.expireTimeout : root.defaultTimeout)
+                    property real remain: 1        // 1..0 оставшаяся доля
+                    readonly property bool hovered: hover.containsMouse
+                    Timer {
+                        interval: 50; repeat: true
+                        running: card.timeout > 0 && !card.hovered && !card.closing && card.shown >= card.lineCount
+                        onTriggered: {
+                            card.remain -= 50 / card.timeout;
+                            if (card.remain <= 0) card.close("expire");
+                        }
+                    }
+
+                    Rectangle {   // фон разворачивается вместе со строками, потом ужимается до линии
+                        x: (frame.x0 - 0.5) * card.morph
+                        y: (frame.y0 - 0.5) * card.morph
+                        width: parent.width - 2 * x
+                        height: Math.min(card.lineCount, Math.ceil(card.shown)) * win.lh - 2 * y
+                        color: root.bgColor
+                    }
+                    Rectangle {   // подсветка при наведении
+                        x: (frame.x0 - 0.5) * card.morph
+                        y: (frame.y0 - 0.5) * card.morph
+                        width: parent.width - 2 * x
+                        height: card.lineCount * win.lh - 2 * y
+                        color: "#14ffffff"
+                        visible: card.hovered && !card.closing
+                    }
+
+                    Column {
+                        Repeater {
+                            model: card.lines.length
+                            Item {
+                                id: line
+                                required property int index
+                                readonly property var d: card.lines[index] || { t: "", k: "body" }
+                                readonly property real p: card.progress(index)
+                                width: card.width
+                                height: win.lh
+                                visible: p > 0
+
+                                Label {   // верхняя рамка
+                                    visible: line.d.k === "border"
+                                    height: win.lh
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: root.scramble(line.d.t, line.p)
+                                    color: card.lineColor
+                                    opacity: 1 - Fx.asciiFade(card.morph)
+                                }
+                                Label {   // текст строки (без боковых рамок)
+                                    visible: line.d.k !== "border"
+                                    x: 2 * win.cw
+                                    height: win.lh
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: {
+                                        const pad = " ".repeat(card.iconCols);
+                                        if (line.d.k === "actions") return "";
+                                        const st = card.typeStart[line.index] ?? 0;
+                                        const pos = Math.floor(card.typed);
+                                        const k = Math.max(0, Math.min(line.d.t.length, pos - st));
+                                        const cur = card.cursorOn && pos >= st && pos <= st + line.d.t.length;
+                                        return pad + line.d.t.slice(0, k) + (cur ? "\u2588" : "");
+                                    }
+                                    color: line.d.k === "body" ? root.dimColor : root.fgColor
+                                }
+                                // боковые "|", гаснут при морфинге
+                                Label {
+                                    visible: line.d.k !== "border"
+                                    height: win.lh
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: root.scramble("|", line.p)
+                                    color: card.lineColor
+                                    opacity: 1 - Fx.asciiFade(card.morph)
+                                }
+                                Label {
+                                    visible: line.d.k !== "border"
+                                    x: (root.cols - 1) * win.cw
+                                    height: win.lh
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: root.scramble("|", line.p)
+                                    color: card.lineColor
+                                    opacity: 1 - Fx.asciiFade(card.morph)
+                                }
+
+                                // кнопки действий
+                                Row {
+                                    visible: line.d.k === "actions" && line.p >= 1
+                                    x: (2 + card.iconCols) * win.cw
+                                    height: win.lh
+                                    spacing: win.cw
+                                    Repeater {
+                                        model: card.actions
+                                        Rectangle {
+                                            required property var modelData
+                                            width: al.implicitWidth
+                                            height: win.lh
+                                            color: am.containsMouse ? root.fgColor : "transparent"
+                                            Label {
+                                                id: al
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                text: "[" + modelData.text.toLowerCase() + "]"
+                                                color: am.containsMouse ? "#000000" : root.fgColor
+                                            }
+                                            MouseArea {
+                                                id: am
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: { modelData.invoke(); card.close(""); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // нижняя рамка = таймер: "=" убывают
+                        Label {
+                            readonly property real p: card.progress(card.lineCount - 1)
+                            visible: p > 0
+                            height: win.lh
+                            verticalAlignment: Text.AlignVCenter
+                            readonly property int w: root.cols - 2
+                            readonly property int fillN: card.timeout > 0 ? Math.round(card.remain * w) : 0
+                            text: root.scramble("+" + "=".repeat(fillN) + "-".repeat(w - fillN) + "+", p)
+                            color: card.lineColor
+                            opacity: 1 - Fx.asciiFade(card.morph)
+                        }
+                    }
+
+                    // ---- белая линия по периметру с разрывами под приложение и время ----
+                    Shape {
+                        id: frame
+                        width: card.width
+                        height: card.lineCount * win.lh
+                        visible: card.morph > 0
+                        preferredRendererType: Shape.CurveRenderer
+                        readonly property real x0: Math.round(win.cw / 2) + 0.5
+                        readonly property real y0: Math.round(win.lh / 2) + 0.5
+                        readonly property real x1: Math.round(width - win.cw / 2) - 0.5
+                        readonly property real y1: Math.round(height - win.lh / 2) - 0.5
+                        readonly property real tx0: 2 * win.cw - 3                       // разрыв под [ APP ]
+                        readonly property real tx1: tx0 + appTag.width + 6
+                        readonly property real tg1: x1 - 2 * win.cw + 3                  // разрыв под время
+                        readonly property real tg0: tg1 - timeTag.width - 6
+                        readonly property real per: (tg0 - tx1) + (x1 - tg1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
+                        ShapePath {
+                            strokeColor: card.lineColor
+                            strokeWidth: 1
+                            fillColor: "transparent"
+                            strokeStyle: ShapePath.DashLine
+                            dashPattern: [frame.per + 2, frame.per + 2]
+                            dashOffset: (frame.per + 2) * (1 - card.morph)
+                            startX: frame.tx1; startY: frame.y0
+                            PathLine { x: frame.tg0; y: frame.y0 }
+                            PathMove { x: frame.tg1; y: frame.y0 }
+                            PathLine { x: frame.x1; y: frame.y0 }
+                            PathLine { x: frame.x1; y: frame.y1 }
+                            PathLine { x: frame.x0; y: frame.y1 }
+                            PathLine { x: frame.x0; y: frame.y0 }
+                            PathLine { x: frame.tx0; y: frame.y0 }
+                        }
+                    }
+                    // подписи на верхней линии
+                    Rectangle {
+                        id: appTag
+                        visible: card.morph > 0
+                        opacity: card.morph
+                        x: 2 * win.cw
+                        width: appText.implicitWidth; height: win.lh
+                        color: root.bgColor
+                        Label { id: appText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: "[ " + card.app + " ]"; color: card.lineColor }
+                    }
+                    Rectangle {
+                        id: timeTag
+                        visible: card.morph > 0
+                        opacity: card.morph
+                        x: frame.x1 - 2 * win.cw - width + 0.5
+                        width: timeText.implicitWidth; height: win.lh
+                        color: root.bgColor
+                        Label { id: timeText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: card.time; color: root.dimColor }
+                    }
+                    // таймер: тонкая полоска над нижней линией
+                    Rectangle {
+                        visible: card.morph > 0 && card.timeout > 0
+                        opacity: card.morph * 0.7
+                        x: frame.x0 + 3
+                        y: frame.y1 - 4
+                        height: 2
+                        width: Math.max(0, (frame.x1 - frame.x0 - 6) * card.remain)
+                        color: card.lineColor
+                    }
+
+                    // иконка приложения / картинка
+                    IconImage {
+                        id: cardIcon
+                        visible: card.hasIcon && card.progress(2) >= 1
+                        // в светлой теме картинка остаётся в родных цветах
+                        layer.enabled: Theme.fxActive
+                        layer.effect: ThemeKeep { src: cardIcon; winX: win.screen.width - win.width - 10; screenW: win.screen.width }
+                        x: 2 * win.cw
+                        y: win.lh + (3 * win.lh - 52) / 2
+                        implicitSize: 52
+                        source: card.icon
+                        opacity: card.progress(3)
+                    }
+
+                    MouseArea {
+                        id: hover
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        cursorShape: Qt.PointingHandCursor
+                        z: -1   // кнопки действий выше
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.LeftButton) {
+                                if (card.defaultAction) card.defaultAction.invoke();
+                                root.focusApp(card.n);
+                            }
+                            card.close("dismiss");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ================= центр уведомлений =================
+    PanelWindow {
+        id: center
+        screen: Quickshell.screens[0]
+        anchors { top: true; right: true }
+        margins { top: root.topMargin; right: 10 }
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.namespace: "qs-notifications"
+        color: "transparent"
+        // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
+        Component { id: centerFx; ThemeFx { itemX: center.screen.width - center.width - 10; screenW: center.screen.width } }
+        Binding { target: center.contentItem.layer; property: "effect"; value: centerFx }
+        Binding { target: center.contentItem.layer; property: "enabled"; value: Theme.fxActive && center.visible }
+        // видимость держим сами: иначе в момент закрытия окно на кадр пропадает до старта анимации
+        property bool mapped: false
+        visible: mapped
+        implicitWidth: Math.ceil(root.cols * cw) + 2
+        readonly property real fullH: rows.length * lh
+        property real frameH: fullH
+        Behavior on frameH { NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
+        // рамка сжимается анимацией (clear all) — поверхность окна ужимаем один раз в конце
+        HeldSize { id: centerH; target: Math.max(center.fullH, center.frameH) }
+        implicitHeight: centerH.value
+
+        // ---- clear all: строки уходят в шум волной сверху вниз, потом пустой список проявляется ----
+        property real clearOut: 0
+        property real fresh: 1
+        function clearAll() {
+            if (!root.history.length || clearAnim.running) return;
+            clearAnim.restart();
+        }
+        SequentialAnimation {
+            id: clearAnim
+            NumberAnimation { target: center; property: "clearOut"; from: 0; to: 1; duration: Fx.clearOutMs; easing.type: Easing.InQuad }
+            ScriptAction { script: { center.fresh = 0; root.clearHistory(); center.clearOut = 0; } }
+            NumberAnimation { target: center; property: "fresh"; to: 1; duration: Fx.clearInMs; easing.type: Easing.OutQuad }
+        }
+        function contentP(i) {
+            const n = rows.length;
+            const q = Math.max(0, Math.min(1, (clearOut * (n + 4) - i) / 4));
+            return Math.min(progress(i), 1 - q) * fresh;
+        }
+
+        // ---- do not disturb: кнопка перепроявляется, рамка плавно краснеет ----
+        property real dndP: 1
+        NumberAnimation { id: dndAnim; target: center; property: "dndP"; from: 0; to: 1; duration: 380; easing.type: Easing.OutQuad }
+        Connections { target: root; function onDndChanged() { dndAnim.restart(); } }
+        readonly property color lineColor: root.dnd ? root.warnColor : root.fgColor
+        property color lineAnim: lineColor
+        Behavior on lineAnim { ColorAnimation { duration: 400 } }
+
+        Label { id: cprobe; visible: false; text: "M".repeat(100) }
+        readonly property real cw: cprobe.implicitWidth / 100
+        readonly property int lh: cprobe.implicitHeight + 3
+        readonly property int inner: root.cols - 4
+        readonly property int maxEntries: 8
+
+        // строки: k = top | ctl | sep | app | sum | body | empty | more | bottom
+        readonly property var rows: {
+            const out = [{ k: "top" }, { k: "ctl" }, { k: "sep" }];
+            const h = root.history;
+            if (!h.length) out.push({ k: "empty" });
+            const shownN = Math.min(h.length, maxEntries);
+            for (let i = 0; i < shownN; i++) {
+                const e = h[i];
+                if (i > 0) out.push({ k: "gap" });
+                out.push({ k: "app", e: e });
+                const sum = e.summary.length > inner ? e.summary.slice(0, inner - 3) + "..." : e.summary;
+                if (sum) out.push({ k: "sum", e: e, t: sum });
+                for (const b of root.wrap(e.body, inner, 2)) out.push({ k: "body", e: e, t: b });
+            }
+            if (h.length > shownN) out.push({ k: "more", t: "... " + (h.length - shownN) + " more" });
+            out.push({ k: "bottom" });
+            return out;
+        }
+
+        // ---- анимация: строки из шума -> рамка в линию; закрытие одновременно назад ----
+        property real shown: 0
+        property real morph: 0
+        readonly property int scrambleRows: 4
+        function progress(i) { return Math.max(0, Math.min(1, (shown - i) / scrambleRows)); }
+        Timer {
+            interval: 16; repeat: true
+            running: root.centerOpen && center.shown < center.rows.length + center.scrambleRows
+            onTriggered: {
+                center.shown = Math.min(center.rows.length + center.scrambleRows, center.shown + Fx.revealStep(center.rows.length + center.scrambleRows));
+                if (center.shown >= center.rows.length + center.scrambleRows - Fx.morphLead && center.morph === 0 && !morphAnim.running) morphAnim.start();
+            }
+        }
+        NumberAnimation { id: morphAnim; target: center; property: "morph"; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
+        SequentialAnimation {
+            id: closeAnim
+            ScriptAction { script: morphAnim.stop() }
+            ParallelAnimation {
+                NumberAnimation { target: center; property: "shown"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+                NumberAnimation { target: center; property: "morph"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+            }
+            ScriptAction { script: if (!root.centerOpen) center.mapped = false }
+        }
+        Connections {
+            target: root
+            function onCenterOpenChanged() {
+                if (root.centerOpen) { closeAnim.stop(); center.shown = 0; center.morph = 0; center.mapped = true; grabDelay.restart(); }
+                else { grab.active = false; closeAnim.restart(); }
+            }
+        }
+
+        // клик мимо — закрыть (включаем чуть позже, когда окно уже появилось)
+        HyprlandFocusGrab {
+            id: grab
+            windows: [center]
+            // сразу после включения Hyprland может ложно сбросить grab, когда меню бара отдаёт свой —
+            // клика мимо не было, включаем заново; настоящий клик мимо закрывает центр
+            property real armedAt: 0
+            onActiveChanged: if (active) armedAt = Date.now()
+            onCleared: {
+                if (root.centerOpen && Date.now() - armedAt < 500) { grabDelay.restart(); return; }
+                root.closeCenter();
+            }
+        }
+        Timer { id: grabDelay; interval: 120; onTriggered: if (root.centerOpen) grab.active = true }
+
+        property var hoverE: null
+
+        Item {
+            id: body
+            anchors.fill: parent
+
+            Rectangle {   // фон: разворачивается со строками, потом ужимается до линии
+                x: (frame.x0 - 0.5) * center.morph
+                y: (frame.y0 - 0.5) * center.morph
+                width: parent.width - 2 * x
+                // ограничиваем анимированной высотой рамки (не числом строк — после clear all оно падает сразу)
+                height: Math.min(center.frameH, Math.ceil(center.shown) * center.lh) - 2 * y
+                color: root.bgColor
+            }
+
+            Column {
+                Repeater {
+                    model: center.rows.length
+                    Item {
+                        id: row
+                        required property int index
+                        readonly property var d: center.rows[index] || { k: "gap" }
+                        readonly property real p: center.progress(index)
+                        readonly property bool entry: d.e !== undefined
+                        width: center.width
+                        height: center.lh
+                        visible: p > 0
+
+                        // подсветка уведомления под курсором (все его строки)
+                        Rectangle {
+                            x: center.cw; width: parent.width - 2 * center.cw; height: parent.height
+                            color: "#1fffffff"
+                            visible: row.entry && center.hoverE === row.d.e
+                        }
+
+                        // ASCII-рамка: верх/низ/разделители и боковые "|", гаснут при морфинге
+                        Label {
+                            opacity: 1 - Fx.asciiFade(center.morph)
+                            height: center.lh; verticalAlignment: Text.AlignVCenter
+                            color: row.d.k === "sep" || row.d.k === "gap" ? root.dimColor : root.fgColor
+                            text: {
+                                const c = root.cols, k = row.d.k;
+                                let t;
+                                if (k === "top") { const h = "+-[ NOTIFICATIONS " + root.history.length + " ]"; t = h + "-".repeat(c - h.length - 1) + "+"; }
+                                else if (k === "bottom") t = "+" + "-".repeat(c - 2) + "+";
+                                else if (k === "sep") t = "|" + "-".repeat(c - 2) + "|";
+                                else t = "|" + " ".repeat(c - 2) + "|";
+                                return root.scramble(t, row.p);
+                            }
+                        }
+                        // разделитель в режиме линии: тонкая серая черта
+                        Rectangle {
+                            visible: row.d.k === "sep"
+                            opacity: center.morph
+                            x: Math.round((0.5 + Fx.sepInset) * center.cw); width: parent.width - 2 * x
+                            y: Math.round(parent.height / 2); height: 1
+                            color: "#44ffffff"
+                        }
+
+                        // содержимое
+                        Label {
+                            visible: ["app", "sum", "body", "empty", "more"].includes(row.d.k) && center.contentP(row.index) > 0
+                            x: 2 * center.cw
+                            height: center.lh; verticalAlignment: Text.AlignVCenter
+                            color: row.d.k === "app" || row.d.k === "sum" ? root.fgColor : root.dimColor
+                            readonly property real cp: center.contentP(row.index)
+                            text: {
+                                const k = row.d.k;
+                                if (k === "app") return root.scramble("> " + row.d.e.app.toUpperCase(), cp);
+                                if (k === "empty") return root.scramble("no notifications", cp);
+                                return root.scramble(row.d.t || "", cp);
+                            }
+                        }
+                        Label {   // время справа в строке приложения
+                            visible: row.d.k === "app"
+                            x: (root.cols - 2) * center.cw - width
+                            height: center.lh; verticalAlignment: Text.AlignVCenter
+                            color: root.dimColor
+                            text: row.d.k === "app" ? root.scramble(Qt.formatTime(row.d.e.t, "HH:mm"), center.contentP(row.index)) : ""
+                        }
+
+                        // кнопки: [ dnd ] и [ clear ]
+                        Row {
+                            visible: row.d.k === "ctl"
+                            x: 2 * center.cw
+                            height: center.lh
+                            spacing: center.cw * 2
+                            Repeater {
+                                // модель постоянная: при переключении меняется только текст, кнопки не пересоздаются
+                                model: ["dnd", "clear"]
+                                Rectangle {
+                                    required property var modelData
+                                    readonly property string label: modelData === "dnd"
+                                        ? (root.dnd ? "[x] do not disturb" : "[ ] do not disturb") : "[ clear all ]"
+                                    width: bl.implicitWidth; height: center.lh
+                                    color: bm.containsMouse ? root.fgColor : "transparent"
+                                    Label {
+                                        id: bl
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: root.scramble(parent.label, Math.min(row.p, modelData === "dnd" ? center.dndP : 1))
+                                        color: bm.containsMouse ? "#000000" : (modelData === "dnd" && root.dnd ? root.warnColor : root.fgColor)
+                                    }
+                                    MouseArea {
+                                        id: bm
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: modelData === "dnd" ? (root.dnd = !root.dnd) : center.clearAll()
+                                    }
+                                }
+                            }
+                        }
+
+                        // ЛКМ по уведомлению — открыть приложение, ПКМ — убрать
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: row.entry
+                            hoverEnabled: true
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            cursorShape: Qt.PointingHandCursor
+                            onEntered: center.hoverE = row.d.e
+                            onExited: if (center.hoverE === row.d.e) center.hoverE = null
+                            onClicked: mouse => {
+                                if (mouse.button === Qt.LeftButton) root.openEntry(row.d.e);
+                                else { try { row.d.e.n.dismiss(); } catch (err) {} root.removeHistory(row.d.e); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // белая линия по периметру, разрыв под заголовок
+            Shape {
+                id: frame
+                width: parent.width
+                height: center.frameH
+                visible: center.morph > 0
+                preferredRendererType: Shape.CurveRenderer
+                readonly property real x0: Math.round(center.cw / 2) + 0.5
+                readonly property real y0: Math.round(center.lh / 2) + 0.5
+                readonly property real x1: Math.round(width - center.cw / 2) - 0.5
+                readonly property real y1: Math.round(height - center.lh / 2) - 0.5
+                readonly property real tx0: 2 * center.cw - 3
+                readonly property real tx1: tx0 + titleTag.width + 6
+                readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
+                ShapePath {
+                    strokeColor: center.lineAnim; strokeWidth: 1; fillColor: "transparent"
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [frame.per + 2, frame.per + 2]
+                    dashOffset: (frame.per + 2) * (1 - center.morph)
+                    startX: frame.tx1; startY: frame.y0
+                    PathLine { x: frame.x1; y: frame.y0 }
+                    PathLine { x: frame.x1; y: frame.y1 }
+                    PathLine { x: frame.x0; y: frame.y1 }
+                    PathLine { x: frame.x0; y: frame.y0 }
+                    PathLine { x: frame.tx0; y: frame.y0 }
+                }
+            }
+            Rectangle {
+                id: titleTag
+                visible: center.morph > 0
+                opacity: center.morph
+                x: 2 * center.cw
+                width: tt.implicitWidth; height: center.lh
+                color: root.bgColor
+                Label { id: tt; height: center.lh; verticalAlignment: Text.AlignVCenter; color: center.lineAnim
+                        text: "[ " + (root.dnd ? "DO NOT DISTURB " : "NOTIFICATIONS ") + root.history.length + " ]" }
+            }
+        }
+    }
+}

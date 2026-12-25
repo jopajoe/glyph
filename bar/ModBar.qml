@@ -4750,7 +4750,7 @@ Scope {
                 // активное окно: иконка и заголовок, анимация смены — Settings > Look > bar > window title
                 WinTitle {
                     Layout.row: 0; Layout.column: root.lcol("title")
-                    Layout.leftMargin: 7
+                    Layout.leftMargin: 15
                     Layout.alignment: Qt.AlignVCenter
                     visible: Settings.shown("left", "title")
                     implicitHeight: root.barHeight - 8
