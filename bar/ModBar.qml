@@ -4593,10 +4593,11 @@ Scope {
                                     x: 4
                                     height: parent.height
                                     opacity: wr.w.p
-                                    BarText {   // номер воркспейса (без "WS:")
+                                    BarText {   // номер воркспейса (без "WS:") — крупнее остального текста бара
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: wr.w.wsName
                                         color: wr.col
+                                        font.pixelSize: root.fontSize + 4
                                     }
                                     Repeater {
                                         model: appModel
