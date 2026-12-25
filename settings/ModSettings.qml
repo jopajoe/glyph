@@ -187,6 +187,8 @@ Scope {
               tip: "text size in the bar's menus (CPU, GPU, sound, network...); the whole menu grows with it" },
             { kind: "ch", sect: "bar", key: "separator", label: "separator", opts: ["none", "|", "/", "·", "•", ":"],
               tip: "between groups of modules on the right; none = just a gap" },
+            { kind: "ch", sect: "bar", key: "titleAnim", label: "window title", opts: ["curtain", "roll", "typing", "flip", "decode", "none"],
+              tip: "how the title changes when you switch windows: curtain = a solid bar sweeps across, roll = slides up, typing = erased and typed, flip = departure board, decode = out of noise" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" },
             hd("windows"),

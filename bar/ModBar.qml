@@ -4730,84 +4730,18 @@ Scope {
                     }
                 }
 
-                // при смене активного окна: иконка "выпрыгивает", заголовок проявляется из шума
-                Connections {
-                    target: ToplevelManager
-                    function onActiveToplevelChanged() { winAnim.restart(); }
-                }
-                ParallelAnimation {
-                    id: winAnim
-                    NumberAnimation { target: winTitle; property: "p"; from: 0; to: 1; duration: 550 }
-                    NumberAnimation { target: winIcon; property: "scale"; from: 0.3; to: 1; duration: 320; easing.type: Easing.OutBack }
-                    NumberAnimation { target: winIcon; property: "opacity"; from: 0; to: 1; duration: 200 }
-                    NumberAnimation { target: winTitle; property: "slide"; from: -10; to: 0; duration: 300; easing.type: Easing.OutCubic }
-                }
-
-                // иконка активного окна: по appId ищем .desktop-файл, из него берём иконку
-                IconImage {
-                    id: winIcon
+                // активное окно: иконка и заголовок, анимация смены — Settings > Look > bar > window title
+                WinTitle {
                     Layout.row: 0; Layout.column: root.lcol("title")
-                    readonly property var win: ToplevelManager.activeToplevel
-                    readonly property string appId: win ? (win.appId || "") : ""
-                    // обращение к applications.values нужно, чтобы поиск повторился, когда список .desktop догрузится
-                    readonly property var entry: appId && DesktopEntries.applications.values.length >= 0
-                                                 ? DesktopEntries.heuristicLookup(appId) : null
-                    readonly property string iconName: entry && entry.icon ? entry.icon : appId.toLowerCase()
-                    source: iconName ? Quickshell.iconPath(iconName, true) : ""
-                    visible: source != "" && Settings.shown("left", "title")
-                    implicitSize: 16
                     Layout.leftMargin: 7
                     Layout.alignment: Qt.AlignVCenter
-                    // в светлой теме иконка остаётся в родных цветах
-                    layer.enabled: Theme.fxActive
-                    layer.effect: ThemeKeep { src: winIcon; screenW: bar.width }
-                }
-                // заголовок окна: без хвоста " - Имя приложения"; длинный — в окне фиксированной ширины бегает туда-обратно,
-                // иконка слева стоит на месте
-                Item {
-                    id: winTitleBox
-                    Layout.row: 0; Layout.column: root.lcol("title") + 1
                     visible: Settings.shown("left", "title")
-                    readonly property int maxW: 300
-                    readonly property real over: Math.max(0, winTitle.implicitWidth - maxW)
-                    Layout.leftMargin: (winIcon.visible ? 5 : 7) + winTitle.slide
-                    Layout.alignment: Qt.AlignVCenter
-                    implicitWidth: Math.min(winTitle.implicitWidth, maxW)
-                    implicitHeight: winTitle.implicitHeight
-                    clip: true
-                    property real shift: 0
-                    onOverChanged: titleMarquee.restart()
-                    SequentialAnimation {
-                        id: titleMarquee
-                        running: winTitleBox.over > 0
-                        loops: Animation.Infinite
-                        PropertyAction { target: winTitleBox; property: "shift"; value: 0 }
-                        PauseAnimation { duration: 2000 }
-                        NumberAnimation { target: winTitleBox; property: "shift"; to: winTitleBox.over; duration: winTitleBox.over * 28; easing.type: Easing.InOutSine }
-                        PauseAnimation { duration: 1500 }
-                        NumberAnimation { target: winTitleBox; property: "shift"; to: 0; duration: winTitleBox.over * 14; easing.type: Easing.InOutSine }
-                    }
-                    BarText {
-                        id: winTitle
-                        property real p: 1
-                        property real slide: 0
-                        x: -winTitleBox.shift
-                        anchors.verticalCenter: parent.verticalCenter
-                        readonly property string raw: ToplevelManager.activeToplevel ? ToplevelManager.activeToplevel.title : ""
-                        readonly property string appName: winIcon.entry && winIcon.entry.name ? winIcon.entry.name : ""
-                        // "(137) Видео - YouTube - Zen Browser" -> "Видео - YouTube"
-                        readonly property string full: {
-                            let t = raw.replace(/^\(\d+\)\s*/, "");
-                            const m = t.match(/^(.+?)\s+[-—–|]\s+([^-—–|]+)$/);
-                            if (m && appName) {
-                                const tail = m[2].trim().toLowerCase(), an = appName.toLowerCase();
-                                if (an.indexOf(tail) >= 0 || tail.indexOf(an) >= 0 || tail.indexOf(an.split(" ")[0]) >= 0) t = m[1];
-                            }
-                            return t;
-                        }
-                        opacity: 0.4 + 0.6 * p
-                        text: Fx.scramble(full, p, "barTitle")
-                    }
+                    implicitHeight: root.barHeight - 8
+                    fg: root.fgColor
+                    fontName: root.fontName
+                    fontSize: root.fontSize
+                    screenW: bar.width
+                    style: String(Settings.get("bar", "titleAnim") || "curtain")
                 }
             }
 
