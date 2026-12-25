@@ -5049,7 +5049,8 @@ Scope {
                 Item {
                     id: privRow
                     anchors.verticalCenter: parent.verticalCenter
-                    readonly property int px: Math.max(1, Math.floor((root.barHeight - 4) / 16))
+                    readonly property int px1: Math.max(1, Math.floor((root.barHeight - 4) / 16))   // два ряда влезают в бар
+                    readonly property int px: n === 1 ? 2 * px1 : px1   // один значок — крупно, как остальные значки бара
                     readonly property int sz: 7 * px
                     readonly property int gap: 2
                     readonly property var ons: [root.priv.mic.length > 0, root.priv.cam.length > 0, root.priv.screen.length > 0]
@@ -5069,7 +5070,7 @@ Scope {
                     Repeater {
                         model: [
                             ["..XXX..", "..XXX..", "..XXX..", "X.XXX.X", "X.....X", ".XXXXX.", "...X..."],   // микрофон
-                            [".......", "XXXXX..", "X...XX.", "X...X.X", "X...XX.", "XXXXX..", "......."],   // камера
+                            ["..XXX..", ".X...X.", ".X.X.X.", ".X...X.", "..XXX..", "...X...", ".XXXXX."],   // камера (веб-камера на подставке)
                             ["XXXXXXX", "X.....X", "X.....X", "X.....X", "XXXXXXX", "...X...", "..XXX.."]    // экран
                         ]
                         Canvas {
@@ -5086,6 +5087,7 @@ Scope {
                             Behavior on opacity { NumberAnimation { duration: pc.on ? 260 : Fx.closeMs } }
                             readonly property color col: bar.keepCol(root.fgColor, pc)
                             onColChanged: requestPaint()
+                            onWidthChanged: requestPaint()
                             onPaint: {
                                 const c = getContext("2d"), k = privRow.px;
                                 c.reset(); c.fillStyle = col;
