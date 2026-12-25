@@ -5225,6 +5225,8 @@ Scope {
                     visible: Settings.bar("layout")
                     // ширина с запасом под плашку (3 px с каждой стороны текста), не прыгает от «шума»
                     implicitWidth: kbZero.implicitWidth + 8
+                    // запас под плашку (по 4 px) не считаем промежутком — иначе вокруг раскладки дыры шире, чем у соседей
+                    Layout.leftMargin: -4; Layout.rightMargin: -4
                     implicitHeight: root.barHeight
                     clip: true
                     BarText { id: kbZero; visible: false; text: "WW" }
