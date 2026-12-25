@@ -4354,7 +4354,7 @@ Scope {
                     text: ""
                     font.family: root.iconFont
                     font.pixelSize: 16
-                    Layout.rightMargin: 14
+                    Layout.rightMargin: 11
                     onClicked: bar.popupAt("power", null, archBtn)
                 }
                 // словарь / переводчик (Super+D)
@@ -4369,7 +4369,7 @@ Scope {
                     font.pixelSize: 15
                     font.bold: false
                     color: bar.dictOpen ? "#ffffff" : root.fgColor
-                    Layout.rightMargin: 12
+                    Layout.rightMargin: 13
                     onClicked: bar.popupAt("dict", null, dictBtn)
                 }
 
@@ -4384,7 +4384,7 @@ Scope {
                     font.family: root.iconFont
                     font.pixelSize: 15
                     font.bold: false
-                    Layout.rightMargin: 12
+                    Layout.rightMargin: 13
                     onClicked: Quickshell.execDetached(["qs", "ipc", "call", "ai", "toggle"])
                 }
 
@@ -4397,7 +4397,7 @@ Scope {
                     opacity: pomoBtn_hv.hovered ? 1 : root.restOp
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: 14
+                    Layout.rightMargin: 12
                     implicitWidth: pomoRow.implicitWidth
                     implicitHeight: pomoRow.implicitHeight
                     readonly property bool brk: root.pomoPhase === "short" || root.pomoPhase === "long"
@@ -4450,7 +4450,7 @@ Scope {
                     Layout.row: 0; Layout.column: root.lcol("screen")
                     visible: Settings.shown("left", "screen")
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: 14
+                    Layout.rightMargin: 12
                     implicitWidth: stGlyph.implicitWidth
                     implicitHeight: stGlyph.implicitHeight
                     IconGlyph {
@@ -4474,7 +4474,7 @@ Scope {
                     Layout.row: 0; Layout.column: root.lcol("theme")
                     visible: Settings.shown("left", "theme")
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: 14
+                    Layout.rightMargin: 12
                     implicitWidth: themeRow.implicitWidth
                     implicitHeight: themeRow.implicitHeight
                     Row {
@@ -4497,6 +4497,8 @@ Scope {
 
                 RowLayout {
                     Layout.row: 0; Layout.column: root.lcol("ws")
+                    // поля под плашку активного (по 4 px) и хвост 2 px не считаем промежутком до соседей
+                    Layout.leftMargin: -2; Layout.rightMargin: -6
                     visible: Settings.shown("left", "ws")
                     spacing: 0
                     Repeater {
@@ -4768,7 +4770,7 @@ Scope {
                     source: iconName ? Quickshell.iconPath(iconName, true) : ""
                     visible: source != "" && Settings.shown("left", "title")
                     implicitSize: 16
-                    Layout.leftMargin: 10
+                    Layout.leftMargin: 7
                     Layout.alignment: Qt.AlignVCenter
                     // в светлой теме иконка остаётся в родных цветах
                     layer.enabled: Theme.fxActive
@@ -4782,7 +4784,7 @@ Scope {
                     visible: Settings.shown("left", "title")
                     readonly property int maxW: 300
                     readonly property real over: Math.max(0, winTitle.implicitWidth - maxW)
-                    Layout.leftMargin: (winIcon.visible ? 8 : 10) + winTitle.slide
+                    Layout.leftMargin: (winIcon.visible ? 5 : 7) + winTitle.slide
                     Layout.alignment: Qt.AlignVCenter
                     implicitWidth: Math.min(winTitle.implicitWidth, maxW)
                     implicitHeight: winTitle.implicitHeight
@@ -5789,6 +5791,7 @@ Scope {
                     opacity: bellBtn_hv.hovered ? 1 : root.restOp
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.row: 0; Layout.column: root.col("bell")
+                    Layout.leftMargin: -6   // у колокольчика широкое поле слева в шрифте — иначе дыра после часов
                     visible: Settings.bar("bell")
                     Layout.alignment: Qt.AlignVCenter
                     // место под цифру появляется вместе с ней
