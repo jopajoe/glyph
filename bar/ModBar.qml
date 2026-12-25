@@ -980,15 +980,46 @@ Scope {
         return "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + (sl || "auto") + "&tl=" + tl
             + "&hl=en&dt=t&dt=at&dt=bd&dt=md&dt=ex&dt=rm&dt=ss&q=" + encodeURIComponent(q);
     }
+    // Google (неофициальный gtx) иногда режет IP: отвечает переадресацией на google.com/sorry («подозрительный
+    // трафик»). Тогда — MyMemory (бесплатный, язык определяет сам), а Google не трогаем 10 минут,
+    // чтобы частыми запросами не продлевать блокировку
+    property real dictGoogleOffUntil: 0
     function dictFetch(url, cb) {
+        if (Date.now() < dictGoogleOffUntil) { dictMyMemory(url, cb); return; }
         const x = new XMLHttpRequest();
         x.onreadystatechange = () => {
             if (x.readyState !== XMLHttpRequest.DONE) return;
             let d = null;
             try { d = x.status === 200 ? JSON.parse(x.responseText) : null; } catch (e) {}
-            cb(d);
+            if (d) { cb(d); return; }
+            if (x.status !== 0 || /google\.com\/sorry/.test(String(x.responseURL || ""))) {   // ответ есть, но не перевод — блок
+                dictGoogleOffUntil = Date.now() + 600000;
+                console.warn("dict: Google Translate refused (" + x.status + "), using MyMemory for 10 min");
+            }
+            dictMyMemory(url, cb);
         };
         x.open("GET", url);
+        x.send();
+    }
+    // тот же запрос через MyMemory; ответ — в виде Google ([[[перевод, оригинал]], null, язык]), чтобы дальше всё как было
+    function dictMyMemory(gurl, cb) {
+        const arg = k => { const m = String(gurl).match(new RegExp("[?&]" + k + "=([^&]*)")); return m ? decodeURIComponent(m[1]) : ""; };
+        const q = arg("q"), tl = arg("tl") || "ru", sl = arg("sl") || "auto";
+        if (!q || q.length > 480) { cb(null); return; }
+        const x = new XMLHttpRequest();
+        x.onreadystatechange = () => {
+            if (x.readyState !== XMLHttpRequest.DONE) return;
+            let r = null;
+            try { r = x.status === 200 ? JSON.parse(x.responseText) : null; } catch (e) {}
+            const rd = r && r.responseData;
+            // «тот же язык» (русское слово в русский) — не ошибка: язык известен, словарь сам повернёт в EN
+            if (r && /DISTINCT LANGUAGES/i.test(String(r.responseDetails || rd && rd.translatedText || ""))) { cb([[[q, q]], null, tl]); return; }
+            if (!rd || r.responseStatus !== 200 || !rd.translatedText) { cb(null); return; }
+            const det = String(rd.detectedLanguage || (sl !== "auto" ? sl : "")).toLowerCase().split("-")[0];
+            cb([[[String(rd.translatedText), q]], null, det || null]);
+        };
+        x.open("GET", "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(q) + "&langpair="
+               + (sl === "auto" ? "autodetect" : sl) + "|" + tl);
         x.send();
     }
     // язык слова по раскладке, на которой его набрали: одно слово Google часто путает
@@ -2635,6 +2666,9 @@ Scope {
                 }
 
                 function lyrics(): void { root.lyricsOpen = !root.lyricsOpen; }
+                // проверка словаря без окна: dictTest «слово», через секунду dictResult
+                function dictTest(q: string): void { root.dictLookup(q); }
+                function dictResult(): string { return root.dictState + " " + root.dictPair + " " + JSON.stringify(root.dictData ? root.dictData[0] : null) + (root.dictGoogleOffUntil > Date.now() ? " (via MyMemory)" : ""); }
         function lyricsTr(): void { root.lyricsTrToggle(); }
         function lyricsScroll(rows: int): void { lyricsWin.browseBy(rows); }
         function lyricsHover(style: string): void { lyricsWin.hoverStyle = style; }
