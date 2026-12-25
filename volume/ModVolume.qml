@@ -68,7 +68,7 @@ Scope {
 
     Connections {
         target: root.sink ? root.sink.audio : null
-        function onVolumeChanged() { nudgeCheck.stop(); root.poke(); }
+        function onVolumeChanged() { root.volChangedAt = Date.now(); root.poke(); }
         function onMutedChanged() { root.poke(); muteFx.restart(); }
     }
 
@@ -81,30 +81,41 @@ Scope {
         function bumpTest(): void { root.shown = true; hideTimer.restart(); root.bump(); }
     }
 
-    // ---- упор в 100%: окно бьётся об стенку и отскакивает, рамка и число вспыхивают, «MAX» ----
-    property real bumpX: 0
+    // ---- упор в 100%: окно прижимается к стенке и светится, пока жмёшь/крутишь; отпустил — отскок ----
+    property real bumpX: 0          // насколько уехала правая стенка, px
     property real bumpK: 0          // 1 — вспышка, гаснет к 0
+    property real bumpT: 0          // куда стенка тянется сейчас
+    property real volChangedAt: 0
+    readonly property real bumpMax: win.pad - 2
     function nudge() {
         if (root.volume < 0.995 || root.muted) return;
-        nudgeCheck.restart();
+        if (Date.now() - volChangedAt < 150) return;   // этот шаг только что довёл до 100 — это ещё не упор
+        bump();
     }
-    Timer { id: nudgeCheck; interval: 120; onTriggered: if (root.volume >= 0.995) root.bump() }
     function bump() {
         if (!armed) return;
         poke();
-        bumpAnim.restart();
+        bumpBack.stop();
+        // резинка: чем дальше растянута, тем меньше поддаётся
+        bumpT = Math.min(bumpMax, Math.max(0, bumpT) + 7 * (1 - Math.max(0, bumpT) / bumpMax));
+        bumpIn.restart();
+        bumpRelease.restart();   // пока щелчки идут (колесо, повтор клавиши) — держим
+    }
+    Timer { id: bumpRelease; interval: 170; onTriggered: { root.bumpT = 0; bumpBack.restart(); } }
+    ParallelAnimation {
+        id: bumpIn
+        NumberAnimation { target: root; property: "bumpX"; to: root.bumpT; duration: 70; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "bumpK"; to: 1; duration: 40 }
     }
     ParallelAnimation {
-        id: bumpAnim
+        id: bumpBack
         SequentialAnimation {
-            NumberAnimation { target: root; property: "bumpX"; to: 7; duration: 55; easing.type: Easing.OutQuad }
-            NumberAnimation { target: root; property: "bumpX"; to: -3; duration: 90; easing.type: Easing.InOutQuad }
+            NumberAnimation { target: root; property: "bumpX"; to: -3; duration: 110 + root.bumpX * 3; easing.type: Easing.InQuad }
             NumberAnimation { target: root; property: "bumpX"; to: 1.5; duration: 80; easing.type: Easing.InOutQuad }
             NumberAnimation { target: root; property: "bumpX"; to: 0; duration: 70; easing.type: Easing.OutQuad }
         }
         SequentialAnimation {
-            NumberAnimation { target: root; property: "bumpK"; to: 1; duration: 40 }
-            PauseAnimation { duration: 160 }
+            PauseAnimation { duration: 60 }
             NumberAnimation { target: root; property: "bumpK"; to: 0; duration: 420; easing.type: Easing.InQuad }
         }
     }
@@ -154,7 +165,9 @@ Scope {
         readonly property int lh: probe.implicitHeight + 8
         // "| VOL  ⣿⣿...⣀  100% |"
         readonly property int cols: 2 + 4 + 2 + root.cells + 2 + 4 + 2
-        implicitWidth: Math.ceil(cols * cw) + 2
+        readonly property int bodyW: Math.ceil(cols * cw) + 2
+        readonly property int pad: Math.round(4 * cw)   // с каждой стороны: запас под уезжающую стенку (упор в 100%)
+        implicitWidth: bodyW + 2 * pad
         implicitHeight: 3 * lh
 
         // ---- показ / скрытие ----
@@ -224,142 +237,150 @@ Scope {
             return o;
         }
 
-        // фон: разворачивается со строками, потом ужимается до линии
-        Rectangle {
-            x: (frame.x0 - 0.5) * win.morph
-            y: (frame.y0 - 0.5) * win.morph
-            width: parent.width - 2 * x
-            height: Math.min(3, Math.ceil(win.shownRows)) * win.lh - 2 * y
-            color: root.bgColor
-            radius: Theme.radiusFor(width, height) * win.morph    // скругление как у окон Hyprland
-        }
+        // всё видимое — в обёртке: по бокам запас под уезжающую стенку, окно остаётся по центру
+        Item {
+            x: win.pad
+            width: win.bodyW
+            height: parent.height
+            // фон: разворачивается со строками, потом ужимается до линии
+            Rectangle {
+                x: (frame.x0 - 0.5) * win.morph
+                y: (frame.y0 - 0.5) * win.morph
+                width: win.bodyW - 2 * x + Math.max(0, root.bumpX) * win.morph
+                height: Math.min(3, Math.ceil(win.shownRows)) * win.lh - 2 * y
+                color: root.bgColor
+                radius: Theme.radiusFor(win.bodyW - 2 * x, height) * win.morph    // скругление как у окон Hyprland
+            }
 
-        // ASCII-рамка (гаснет при морфинге)
-        Column {
-            opacity: 1 - win.asciiFade
-            Repeater {
-                model: 3
-                Label {
-                    required property int index
-                    height: win.lh
-                    verticalAlignment: Text.AlignVCenter
-                    visible: win.progress(index) > 0
-                    color: root.muted ? root.warnColor : root.fgColor
-                    text: {
-                        const c = win.cols;
-                        let t;
-                        if (index === 0) { const h = "+-[ VOLUME ]"; t = h + "-".repeat(c - h.length - 1) + "+"; }
-                        else if (index === 2) t = "+" + "-".repeat(c - 2) + "+";
-                        else t = "|" + " ".repeat(c - 2) + "|";
-                        return root.scramble(t, win.progress(index));
+            // ASCII-рамка (гаснет при морфинге)
+            Column {
+                opacity: 1 - win.asciiFade
+                Repeater {
+                    model: 3
+                    Label {
+                        required property int index
+                        height: win.lh
+                        verticalAlignment: Text.AlignVCenter
+                        visible: win.progress(index) > 0
+                        color: root.muted ? root.warnColor : root.fgColor
+                        text: {
+                            const c = win.cols;
+                            let t;
+                            if (index === 0) { const h = "+-[ VOLUME ]"; t = h + "-".repeat(c - h.length - 1) + "+"; }
+                            else if (index === 2) t = "+" + "-".repeat(c - 2) + "+";
+                            else t = "|" + " ".repeat(c - 2) + "|";
+                            return root.scramble(t, win.progress(index));
+                        }
                     }
                 }
             }
-        }
 
-        // средняя строка: метка, шкала, число
-        Row {
-            y: win.lh
-            x: 2 * win.cw + root.bumpX
-            height: win.lh
-            visible: win.progress(1) > 0
-            Label {
-                width: 6 * win.cw
+            // средняя строка: метка, шкала, число
+            Row {
+                y: win.lh
+                x: 2 * win.cw
                 height: win.lh
-                verticalAlignment: Text.AlignVCenter
-                text: root.scramble(root.muted ? "MUTE" : "VOL", Math.min(win.progress(1), root.muteP))
-                color: root.muted ? root.warnColor : root.fgColor
-                Behavior on color { ColorAnimation { duration: 200 } }
+                visible: win.progress(1) > 0
+                Label {
+                    width: 6 * win.cw
+                    height: win.lh
+                    verticalAlignment: Text.AlignVCenter
+                    text: root.scramble(root.muted ? "MUTE" : "VOL", Math.min(win.progress(1), root.muteP))
+                    color: root.muted ? root.warnColor : root.fgColor
+                    Behavior on color { ColorAnimation { duration: 200 } }
+                }
+                Label {
+                    height: win.lh
+                    verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.StyledText
+                    text: win.progress(1) >= 1 ? win.meterHtml : root.scramble("-".repeat(root.cells), win.progress(1))
+                    transform: Translate { x: root.bumpX }
+                }
+                Label {
+                    width: 6 * win.cw
+                    height: win.lh
+                    horizontalAlignment: Text.AlignRight
+                    verticalAlignment: Text.AlignVCenter
+                    transform: Translate { x: root.bumpX }
+                    text: root.bumpK > 0.5 ? "MAX"
+                                           : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
+                    color: root.muted ? root.dimColor : root.bumpK > 0.05 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK))
+                                      : (root.volume > 1 ? root.overColor : root.fgColor)
+                    Behavior on color { ColorAnimation { duration: 200 } }
+                }
             }
-            Label {
-                height: win.lh
-                verticalAlignment: Text.AlignVCenter
-                textFormat: Text.StyledText
-                text: win.progress(1) >= 1 ? win.meterHtml : root.scramble("-".repeat(root.cells), win.progress(1))
-            }
-            Label {
-                width: 6 * win.cw
-                height: win.lh
-                horizontalAlignment: Text.AlignRight
-                verticalAlignment: Text.AlignVCenter
-                text: root.bumpK > 0.5 ? root.scramble("MAX", 1 - (root.bumpK - 0.5) * 0.6)
-                                       : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
-                color: root.muted ? root.dimColor : root.bumpK > 0.05 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.70, 0.28, root.bumpK))
-                                  : (root.volume > 1 ? root.overColor : root.fgColor)
-                Behavior on color { ColorAnimation { duration: 200 } }
-            }
-        }
 
-        // белая линия по периметру с разрывом под заголовок; при mute — красная
-        Shape {
-            id: frame
-            opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
-            anchors.fill: parent
-            anchors.leftMargin: root.bumpX * 0.5; anchors.rightMargin: -root.bumpX * 0.5
-            visible: win.morph > 0
-            preferredRendererType: Shape.CurveRenderer
-            readonly property real x0: Math.round(win.cw / 2) + 0.5
-            readonly property real y0: Math.round(win.lh / 2) + 0.5
-            readonly property real x1: Math.round(width - win.cw / 2) - 0.5
-            readonly property real y1: Math.round(height - win.lh / 2) - 0.5
-            readonly property real tx0: 2 * win.cw - 3
-            readonly property real tx1: tx0 + titleTag.width + 6
-            readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
-            ShapePath {
-                strokeColor: root.muted ? root.warnColor : root.bumpK > 0.02 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.70, 0.28, root.bumpK)) : root.fgColor
-                strokeWidth: 1
-                fillColor: "transparent"
-                strokeStyle: ShapePath.DashLine
-                dashPattern: [frame.per + 2, frame.per + 2]
-                dashOffset: (frame.per + 2) * (1 - win.morph)
-                startX: frame.tx1; startY: frame.y0
-                // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
-                PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
+            // белая линия по периметру с разрывом под заголовок; при mute — красная
+            Shape {
+                id: frame
+                opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
+                anchors.fill: parent
+                anchors.rightMargin: -root.bumpX
+                visible: win.morph > 0
+                preferredRendererType: Shape.CurveRenderer
+                readonly property real x0: Math.round(win.cw / 2) + 0.5
+                readonly property real y0: Math.round(win.lh / 2) + 0.5
+                readonly property real x1: Math.round(width - win.cw / 2) - 0.5
+                readonly property real y1: Math.round(height - win.lh / 2) - 0.5
+                readonly property real tx0: 2 * win.cw - 3
+                readonly property real tx1: tx0 + titleTag.width + 6
+                readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
+                ShapePath {
+                    strokeColor: root.muted ? root.warnColor : root.bumpK > 0.02 ? Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK)) : root.fgColor
+                    strokeWidth: 1
+                    fillColor: "transparent"
+                    strokeStyle: ShapePath.DashLine
+                    dashPattern: [frame.per + 2, frame.per + 2]
+                    dashOffset: (frame.per + 2) * (1 - win.morph)
+                    startX: frame.tx1; startY: frame.y0
+                    // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+                    PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0 - root.bumpX, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
+                }
             }
-        }
-        Rectangle {
-            id: titleTag
-            visible: win.morph > 0
-            opacity: win.morph
-            x: 2 * win.cw
-            width: tt.implicitWidth
-            height: win.lh
-            color: root.bgColor
-            Label {
-                id: tt
+            Rectangle {
+                id: titleTag
+                visible: win.morph > 0
+                opacity: win.morph
+                x: 2 * win.cw
+                width: tt.implicitWidth
                 height: win.lh
-                verticalAlignment: Text.AlignVCenter
-                text: "[ " + (root.sink ? (root.sink.description || root.sink.nickname || "VOLUME") : "VOLUME").toUpperCase().slice(0, 28) + " ]"
-                color: root.muted ? root.warnColor : root.fgColor
+                color: root.bgColor
+                Label {
+                    id: tt
+                    height: win.lh
+                    verticalAlignment: Text.AlignVCenter
+                    text: "[ " + (root.sink ? (root.sink.description || root.sink.nickname || "VOLUME") : "VOLUME").toUpperCase().slice(0, 28) + " ]"
+                    color: root.muted ? root.warnColor : root.fgColor
+                }
             }
-        }
 
-        MouseArea {
-            id: volHit
-            anchors.fill: parent
-            hoverEnabled: true
-            // шкала: от "| VOL  " (8 символов) на root.cells символов
-            readonly property real mx0: 8 * win.cw
-            readonly property real mx1: mx0 + root.cells * win.cw
-            readonly property bool onMeter: mouseX >= mx0 - win.cw && mouseX <= mx1 + win.cw && mouseY >= win.lh && mouseY < 2 * win.lh
-            readonly property bool onLabel: mouseX < mx0 - win.cw && mouseY >= win.lh && mouseY < 2 * win.lh
-            cursorShape: onMeter || onLabel || pressed ? Qt.PointingHandCursor : Qt.ArrowCursor
-            function setAt(x) {
-                if (root.sink && root.sink.audio)
-                    root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, (x - mx0) / (mx1 - mx0))) * 100) / 100;
+            MouseArea {
+                id: volHit
+                anchors.fill: parent
+                hoverEnabled: true
+                // шкала: от "| VOL  " (8 символов) на root.cells символов
+                readonly property real mx0: 8 * win.cw
+                readonly property real mx1: mx0 + root.cells * win.cw
+                readonly property bool onMeter: mouseX >= mx0 - win.cw && mouseX <= mx1 + win.cw && mouseY >= win.lh && mouseY < 2 * win.lh
+                readonly property bool onLabel: mouseX < mx0 - win.cw && mouseY >= win.lh && mouseY < 2 * win.lh
+                cursorShape: onMeter || onLabel || pressed ? Qt.PointingHandCursor : Qt.ArrowCursor
+                function setAt(x) {
+                    if (root.sink && root.sink.audio)
+                        root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, (x - mx0) / (mx1 - mx0))) * 100) / 100;
+                }
+                property bool dragging: false
+                onPressed: mouse => { dragging = onMeter; if (dragging) setAt(mouse.x); }
+                onPositionChanged: mouse => { if (dragging) setAt(mouse.x); }
+                onReleased: dragging = false
+                onClicked: if (onLabel && root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
+                onWheel: wheel => {
+                    if (!root.sink || !root.sink.audio) return;
+                    if (wheel.angleDelta.y > 0 && root.sink.audio.volume >= 0.995) { root.bump(); return; }   // упор
+                    const v = root.sink.audio.volume + (wheel.angleDelta.y > 0 ? 0.05 : -0.05);
+                    root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
+                }
+                onContainsMouseChanged: if (containsMouse) hideTimer.stop(); else if (root.shown) hideTimer.restart()
             }
-            property bool dragging: false
-            onPressed: mouse => { dragging = onMeter; if (dragging) setAt(mouse.x); }
-            onPositionChanged: mouse => { if (dragging) setAt(mouse.x); }
-            onReleased: dragging = false
-            onClicked: if (onLabel && root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
-            onWheel: wheel => {
-                if (!root.sink || !root.sink.audio) return;
-                if (wheel.angleDelta.y > 0 && root.sink.audio.volume >= 0.995) { root.bump(); return; }   // упор
-                const v = root.sink.audio.volume + (wheel.angleDelta.y > 0 ? 0.05 : -0.05);
-                root.sink.audio.volume = Math.round(Math.max(0, Math.min(1, v)) * 100) / 100;
-            }
-            onContainsMouseChanged: if (containsMouse) hideTimer.stop(); else if (root.shown) hideTimer.restart()
         }
     }
 }
