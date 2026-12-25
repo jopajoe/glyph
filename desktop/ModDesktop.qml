@@ -6,6 +6,7 @@
 //   qs ipc call desktop privacy '{"mic":["discord"],"cam":[],"screen":["zen"]}'
 
 import QtQuick
+import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
@@ -92,18 +93,21 @@ Scope {
             radius: Theme.radiusFor(width, height) * card.morph    // скругление как у окон Hyprland
         }
         // белая линия вместо ASCII-рамки; сверху — разрыв под заголовок (заголовок висит на линии)
-        Item {
+        Shape {
             id: frame
             x: Math.round(card.cw / 2); y: Math.round(card.lh / 2)
             width: parent.width - 2 * x; height: parent.height - 2 * y
             opacity: card.morph
+            preferredRendererType: Shape.CurveRenderer
             readonly property real gapA: 2 * card.cw - 3 - x
             readonly property real gapB: gapA + card.title.length * card.cw + 6   // шрифт моноширинный
-            Rectangle { x: 0; y: 0; width: 1; height: frame.height; color: root.fg }
-            Rectangle { x: frame.width - 1; y: 0; width: 1; height: frame.height; color: root.fg }
-            Rectangle { x: 0; y: frame.height - 1; width: frame.width; height: 1; color: root.fg }
-            Rectangle { x: 0; y: 0; width: Math.max(0, frame.gapA); height: 1; color: root.fg }
-            Rectangle { x: frame.gapB; y: 0; width: Math.max(0, frame.width - frame.gapB); height: 1; color: root.fg }
+            // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
+            ShapePath {
+                strokeColor: root.fg; strokeWidth: 1; fillColor: "transparent"
+                startX: frame.gapB; startY: 0.5
+                PathPolyline { path: Theme.roundRectPath(0.5, 0.5, frame.width - 0.5, frame.height - 0.5,
+                                                          Theme.radiusFor(frame.width, frame.height), frame.gapA, frame.gapB) }
+            }
         }
         Column {
             Repeater {
