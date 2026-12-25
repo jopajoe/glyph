@@ -4662,7 +4662,8 @@ Scope {
                                                 id: aiCount
                                                 visible: ai.count > 1 && ai.r >= 1
                                                 x: aiGlyph.x + aiGlyph.implicitWidth + 1
-                                                y: 3
+                                                y: 1
+                                                px: 2
                                                 value: ai.count
                                                 col: wr.col
                                                 opacity: 0.85

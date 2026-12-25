@@ -5,12 +5,14 @@ Item {
     id: pixNum
     property int value: 0
     property color col: "#e6e6e6"
+    property int px: 1          // размер «пикселя» цифры
     readonly property string txt: String(value)
-    implicitWidth: txt.length * 4 - 1
-    implicitHeight: 5
+    implicitWidth: (txt.length * 4 - 1) * px
+    implicitHeight: 5 * px
     width: implicitWidth; height: implicitHeight
     onTxtChanged: pixCv.requestPaint()
     onColChanged: pixCv.requestPaint()
+    onPxChanged: pixCv.requestPaint()
     Canvas {
         id: pixCv
         anchors.fill: parent
@@ -23,7 +25,7 @@ Item {
             const t = pixNum.txt;
             for (let i = 0; i < t.length; i++) {
                 const g = G[t[i]]; if (!g) continue;
-                for (let k = 0; k < 15; k++) if (g[k] === "X") c.fillRect(i * 4 + k % 3, Math.floor(k / 3), 1, 1);
+                for (let k = 0; k < 15; k++) if (g[k] === "X") c.fillRect((i * 4 + k % 3) * pixNum.px, Math.floor(k / 3) * pixNum.px, pixNum.px, pixNum.px);
             }
         }
     }
