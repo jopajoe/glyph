@@ -97,7 +97,7 @@ Scope {
         poke();
         bumpBack.stop();
         // резинка: чем дальше растянута, тем меньше поддаётся
-        bumpT = Math.min(bumpMax, Math.max(0, bumpT) + 7 * (1 - Math.max(0, bumpT) / bumpMax));
+        bumpT = Math.min(bumpMax, Math.max(0, bumpT) + 6 * (1 - Math.max(0, bumpT) / bumpMax));
         bumpIn.restart();
         bumpRelease.restart();   // пока щелчки идут (колесо, повтор клавиши) — держим
     }
@@ -166,7 +166,7 @@ Scope {
         // "| VOL  ⣿⣿...⣀  100% |"
         readonly property int cols: 2 + 4 + 2 + root.cells + 2 + 4 + 2
         readonly property int bodyW: Math.ceil(cols * cw) + 2
-        readonly property int pad: Math.round(4 * cw)   // с каждой стороны: запас под уезжающую стенку (упор в 100%)
+        readonly property int pad: Math.round(8 * cw)   // с каждой стороны: запас под уезжающую стенку (упор в 100%)
         implicitWidth: bodyW + 2 * pad
         implicitHeight: 3 * lh
 
@@ -303,7 +303,7 @@ Scope {
                     Label {
                         height: win.lh
                         verticalAlignment: Text.AlignVCenter
-                        text: String.fromCharCode(0x28FF).repeat(5)
+                        text: String.fromCharCode(0x28FF).repeat(10)
                         color: Qt.tint(root.fgColor, Qt.rgba(1, 0.42, 0.42, root.bumpK))
                     }
                 }

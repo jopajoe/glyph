@@ -5527,10 +5527,20 @@ Scope {
                             value: root.volume / 100
                             rightPad: open ? 6 : 0
                         }
-                        BarText {
-                            text: root.scramble(root.muted ? "MUTE" : (Math.round(volText.shownVol) + "%").padStart(4, " "), volText.p)
-                            color: root.muted ? root.warnColor : root.fgColor
-                            Behavior on color { ColorAnimation { duration: 250 } }
+                        // число без запаса пробелами: ширина меняется плавно (целыми пикселями), бар не прыгает рывком
+                        Item {
+                            id: volNumBox
+                            property real w: volNum.implicitWidth
+                            Behavior on w { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                            width: Math.round(w)
+                            height: volNum.implicitHeight
+                            clip: true
+                            BarText {
+                                id: volNum
+                                text: root.scramble(root.muted ? "MUTE" : Math.round(volText.shownVol) + "%", volText.p)
+                                color: root.muted ? root.warnColor : root.fgColor
+                                Behavior on color { ColorAnimation { duration: 250 } }
+                            }
                         }
                     }
                     MouseArea {
