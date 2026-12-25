@@ -60,6 +60,10 @@ Item {
             const other = wt.switched && !(wt.win && wt.win === wt.shownWin);
             wt.switched = false;
             wt.shownWin = wt.win;
+            if (demo.running) {                               // идёт показ анимации: прерывает его только смена окна
+                if (!other) return;
+                demo.stop();
+            }
             if (other) wt.show(wt.liveTitle, wt.liveIcon);
             else wt.replace(wt.liveTitle, wt.liveIcon);      // у того же окна сменился заголовок
         }
@@ -102,10 +106,26 @@ Item {
         if (style === "roll") { posAnim.stop(); posAnim.to = seq; posAnim.start(); } else pos = seq;
         fit(w);
     }
-    // выбрали другую анимацию в настройках — показать её
-    onStyleChanged: if (topLayer && (topLayer.title || topLayer.icon)) {
+    // ---- выбрали другую анимацию в настройках — показать её прямо здесь: два примера и обратно к своему окну ----
+    readonly property var samples: [["README.md - glyph", "text-editor"], ["~/projects: htop", "utilities-terminal"]]
+    readonly property real bornAt: Date.now()
+    onStyleChanged: {
+        if (!topLayer || Date.now() - bornAt < 2000) return;   // запуск: настройки только загрузились, никто ничего не менял
         posAnim.stop(); dropBelow(seq); pos = seq;
-        show(topLayer.title, topLayer.icon);
+        demo.left = 2;
+        demo.next();
+        demo.restart();
+    }
+    Timer {
+        id: demo
+        property int left: 0
+        function next() {
+            if (left-- <= 0) { stop(); wt.show(wt.liveTitle, wt.liveIcon); return; }
+            const s = wt.samples.find(x => x[0] !== wt.topLayer.title);   // не тот, что уже на экране
+            wt.show(s[0], Quickshell.iconPath(s[1], true));
+        }
+        interval: wt.dur + 500; repeat: true
+        onTriggered: next()
     }
 
     // барабан: какой слой сейчас напротив окошка (дробное — между двумя)
