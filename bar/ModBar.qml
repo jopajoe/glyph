@@ -41,7 +41,9 @@ Scope {
     readonly property color dimColor: "#8a8a8a"
     readonly property real restOp: 0.8    // кнопки бара в покое чуть приглушены, при наведении — полная яркость
     readonly property color warnColor: "#ff7a7a"
-    readonly property string sep: ""   // между группами бара — просто зазор пошире (16 px), без «|»
+    // разделитель между группами (Settings > bar > separator); none — без знака, только зазор
+    readonly property string sep: { const v = Settings.get("bar", "separator"); return !v || v === "none" ? "" : String(v); }
+    readonly property int sepGap: sep ? 16 : 12   // без знака — зазор чуть шире, чем внутри группы (10)
     // тайминги из Fx для inline-компонентов (синглтон из папки в них не резолвится)
     readonly property int fxReveal: Fx.revealMs
     readonly property int fxClose: Fx.closeMs
@@ -2103,7 +2105,7 @@ Scope {
         }
     }
     component Glyph: BarText { font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false }
-    component Sep: BarText { text: root.sep; color: root.dimColor; Layout.leftMargin: 8; Layout.rightMargin: 8 }
+    component Sep: BarText { text: root.sep; color: root.dimColor; Layout.leftMargin: root.sepGap / 2; Layout.rightMargin: root.sepGap / 2 }
 
     // строка ASCII-меню: появляется с "шумом" по мере анимации
     component MenuLine: BarText {
@@ -5129,7 +5131,7 @@ Scope {
                 id: liveChips
                 readonly property int gap: 18
                 anchors.right: right.left
-                anchors.rightMargin: 24
+                anchors.rightMargin: root.sep ? 24 : root.sepGap
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 14
                 // идёт запись: мигающая точка и время, клик — остановить
@@ -5184,10 +5186,10 @@ Scope {
                         readonly property int kind: root.gapAfter(index)    // 0 нет, 1 зазор, 2 разделитель
                         Layout.row: 0; Layout.column: 3 + 2 * index
                         visible: kind > 0
-                        implicitWidth: kind === 2 ? gapSep.implicitWidth + 16 : 10
+                        implicitWidth: kind === 2 ? (root.sep ? gapSep.implicitWidth : 0) + root.sepGap : 10
                         implicitHeight: gapSep.implicitHeight
                         Layout.alignment: Qt.AlignVCenter
-                        BarText { id: gapSep; x: 8; visible: parent.kind === 2; text: root.sep; color: root.dimColor }
+                        BarText { id: gapSep; x: root.sepGap / 2; visible: parent.kind === 2; text: root.sep; color: root.dimColor }
                     }
                 }
 

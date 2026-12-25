@@ -15,7 +15,8 @@ Singleton {
             bluetooth: true, mic: true, volume: true, cava: true,
             tray: true, weather: true, clock: true, bell: true,
             fontSize: 12, menuSize: "16",   // меню бара: размер текста; "same as bar" — как бар
-            cavaPos: "group"      // group — в правой группе, center — по центру бара
+            cavaPos: "group",     // group — в правой группе, center — по центру бара
+            separator: "none"     // между группами модулей: none — просто зазор, или знак: | / · •
         },
         // шрифты всей оболочки: моноширинный (сетка ASCII) и крупный (заголовки, словарь)
         look: { mono: "Terminus (TTF)", serif: "Pixelated Times New Roman" },

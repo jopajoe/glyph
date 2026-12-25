@@ -185,6 +185,8 @@ Scope {
               tip: "text size in the bar; the largest size depends on the screen" },
             { kind: "ch", sect: "bar", key: "menuSize", label: "menu size", opts: ["same as bar", "12", "14", "16", "18", "20", "22", "24"],
               tip: "text size in the bar's menus (CPU, GPU, sound, network...); the whole menu grows with it" },
+            { kind: "ch", sect: "bar", key: "separator", label: "separator", opts: ["none", "|", "/", "·", "•", ":"],
+              tip: "between groups of modules on the right; none = just a gap" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" },
             hd("windows"),
