@@ -129,7 +129,8 @@ Scope {
         bumpT = 0;
         bumpBack.restart();
     }
-    Timer { id: bumpRelease; interval: 170; onTriggered: root.letGo() }
+    // запас на медленные щелчки и на перехват колёсика пальцем (200–350 мс между щелчками)
+    Timer { id: bumpRelease; interval: 360; onTriggered: root.letGo() }
     ParallelAnimation {
         id: bumpIn
         NumberAnimation { target: root; property: "bumpX"; to: root.bumpT; duration: 70; easing.type: Easing.OutQuad }
