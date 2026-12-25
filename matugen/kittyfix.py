@@ -151,6 +151,38 @@ def wall_hues(path):
     return out
 
 
+def grey_hue(path):
+    """оттенок почти серых обоев (OKLCH): среднее по кругу, вес — цветность и место в списке; чисто серые — холодный"""
+    import math
+    try:
+        raw = open(path).read() if path and not path.startswith("#") else path
+    except OSError:
+        raw = ""
+    x = y = 0.0
+    for i, h in enumerate(re.findall(r"#[0-9a-fA-F]{6}", raw or "")):
+        c = rgb(h)
+        w = (max(c) - min(c)) / (1 + i * 0.3)
+        H = math.radians(to_oklch(c)[2])
+        x, y = x + w * math.cos(H), y + w * math.sin(H)
+    return math.degrees(math.atan2(y, x)) % 360 if math.hypot(x, y) > 0.02 else 255
+
+
+def grey_light(path, bg):
+    """светлая тема на серых обоях: стандартные красный/зелёный/синий на белом выглядят светофором — тянем их
+    оттенки к оттенку обоев и приглушаем: цвета различимы, но из одной гаммы"""
+    H0 = grey_hue(path)
+    out = {}
+    for n, h in enumerate((22, 150, 95, 262, 320, 210), 1):
+        H = h + max(-35, min(35, 0.4 * ((H0 - h + 180) % 360 - 180)))   # не дальше 35°: красный остаётся красноватым
+        for k, L, C, need in ((n, 0.53, 0.09, 4.5), (n + 8, 0.45, 0.11, 6.0)):
+            col = oklch(L, C, H)
+            while contrast(col, bg) < need and L > 0.2:
+                L -= 0.01
+                col = oklch(L, C, H)
+            out["color%d" % k] = col
+    return out
+
+
 def light_from(cols, hues, prim):
     """светлая — из той же палитры, что тёмная (цвета обоев), а не своя: оттенок и сочность те же, только
     темнее по OKLCH (там темнее — не значит бурее, в отличие от HLS), пока не читается на светлом фоне.
@@ -204,6 +236,7 @@ def main():
         bg = tuple(b * (1 - k) + p * k for b, p in zip(bg, prim))
         cols["background"] = bg
     dark_bg = lum(bg) < 0.5
+    no_hue = False
     base6 = wall_palette(sys.argv[2] if len(sys.argv) > 2 else "")
     if base6:
         for n, c in enumerate(base6, 1):
@@ -213,10 +246,13 @@ def main():
         std = {1: "#e5484d", 2: "#46a758", 3: "#e5c07b", 4: "#3e7be6", 5: "#b65fd6", 6: "#3bbfcf"}
         chroma = lambda c: max(c) - min(c)
         if all(chroma(cols.get("color%d" % n, (0, 0, 0))) < 0.06 for n in range(1, 7)):
+            no_hue = True
             for n, h in std.items():
                 cols["color%d" % n] = rgb(h)
     if light:
         new = light_from(cols, wall_hues(sys.argv[2] if len(sys.argv) > 2 else ""), prim)
+        if no_hue:
+            new.update(grey_light(sys.argv[2] if len(sys.argv) > 2 else "", new["background"]))
         text = line.sub(lambda m: m.group(1) + (hexc(new[m.group(2)]) if m.group(2) in new else m.group(3)), text)
         open(path, "w").write(text)
         return
