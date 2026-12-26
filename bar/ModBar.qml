@@ -1073,6 +1073,7 @@ Scope {
         const finish = (d, sl, tl) => {
             if (seq !== dictSeq) return;
             if (!d) { dictState = "error"; dictData = null; dictArrived(); return; }
+            d.asked = q;   // слово ответа — вместе с ответом: dictQuery меняется уже при отправке следующего
             dictData = d;
             dictPair = String(sl || d[2] || "?").toUpperCase() + ">" + tl.toUpperCase();
             dictState = "ok";
@@ -2965,12 +2966,23 @@ Scope {
                     }
 
                     // словарь: рамка — обычные пустые строки меню, текст рисует слой dictLayer шрифтом Times
-                    function dictRows() {
+                    // высота: растёт сразу, сжимается после паузы — при наборе статьи меняются на каждой букве,
+                    // и рамка скакала бы туда-сюда
+                    readonly property int dictWantN: {
+                        if (menuKind !== "dict") return 2;
                         const scrH = bar.screen ? bar.screen.height : 1080;
                         const maxN = Math.max(2, Math.floor((scrH - bar.height - root.popupGap - 24) / lh) - 2);
-                        const n = Math.min(maxN, Math.max(2, Math.ceil((dictLayer.implicitHeight + 6) / lh)));
+                        return Math.min(maxN, Math.max(2, Math.ceil((dictLayer.implicitHeight + 6) / lh)));
+                    }
+                    property int dictN: 2
+                    onDictWantNChanged: {
+                        if (dictWantN >= dictN || dRv <= 0) { dictShrink.stop(); dictN = dictWantN; }
+                        else dictShrink.restart();
+                    }
+                    Timer { id: dictShrink; interval: 450; onTriggered: menuPopup.dictN = menuPopup.dictWantN }
+                    function dictRows() {
                         const out = [];
-                        for (let k = 0; k < n; k++) out.push({ kind: "text", label: "" });
+                        for (let k = 0; k < dictN; k++) out.push({ kind: "text", label: "" });
                         return out;
                     }
                     // словарная статья (укороченная): заголовок — само поле ввода, под ним транскрипция и языки,
@@ -3048,7 +3060,9 @@ Scope {
                         ];
                         for (const r of langRows) out.push(r);
                         // поле стёрто: прошлая статья ещё секунду видна приглушённой, сброс — по таймеру набора
-                        if (!q && !root.dictQuery) {
+                        // первый запрос: ответа ещё нет — тоже она, приглушённая: окно не схлопывается в «...» и обратно
+                        const waiting = !!(q || root.dictQuery) && !root.dictData && root.dictState !== "error";
+                        if (!q && !root.dictQuery || waiting && root.dictHistory.length) {
                             out.push({ sep: true });
                             const h = root.dictHistory.slice(0, 12);
                             if (h.length) {
@@ -3064,9 +3078,9 @@ Scope {
                             return out;
                         }
                         const d = root.dictData;
-                        const aq = root.dictQuery;   // слово, на которое пришёл ответ
-                        if (root.dictState === "error") { out.push({ sep: true }); out.push({ t: "no connection", f: "mono", color: root.warnColor }); return out; }
+                                                if (root.dictState === "error") { out.push({ sep: true }); out.push({ t: "no connection", f: "mono", color: root.warnColor }); return out; }
                         if (!d) { out.push({ sep: true }); out.push({ t: "...", f: "mono", color: dim }); return out; }
+                        const aq = d.asked || root.dictQuery;   // слово, на которое пришёл ответ
 
                         // подзаголовок: транскрипция · языки
                         const tr = (d[0] || []).find(x => x[3]);
@@ -3693,8 +3707,9 @@ Scope {
                     // поверхности на каждом кадре, иначе Wayland дёргается
                     property real visH: contentH
                     Behavior on visH {
-                        // и во время выезда: ответ пришёл, пока окно едет — высота тянется, а не прыгает
-                        enabled: menuPopup.menuKind === "dict" && (menuPopup.borderMorph >= 1 || dShow.running)
+                        // с начала выезда и до конца: ответ может прийти, пока окно едет или рамка ещё
+                        // дорисовывается, — высота всегда тянется, а не прыгает
+                        enabled: menuPopup.menuKind === "dict" && menuPopup.dRv > 0
                         NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing }
                     }
                     // рост — сразу, сжатие поверхности — один раз после анимации (common/HeldSize.qml)
