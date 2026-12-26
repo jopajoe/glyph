@@ -19,7 +19,7 @@
 ## Настройки
 - Окно: «Glyph settings» в лаунчере, пункт в меню кнопки Arch, или `qs ipc call settings open`.
 - Файл: `~/.config/quickshell/settings.json` (можно править руками, применяется сразу).
-- Секреты (ключ ИИ и т.п.): `~/.config/quickshell/secrets/` — права 600, никому не отправлять.
+- Секреты (ключ DeepL и т.п.): `~/.config/quickshell/secrets/` — права 600, никому не отправлять.
 
 ## Демонстрация экрана
 - Выбор окна рисует `sharepicker/shell.qml`, запускает его портал через `sharepicker/pick.sh`

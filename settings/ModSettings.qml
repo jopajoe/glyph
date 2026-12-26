@@ -289,7 +289,6 @@ Scope {
     readonly property int statusH: tui ? 40 : 0      // статусная строка
     readonly property int sideH: tui ? 24 + sections.length * 32 + 24 + statusH : headH + sections.length * 40 + 150
     function sectH(i) { return Math.max(sideH, headH + bodyH(i) + 16 + tipH + statusH); }
-    readonly property int maxH: Math.max(...sections.map((s, i) => sectH(i)))
     // первая строка, которую можно выбрать (подзаголовки — нельзя)
     function firstSel(rs) { const i = rs.findIndex(r => r.kind !== "hd"); return i < 0 ? 0 : i; }
     // группы перестановки в разделе: [{ grp, first }] — first: индекс строки 01

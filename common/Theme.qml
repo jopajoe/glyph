@@ -264,7 +264,6 @@ Singleton {
     function tintRgbAt(kind, L) { return tintAt(kind, L).rgb; }
     readonly property var barTint: tintAt("bar", toL)
     readonly property var winTint: tintAt("win", toL)
-    readonly property bool barTinted: barTint.on
     readonly property bool barTintLight: barTint.light
     readonly property color barTintRgb: barTint.rgb
     readonly property color winTintRgb: winTint.rgb

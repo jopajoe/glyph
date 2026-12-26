@@ -151,7 +151,7 @@ else
   add=("$part")
   # keys that may already be taken in your config
   taken=()
-  for k in R A D I X W; do
+  for k in R A D X W; do
     grep -nE 'bind\(.*\+ *'"$k"'"' "$hl" | grep -vqE '(SHIFT|CTRL|ALT)' && taken+=("Super+$k")
   done
   grep -qE 'bind\(.*"[^"]*Print"' "$hl" && taken+=("Print")

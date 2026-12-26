@@ -555,7 +555,6 @@ Scope {
 
     // приватность (модуль desktop пишет, кто держит микрофон / камеру / экран)
     property var priv: ({ mic: [], cam: [], screen: [] })
-    readonly property bool privOn: priv.mic.length + priv.cam.length + priv.screen.length > 0
     FileView {
         path: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-privacy.json"
         watchChanges: true
@@ -798,6 +797,12 @@ Scope {
         onLoaded: root.wIcons = JSON.parse(text())
     }
 
+    // у XMLHttpRequest в QML нет timeout: через ms обрываем сами, обработчик получит DONE со статусом 0
+    function xhrLimit(x, ms) {
+        const t = Qt.createQmlObject("import QtQuick; Timer { running: true }", root);
+        t.interval = ms;
+        t.triggered.connect(() => { if (x.readyState !== XMLHttpRequest.DONE) x.abort(); t.destroy(); });
+    }
     // fail() — если запрос не удался (нет сети, таймаут, не 200, не JSON); без него — просто wError
     function getJson(url, cb, fail) {
         const x = new XMLHttpRequest();
@@ -812,13 +817,12 @@ Scope {
             }
             bad();
         };
-        x.timeout = 15000;
-        x.ontimeout = bad;
         x.open("GET", url);
         x.send();
+        xhrLimit(x, 15000);
         wTimeout.restart();
     }
-    // страховка: у XMLHttpRequest в QML timeout срабатывает не везде — повисший запрос не держит погоду вечно
+    // страховка: погода не висит на «...» дольше 20 с
     Timer { id: wTimeout; interval: 20000; onTriggered: if (!root.wData) root.wError = true }
 
     // ---- где мы: город из настроек (геокодер open-meteo) или по IP — несколько сервисов по очереди,
@@ -1005,6 +1009,7 @@ Scope {
         };
         x.open("GET", url);
         x.send();
+        xhrLimit(x, 12000);
     }
     // тот же запрос через MyMemory; ответ — в виде Google ([[[перевод, оригинал]], null, язык]), чтобы дальше всё как было
     function dictMyMemory(gurl, cb) {
@@ -1026,6 +1031,7 @@ Scope {
         x.open("GET", "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(q) + "&langpair="
                + (sl === "auto" ? "autodetect" : sl) + "|" + tl);
         x.send();
+        xhrLimit(x, 12000);
     }
     // язык слова по раскладке, на которой его набрали: одно слово Google часто путает
     // (кириллица — русский/болгарский/сербский…). Вставленный из выделения текст — без подсказки.
@@ -1167,6 +1173,7 @@ Scope {
             x.open("GET", "https://en.wiktionary.org/api/rest_v1/page/definition/" + encodeURIComponent(w));
             x.setRequestHeader("Api-User-Agent", "Glyph/1.0 (https://github.com/jopajoe/glyph)");
             x.send();
+            xhrLimit(x, 12000);
         };
         const low = q.toLowerCase();
         tryWord(low, () => low !== q ? tryWord(q, () => cb(null)) : cb(null));
@@ -1212,6 +1219,7 @@ Scope {
         x.setRequestHeader("Authorization", "DeepL-Auth-Key " + deeplKey);
         x.setRequestHeader("Content-Type", "application/json");
         x.send(JSON.stringify(body));
+        xhrLimit(x, 12000);
     }
     // перевод DeepL — главным, вариант Google — в «or:» (если другой)
     function dictWithDeepl(d, txt, q) {
@@ -1252,23 +1260,6 @@ Scope {
     function dictSaveLangs() { dictLangFile.setText(JSON.stringify({ sl: dictSource, tl: dictTarget })); }
     function dictMain(d) {
         return d && d[0] ? d[0].filter(x => typeof x[0] === "string").map(x => x[0]).join("") : "";
-    }
-    // перенос по словам на ширину w; ind — отступ строк-продолжений
-    function wrapText(t, w, ind) {
-        const out = [];
-        let line = "";
-        for (const word of String(t).split(/\s+/).filter(x => x)) {
-            const pre = out.length ? ind : "";
-            if (line && (pre + line + " " + word).length > w) { out.push(pre + line); line = word; }
-            else line = line ? line + " " + word : word;
-            while ((out.length ? ind : "").length + line.length > w) {   // слово длиннее строки
-                const cut = w - (out.length ? ind : "").length;
-                out.push((out.length ? ind : "") + line.slice(0, cut));
-                line = line.slice(cut);
-            }
-        }
-        if (line) out.push((out.length ? ind : "") + line);
-        return out;
     }
 
     // ---- сеть (NetworkManager через nmcli): провод, Wi-Fi, VPN ----
@@ -1994,6 +1985,7 @@ Scope {
         x.open("POST", "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" + lyricsTrLang + "&dt=t");
         x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded;charset=UTF-8");
         x.send("q=" + encodeURIComponent(src.filter(l => l.trim()).join("\n")));
+        xhrLimit(x, 12000);
     }
 
     // текущая строка: последняя, чьё время уже наступило (с небольшим опережением)
@@ -3741,7 +3733,7 @@ Scope {
                     // и развёртка должна дотянуться до актуальной длины меню
                     property bool opening: false
                     readonly property real target: lineCount + scrambleRows
-                    // ---- словарь: анимация как у лаунчера и окна ИИ (launcher/ModLauncher.qml, showAnim):
+                    // ---- словарь: анимация как у лаунчера (launcher/ModLauncher.qml, showAnim):
                     // окно выезжает целиком (dRoll), строки проявляются одной волной (dRv), под конец — белая рамка
                     readonly property bool launcherStyle: menuKind === "dict"
                     property real dRoll: 0
@@ -3867,7 +3859,7 @@ Scope {
                             }
                         }
                     }
-                    // уголки-скобки у словаря — как у окна ИИ
+                    // уголки-скобки у словаря
                     Repeater {
                         model: menuPopup.menuKind === "dict" && frameLine.visible && Theme.hyprRounding <= 0 ? 4 : 0   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                         Item {

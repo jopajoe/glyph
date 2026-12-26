@@ -385,6 +385,12 @@ Scope {
             } catch (e) {}
         }
     }
+    // у XMLHttpRequest в QML нет timeout: через ms обрываем сами, обработчик получит DONE со статусом 0
+    function xhrLimit(x, ms) {
+        const t = Qt.createQmlObject("import QtQuick; Timer { running: true }", root);
+        t.interval = ms;
+        t.triggered.connect(() => { if (x.readyState !== XMLHttpRequest.DONE) x.abort(); t.destroy(); });
+    }
     function refreshRates() {
         if (ratesBusy || (rates && Date.now() / 1000 - ratesFetched < 6 * 3600)) return;
         ratesBusy = true;
@@ -404,6 +410,7 @@ Scope {
         };
         x.open("GET", "https://open.er-api.com/v6/latest/USD");
         x.send();
+        root.xhrLimit(x, 12000);
     }
     readonly property var curSymbols: ({ "$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "₽": "RUB", "₴": "UAH", "₸": "KZT", "₺": "TRY" })
     readonly property var curStems: [
@@ -596,6 +603,7 @@ Scope {
             x.open("GET", "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + sl + "&tl=" + tl
                    + "&hl=en&dt=t&dt=bd&dt=md&dt=ex&dt=rm&dt=ss&q=" + encodeURIComponent(q));
             x.send();
+            root.xhrLimit(x, 12000);
         }
     }
     readonly property bool dictShown: live && mode === "" && dictRes !== null && dictRes.d !== null
@@ -1058,6 +1066,7 @@ Scope {
             x.open("GET", "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&hl="
                    + (/[а-яё]/i.test(q) ? "ru" : "en") + "&q=" + encodeURIComponent(q));
             x.send();
+            root.xhrLimit(x, 12000);
         }
     }
     // строки поиска: сам запрос + подсказки (пока подсказки не пришли — только запрос)
@@ -1150,7 +1159,6 @@ Scope {
     readonly property bool hasSel: anc >= 0 && anc !== cur
     readonly property int selA: Math.min(anc, cur)
     readonly property int selB: Math.max(anc, cur)
-    readonly property bool queryAll: hasSel && selA === 0 && selB === query.length   // Ctrl+A: весь запрос выделен
     function edit(t, c) { editing = true; query = t; editing = false; cur = Math.max(0, Math.min(t.length, c)); anc = -1; }
     function insertText(t) {
         if (hasSel) edit(query.slice(0, selA) + t + query.slice(selB), selA + t.length);

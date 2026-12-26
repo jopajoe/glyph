@@ -22,7 +22,7 @@ fi
 rm -f "$out"
 # отдельный процесс Quickshell по пути: именованный конфиг (qs -c) не находится,
 # потому что в ~/.config/quickshell лежит корневой shell.qml общей оболочки
-qs -p "$HOME/.config/quickshell/sharepicker/shell.qml" >/dev/null 2>&1
+qs -p "$(dirname "$(readlink -f "$0")")/shell.qml" >/dev/null 2>&1
 if [ -s "$out" ]; then
     cp "$out" "$last"
     cat "$out"

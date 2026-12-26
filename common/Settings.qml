@@ -63,7 +63,7 @@ Singleton {
             matugenSkip: "qbittorrent",   // этим программам matugen цвета не меняет: только светлая/тёмная (через Kvantum)
             matugen: "off", matugenScheme: "content", matugenKitty: true, matugenGtk: true, matugenQt: true,     // on — цвет обоев (и видео) отдавать matugen: приложения по его шаблонам
             winOpacity: 0.6,
-            frameOpacity: 1,   // рамки и уголки больших окон (лаунчер, словарь, ИИ, настройки...)   // плотность фона окон: меню бара, лаунчер, словарь, ИИ, настройки, уведомления, OSD
+            frameOpacity: 1,   // рамки и уголки больших окон (лаунчер, словарь, настройки...)   // плотность фона окон: меню бара, лаунчер, словарь, настройки, уведомления, OSD
             weatherBar: true, weatherBarGain: 0.7,     // анимация погоды в баре у часов
             weatherMenu: true, weatherMenuGain: 1.55,  // фон в меню погоды
             micLine: true,                             // линия уровня микрофона в баре

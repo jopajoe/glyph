@@ -44,7 +44,7 @@ while :; do
     # падения за последние 60 с
     fails=$(for t in $fails $now; do [ $((now - t)) -lt 60 ] && echo "$t"; done)
     if [ "$(echo "$fails" | wc -w)" -gt 5 ]; then
-        notify-send -u critical "Glyph" "Оболочка падает раз за разом, пауза 30 с. Лог: $log" 2>/dev/null
+        notify-send -u critical "Glyph" "The shell keeps crashing, waiting 30 s. Log: $log" 2>/dev/null
         sleep 30
         fails=""
     else
