@@ -929,7 +929,16 @@ Scope {
     readonly property var sink: Pipewire.defaultAudioSink
     // выбранный в системе микрофон важнее: Pipewire.defaultAudioSource в Quickshell иногда застревает на
     // старом устройстве (например, наушники переподключились), и кнопка глушила не тот микрофон
-    readonly property var source: Pipewire.preferredDefaultAudioSource || Pipewire.defaultAudioSource
+    // Не биндингом, а через callLater: когда микрофон пропадает (например, комп ушёл в простой), Quickshell
+    // сначала сообщает «выбранного больше нет», а defaultAudioSource ещё указывает на удаляемый узел —
+    // чтение прямо в этот момент роняло всю оболочку (segfault)
+    property var source: null
+    function pickSource() { source = Pipewire.preferredDefaultAudioSource || Pipewire.defaultAudioSource; }
+    Connections {
+        target: Pipewire
+        function onDefaultConfiguredAudioSourceChanged() { Qt.callLater(root.pickSource); }
+        function onDefaultAudioSourceChanged() { Qt.callLater(root.pickSource); }
+    }
     PwObjectTracker { objects: [root.sink, root.source].filter(n => n) }
     readonly property int volume: (sink && sink.audio) ? Math.round(sink.audio.volume * 100) : 0
     readonly property bool muted: (sink && sink.audio) ? sink.audio.muted : false
@@ -1336,7 +1345,7 @@ Scope {
     }
     Timer { id: nmMonitorRestart; interval: 5000; onTriggered: nmMonitor.running = true }
     Timer { id: netDebounce; interval: 500; onTriggered: root.netRefresh() }
-    Component.onCompleted: netRefresh()
+    Component.onCompleted: { netRefresh(); pickSource(); }
     // действие nmcli: пока идёт — подпись в меню, ошибка — тоже в меню
     Process {
         id: nmAct
