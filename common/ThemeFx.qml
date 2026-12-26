@@ -3,7 +3,7 @@ import QtQuick
 // эффект для window.contentItem.layer: перекраска окна по Theme
 // keep (необязательно): ShaderEffectSource картинки, которая остаётся в родных цветах
 // (бар). Тогда фон окна в контенте не рисуется — его альфу даёт bgA, — а слои
-// собираются в шейдере: фон -> картинка -> контент (common/themefxtint.frag).
+// собираются в шейдере: фон -> картинка -> контент (common/themebar.frag).
 ShaderEffect {
     property real itemX: 0                 // глобальный x окна на экране
     property real screenW: 2560
@@ -18,7 +18,8 @@ ShaderEffect {
     property real bgA: 0                   // фон в шейдере (keep или ownBg): плотность старой темы
     property real bgATo: bgA               // … и новой — за волной
     property bool ownBg: false             // фон окна рисует шейдер (без keep-картинки)
-    property color bgRgb: "black"          // цвет фона (оттенок бара), непрозрачный
+    property color bgRgb: "black"          // цвет фона (оттенок бара), непрозрачный: старой темы
+    property color bgRgbTo: bgRgb          // … и новой — за волной
     property rect keepRect: Qt.rect(0, 0, 0, 0)
     // чем нарисован фон окна: "win" — Theme.bg(), "bar" — Theme.bgBar(), "" — своим цветом (не трогать).
     // Во время перехода у каждой стороны волны своя плотность и свой оттенок (themewin.frag)
@@ -28,5 +29,5 @@ ShaderEffect {
     readonly property real bgTo: Theme.alphaAt(bgKind, Theme.toL)
     readonly property color tintFrom: Theme.tintRgbAt(bgKind, Theme.fromL)
     readonly property color tintTo: Theme.tintRgbAt(bgKind, Theme.toL)
-    fragmentShader: Qt.resolvedUrl(keep || ownBg ? "themefxtint.frag.qsb" : "themewin.frag.qsb")
+    fragmentShader: Qt.resolvedUrl(keep || ownBg ? "themebar.frag.qsb" : "themewin.frag.qsb")
 }

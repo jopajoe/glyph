@@ -2200,7 +2200,8 @@ Scope {
                     ownBg: true
                     bgA: Theme.barAlphaAt(Theme.fromL)
                     bgATo: Theme.barAlphaAt(Theme.toL)
-                    bgRgb: Theme.barTintRgb
+                    bgRgb: Theme.tintRgbAt("bar", Theme.fromL)
+                    bgRgbTo: Theme.tintRgbAt("bar", Theme.toL)
                     keepRect: bar.keepImg ? Qt.rect(0, 0, barImgBox.width, barImgBox.height) : Qt.rect(-10, -10, 1, 1)
                 }
             }
