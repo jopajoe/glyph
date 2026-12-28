@@ -187,6 +187,8 @@ Scope {
               tip: "text size in the bar's menus (CPU, GPU, sound, network...); the whole menu grows with it" },
             { kind: "ch", sect: "bar", key: "separator", label: "separator", opts: ["none", "|", "/", "·", "•", ":"],
               tip: "between groups of modules on the right; none = just a gap" },
+            { kind: "ch", sect: "bar", key: "wsNum", label: "workspace numbers", opts: ["arcade", "roman", "keycap", "dice", "kanji", "times", "bold"],
+              tip: "how workspaces are numbered in the bar: arcade = thick pixels, roman = I II III, keycap = cut out of a key, dice = dots, kanji = 一二三, times = the headings font, bold = the bar's font" },
             { kind: "ch", sect: "bar", key: "titleAnim", label: "window title", opts: ["roll", "typing", "flip", "decode", "none"],
               tip: "how the title changes when you switch windows (each choice is played right in the bar): roll = slides up, typing = erased and typed, flip = departure board, decode = out of noise" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],

@@ -17,6 +17,7 @@ Singleton {
             fontSize: 12, menuSize: "16",   // меню бара: размер текста; "same as bar" — как бар
             cavaPos: "group",     // group — в правой группе, center — по центру бара
             separator: "none",    // между группами модулей: none — просто зазор, или знак: | / · •
+            wsNum: "arcade",      // номера воркспейсов: arcade / roman / keycap / dice / kanji / times / bold (bar/WsNum.qml)
             titleAnim: "roll"  // смена окна в заголовке бара: roll / typing / flip / decode / none (bar/WinTitle.qml)
         },
         // шрифты всей оболочки: моноширинный (сетка ASCII) и крупный (заголовки, словарь)

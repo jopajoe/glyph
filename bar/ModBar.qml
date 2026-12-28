@@ -4627,12 +4627,12 @@ Scope {
                                     x: 4
                                     height: parent.height
                                     opacity: wr.w.p
-                                    // номер воркспейса (без "WS:"), жирнее остального текста: та же цифра ещё раз со сдвигом на 1 px
-                                    Item {
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: wsNum.implicitWidth + 1; height: wsNum.implicitHeight
-                                        BarText { id: wsNum; text: wr.w.wsName; color: wr.col }
-                                        BarText { x: 1; text: wr.w.wsName; color: wr.col }
+                                    // номер воркспейса (без "WS:"), вид — в настройках (bar/WsNum.qml)
+                                    WsNum {
+                                        height: parent.height
+                                        text: wr.w.wsName; col: wr.col
+                                        style: String(Settings.get("bar", "wsNum") || "arcade")
+                                        mono: root.fontName; fontSize: root.fontSize
                                     }
                                     Repeater {
                                         model: appModel
