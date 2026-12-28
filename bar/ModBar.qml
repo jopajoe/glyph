@@ -39,7 +39,7 @@ Scope {
     readonly property color menuBgColor: Theme.bg(0.6) // фон ASCII-меню
     readonly property color fgColor: "#e6e6e6"
     readonly property color dimColor: "#8a8a8a"
-    readonly property real restOp: 0.8    // кнопки бара в покое чуть приглушены, при наведении — полная яркость
+    readonly property real restOp: 0.95   // кнопки бара в покое чуть приглушены, при наведении — полная яркость
     readonly property color warnColor: "#ff7a7a"
     // разделитель между группами (Settings > bar > separator); none — без знака, только зазор
     readonly property string sep: { const v = Settings.get("bar", "separator"); return !v || v === "none" ? "" : String(v); }
@@ -790,12 +790,6 @@ Scope {
     property int wFxCode: -1
     property bool wFxDay: true
     property string wFxSnap: ""
-    property var wIcons: []      // weather_icons.json из waybar
-
-    FileView {
-        path: Quickshell.shellDir + "/bar/weather_icons.json"
-        onLoaded: root.wIcons = JSON.parse(text())
-    }
 
     // у XMLHttpRequest в QML нет timeout: через ms обрываем сами, обработчик получит DONE со статусом 0
     function xhrLimit(x, ms) {
@@ -888,9 +882,19 @@ Scope {
         82: "Heavy showers", 85: "Snow showers", 86: "Snow showers", 95: "Thunderstorm", 96: "Thunder+hail", 99: "Thunder+hail"
     })
     function wDesc(code) { return wmo[code] || "?"; }
+    // залитые значки (Font Awesome в Nerd Font): контурные рядом со значками воркспейсов выглядели тонкими
     function wGlyph(code, day) {
-        const e = wIcons.find(i => i.code === code);
-        return e ? (day ? e["icon-nerd"] : e["icon-nerd-night"]) : "";
+        const c = code <= 1 ? (day ? 0xF05A8 : 0xF0F65)            // ясно
+            : code === 2 ? (day ? 0xEEF0 : 0xEEEF)                 // переменная облачность
+            : code === 3 ? 0xF0C2                                  // пасмурно
+            : code === 45 || code === 48 ? 0xEF29                  // туман
+            : [56, 57, 66, 67].includes(code) ? 0xEF1A             // ледяной дождь
+            : code >= 51 && code <= 61 ? (day ? 0xEF1E : 0xEF1B)   // морось, слабый дождь
+            : code === 63 ? 0xEF1C
+            : code === 65 || code >= 80 && code <= 82 ? 0xEF1D     // сильный дождь, ливни
+            : code >= 71 && code <= 77 || code === 85 || code === 86 ? 0xF2DC   // снег
+            : code >= 95 ? 0xEF2C : 0;                             // гроза
+        return c ? String.fromCodePoint(c) : "";
     }
     function deg(t) { return Math.round(t) + "°C"; }
     readonly property string weatherText: wData ? deg(wData.current.temperature_2m) : (wError ? "N/A" : "...")
@@ -2109,7 +2113,13 @@ Scope {
                   + "<font color='" + root.dimColor + "'>" + "</font>"
         }
     }
-    component Glyph: BarText { font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false }
+    // значок шрифтом Nerd Font; fat — тонким по рисунку (bluetooth, микрофон): он же ещё раз со сдвигом на 1 px
+    component Glyph: BarText {
+        id: gl
+        property bool fat: false
+        font.family: root.iconFont; font.pixelSize: root.iconSize; font.bold: false
+        Text { visible: gl.fat; x: 1; text: gl.text; color: gl.color; font: gl.font; renderType: Text.NativeRendering }
+    }
     component Sep: BarText { text: root.sep; color: root.dimColor; Layout.leftMargin: root.sepGap / 2; Layout.rightMargin: root.sepGap / 2 }
 
     // строка ASCII-меню: появляется с "шумом" по мере анимации
@@ -4461,7 +4471,7 @@ Scope {
                     IconGlyph {
                         id: stGlyph
                         idlePhase: 47
-                        glyph: String.fromCodePoint(0xF0128)
+                        glyph: String.fromCodePoint(0xF041F)
                         color: bar.screenOpen ? "#ffffff" : root.fgColor
                     }
                     MouseArea {
@@ -4488,8 +4498,8 @@ Scope {
                         IconGlyph {
                             anchors.verticalCenter: parent.verticalCenter
                             idlePhase: 56
-                            glyph: String.fromCodePoint(Theme.mode === "light" ? 0xF0599
-                                                      : Theme.mode === "dark" ? 0xF0594 : Theme.mode === "wallpaper" ? 0xF02E9 : 0xF1A77)
+                            glyph: String.fromCodePoint(Theme.mode === "light" ? 0xF05A8
+                                                      : Theme.mode === "dark" ? 0xF0F65 : Theme.mode === "wallpaper" ? 0xF02E9 : 0xF1396)
                         }
                     }
                     MouseArea {
@@ -5356,7 +5366,8 @@ Scope {
                         // у значков вкл/выкл/подключено разная ширина рисунка при одной ширине символа:
                         // центрируем по самому рисунку, иначе значок прыгает при переключении
                         readonly property int cp: !root.btOn ? 0xF00B2 : root.btConnected.length ? 0xF00B1 : 0xF00AF
-                        readonly property real inkW: cp === 0xF00B2 ? 10 : cp === 0xF00B1 ? 11 : 8
+                        readonly property real inkW: cp === 0xF00B2 ? 11 : cp === 0xF00B1 ? 12 : 9
+                        fat: true
                         anchors.verticalCenter: parent.verticalCenter
                         x: Math.round((parent.width - inkW) / 2)
                         font.pixelSize: 14
@@ -5416,6 +5427,7 @@ Scope {
                     Glyph {
                         id: micGlyph
                         anchors.centerIn: micRing
+                        fat: true
                         font.pixelSize: 14
                         text: String.fromCodePoint(root.micMuted ? 0xF036D : 0xF036C)
                         color: bar.keepCol(root.micMuted ? root.warnColor : micMouse.containsMouse ? "#ffffff" : root.fgColor, micGlyph)
@@ -5736,7 +5748,7 @@ Scope {
                         id: weatherRow
                         anchors.fill: parent
                         spacing: 6
-                        Glyph { id: weatherGlyphItem; text: root.weatherGlyph; visible: text !== "" }
+                        Glyph { id: weatherGlyphItem; text: root.weatherGlyph; visible: text !== ""; font.pixelSize: Math.round(root.iconSize * 0.87) }
                         BarText { text: root.weatherText }
                     }
                     MouseArea {
@@ -5828,7 +5840,7 @@ Scope {
                         id: bellGlyph
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: String.fromCodePoint(root.notifDnd ? 0xF009B : root.notifCount > 0 ? 0xF009E : 0xF009C)
+                        text: String.fromCodePoint(root.notifDnd ? 0xF009B : root.notifCount > 0 ? 0xF009E : 0xF009A)
                         color: root.notifDnd || root.notifCount === 0 ? root.dimColor : root.fgColor
                         transformOrigin: Item.Top   // качается от "петельки"
                     }
