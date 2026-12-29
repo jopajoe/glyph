@@ -103,11 +103,25 @@ Scope {
         for (const ch of s) { const i = ruKeys.indexOf(ch); o += i >= 0 ? enKeys[i] : ch; }
         return o;
     }
-    // пропущенные буквы: все символы запроса встречаются по порядку
+    // пропущенные буквы: "tlgrm" -> telegram, "evsum" -> everlasting summer. Начинать надо с начала слова, и в следующее
+    // слово переходить тоже с его первой буквы — иначе "ass" находило whAtSapp deSktop и dwArf fortreSS
     function subseq(v, q) {
-        let j = 0;
-        for (let i = 0; i < v.length && j < q.length; i++) if (v[i] === q[j]) j++;
-        return j === q.length;
+        const ws = v.split(/[^\p{L}\p{N}]+/u).filter(w => w);
+        const go = (wi, j) => {   // с j-й буквы запроса, слова начиная с wi
+            for (let w = wi; w < ws.length; w++) {
+                if (ws[w][0] !== q[j]) continue;
+                let k = j + 1;
+                if (k === q.length) return true;
+                if (go(w + 1, k)) return true;
+                for (let i = 1; i < ws[w].length; i++) if (ws[w][i] === q[k]) {
+                    if (++k === q.length) return true;
+                    if (go(w + 1, k)) return true;
+                }
+            }
+            return false;
+        };
+        q = q.replace(/[^\p{L}\p{N}]+/gu, "");
+        return q.length > 0 && go(0, 0);
     }
     // первые буквы слов: "vsc" -> "Visual Studio Code"
     function initials(v) {
@@ -1139,6 +1153,19 @@ Scope {
         }
     }
     readonly property bool cardLoading: webSel && !card
+    // сеть не ответила — пробуем ещё, пока строка выбрана (не больше трёх раз на запрос)
+    Timer {
+        id: cardRetry
+        property string q: ""
+        property int tries: 0
+        interval: 4000; repeat: true
+        running: root.webSel && !!root.card && root.card.failed === true && !cardProc.running && (q !== root.cardKey || tries < 3)
+        onTriggered: {
+            if (q !== root.cardKey) { q = root.cardKey; tries = 0; }
+            tries++;
+            root.cardStart(root.selRow.label);
+        }
+    }
     Timer {
         id: cardPrefetch
         interval: 450
@@ -3011,7 +3038,7 @@ Scope {
                             wrapMode: Text.WordWrap
                             color: root.dimColor
                             font.bold: false
-                            text: "nothing found\nEnter: search google"
+                            text: (cardFlick.c && cardFlick.c.failed ? "no connection" : "nothing found") + "\nEnter: search google"
                         }
 
                         // программа

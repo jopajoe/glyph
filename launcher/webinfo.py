@@ -32,11 +32,20 @@ def get(url, data=None, timeout=5):
         return r.read()
 
 
+NET_FAIL = []   # запросы, на которые сеть/сервер не ответили: «не нашлось» и «не дозвонились» — разные вещи
+
+
 def jget(url, data=None):
     try:
         return json.loads(get(url, data))
+    except urllib.error.HTTPError as e:
+        if e.code == 429 or e.code >= 500:
+            NET_FAIL.append(url)
+    except OSError:   # нет сети, таймаут, обрыв (URLError — тоже OSError)
+        NET_FAIL.append(url)
     except Exception:
-        return None
+        pass
+    return None
 
 
 def fetch_img(url, timeout=8):
@@ -306,6 +315,8 @@ def main():
         do_pkg([st["flat"]["name"]])
     ex.shutdown(wait=False)
     st["done"] = True
+    if NET_FAIL and not (st["wiki"] or st["flat"] or st["pkg"]):
+        st["failed"] = True   # лаунчер скажет «no connection» и попробует ещё раз
     if st["wiki"]:
         st["wiki"].pop("api", None)
     line = emit()
