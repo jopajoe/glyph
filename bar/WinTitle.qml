@@ -14,7 +14,7 @@ import "../common"
 // Окна листают быстро — анимация не сбрасывается: барабан докручивается дальше, остальные продолжают с того, что видно.
 Item {
     id: wt
-    property color fg: "#e6e6e6"
+    property color fg: Theme.ink("#e6e6e6")
     property string fontName: ""
     property int fontSize: 12
     property real screenW: 2560

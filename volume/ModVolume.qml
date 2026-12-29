@@ -20,8 +20,8 @@ Scope {
     readonly property string fontName: Settings.mono
     readonly property int fontSize: 16
     readonly property int hideAfter: 1300           // мс до скрытия после последнего изменения
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color warnColor: "#ff7a7a"
     readonly property color overColor: "#ffb347"
     readonly property color bgColor: Theme.bg(0.6)   // в светлой теме плотнее, шейдер делает белым
@@ -253,13 +253,13 @@ Scope {
                 const l = full >= i * 2 + 1, r = full >= i * 2 + 2;
                 const ch = l && r ? 0x28FF : (l ? 0x2847 : 0x28C0);   // ⣿ / ⡇ / ⣀
                 let c;
-                if (!l) c = "#3a3a3a";
-                else if (root.muted) c = "#5a5a5a";
+                if (!l) c = Theme.ink("#3a3a3a");
+                else if (root.muted) c = Theme.ink("#5a5a5a");
                 else if (over > 0 && i >= root.cells * (1 - over)) c = root.overColor;
                 else {
                     const g = Math.round(0x50 + (0xff - 0x50) * (i + 1) / root.cells);
                     const h = g.toString(16).padStart(2, "0");
-                    c = "#" + h + h + h;
+                    c = Theme.ink("#" + h + h + h);
                 }
                 o += "<font color='" + c + "'>" + String.fromCharCode(ch) + "</font>";
             }

@@ -15,8 +15,8 @@ Scope {
     readonly property string fontName: Settings.mono
     readonly property string serif: Settings.serif
     readonly property int fs: 16
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#6e6e6e"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#6e6e6e")
     readonly property color bgColor: "#f4050505"
 
     property bool open: false
@@ -208,8 +208,17 @@ Scope {
             { kind: "sl", sect: "fx", key: "winTintSat", perTheme: true, label: "  saturation", from: 0, to: 1, step: 0.05,
               dep: () => !["none", "same as bar"].includes(String(root.fxE("winTint"))),
               tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
+            hd("text"),
+            { kind: "ch", sect: "fx", key: "textTint", label: "tint", swatch: "text",
+              opts: ["none", "wallpaper", "contrast", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
+              tip: "colour of text, icons and frames in the bar and windows, dark and light theme alike; wallpaper = its main tone, contrast = a wallpaper colour that stands out from the bar" },
+            { kind: "sl", sect: "fx", key: "textTintHue", label: "  hue", from: 0, to: 360, step: 5, dep: "textTint=custom",
+              tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
+            { kind: "sl", sect: "fx", key: "textTintSat", label: "  strength", from: 0.1, to: 1, step: 0.05, dep: "textTint!=none",
+              tip: "how colourful the text is; it stays readable at any value. Grey wallpapers give almost grey text" },
+            hd("colours from the wallpaper"),
             { kind: "txt", sect: "fx", key: "wallFile", label: "  wallpaper file", placeholder: "auto",
-              dep: () => String(root.fxE("barTint")) === "wallpaper" || String(root.fxE("winTint")) === "wallpaper" || String(Settings.fx("matugen")) === "on",
+              dep: () => String(root.fxE("barTint")) === "wallpaper" || String(root.fxE("winTint")) === "wallpaper" || ["wallpaper", "contrast"].includes(Theme.inkMode) || String(Settings.fx("matugen")) === "on",
               tip: "found by itself (awww, swww, hyprpaper, swaybg, mpvpaper, waypaper, wpaperd, waywallen); type a path if not" },
             { kind: "ch", sect: "fx", key: "matugen", label: "matugen", opts: ["off", "on"],
               tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar, whatever the tint; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
@@ -540,8 +549,8 @@ Scope {
                         readonly property bool b: index > 1
                         x: r ? panel.width - 12 : -2; y: b ? panel.height - 12 : -2
                         width: 14; height: 14
-                        Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
-                        Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
+                        Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
+                        Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
                     }
                 }
 
@@ -559,7 +568,7 @@ Scope {
                     Text {
                         id: brand
                         text: root.scr("Glyph", root.rv)
-                        color: "#ffffff"
+                        color: Theme.ink("#ffffff")
                         font.family: root.serif; font.pixelSize: 96
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -580,14 +589,14 @@ Scope {
                             x: -10
                             y: root.sectY(root.sect) + 2
                             width: parent.width + 2; height: 36
-                            color: "#ffffff"; opacity: 0.07
+                            color: Theme.ink("#ffffff"); opacity: 0.07
                             Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                         }
                         Rectangle {   // белая черта слева от выбранного
                             x: -10
                             y: root.sectY(root.sect) + 2
                             width: 2; height: 36
-                            color: "#ffffff"
+                            color: Theme.ink("#ffffff")
                             Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutBack; easing.overshoot: 1.2 } }
                         }
                         Repeater {
@@ -608,7 +617,7 @@ Scope {
                                     Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: si.modelData.label
-                                    color: si.cur || siMa.containsMouse ? "#ffffff" : root.dimColor
+                                    color: si.cur || siMa.containsMouse ? Theme.ink("#ffffff") : root.dimColor
                                     Behavior on color { ColorAnimation { duration: 140 } }
                                     font.family: root.serif; font.pixelSize: 32
                                     font.hintingPreference: Font.PreferFullHinting
@@ -618,7 +627,7 @@ Scope {
                                     anchors.right: parent.right; anchors.rightMargin: 14
                                     anchors.baseline: siLabel.baseline
                                     text: String(si.index + 1)
-                                    color: si.cur ? "#ffffff" : root.dimColor; opacity: si.cur ? 0.9 : 0.45
+                                    color: si.cur ? Theme.ink("#ffffff") : root.dimColor; opacity: si.cur ? 0.9 : 0.45
                                     Behavior on opacity { NumberAnimation { duration: 140 } }
                                     font.family: root.fontName; font.pixelSize: 14
                                     font.hintingPreference: Font.PreferFullHinting
@@ -712,7 +721,7 @@ Scope {
                             Text {
                                 x: 48; anchors.verticalCenter: parent.verticalCenter
                                 text: root.scr(ts.modelData.label, ts.rp)
-                                color: ts.hp > 0.5 ? "#000000" : tsMa.containsMouse ? "#ffffff" : root.fgColor
+                                color: ts.hp > 0.5 ? "#000000" : tsMa.containsMouse ? Theme.ink("#ffffff") : root.fgColor
                                 font.family: root.fontName; font.pixelSize: root.fs; font.bold: true
                             }
                             MouseArea {
@@ -735,7 +744,7 @@ Scope {
                         spacing: 16
                         Text {
                             text: root.scr(root.sections[root.sect].label, Math.min(root.rv, root.sp))
-                            color: "#ffffff"
+                            color: Theme.ink("#ffffff")
                             font.family: root.fontName; font.pixelSize: root.fs; font.bold: true
                         }
                         Text {
@@ -792,7 +801,7 @@ Scope {
                     width: panel.width - panel.sideW - 56   // текст не вылезает за рамку
                     Text {
                         text: root.scr(root.sections[root.sect].label, Math.min(root.rv, root.sp))
-                        color: "#ffffff"
+                        color: Theme.ink("#ffffff")
                         font.family: root.serif; font.pixelSize: 64
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -871,7 +880,7 @@ Scope {
                                     anchors.bottom: parent.bottom; anchors.bottomMargin: 2
                                     x: 8
                                     text: row.isHead ? root.scr(row.r.label, row.rp) : ""
-                                    color: "#ffffff"
+                                    color: Theme.ink("#ffffff")
                                     // пиксельный serif, как заголовки, но вдвое меньше главного (64): чёткий на кратных 16
                                     font.family: root.serif; font.pixelSize: 32
                                     font.hintingPreference: Font.PreferFullHinting
@@ -890,7 +899,7 @@ Scope {
                                     visible: !row.isHead && row.r.kind !== "ord"
                                     y: 2; height: parent.height - 4
                                     width: row.cur ? parent.width : 0
-                                    color: "#ffffff"; opacity: 0.07
+                                    color: Theme.ink("#ffffff"); opacity: 0.07
                                     Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                                 }
                                 Text {
@@ -899,7 +908,7 @@ Scope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     // labelAuto — подпись в авто-прозрачности (ползунки становятся границами)
                                     text: (row.cur ? "> " : "  ") + ((root.autoFor() && row.r.labelAuto) || row.r.label || "")
-                                    color: row.cur ? "#ffffff" : root.fgColor
+                                    color: row.cur ? Theme.ink("#ffffff") : root.fgColor
                                     font.family: root.fontName; font.pixelSize: root.fs
                                 }
                                 Row {   // выбор из вариантов: ‹ compact › — значение меняется сквозь шум
@@ -916,7 +925,7 @@ Scope {
                                         visible: !!row.r.swatch
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: root.fs * 2; height: Math.round(root.fs * 0.8)
-                                        color: row.r.swatch === "win" ? Theme.winTintRgb : Theme.barTintRgb
+                                        color: row.r.swatch === "text" ? root.fgColor : row.r.swatch === "win" ? Theme.winTintRgb : Theme.barTintRgb
                                         border.width: 1; border.color: root.dimColor
                                     }
                                     Repeater {
@@ -929,7 +938,7 @@ Scope {
                                             elide: modelData === 0 ? Text.ElideRight : Text.ElideNone
                                             horizontalAlignment: Text.AlignHCenter
                                             text: modelData < 0 ? "‹" : modelData > 0 ? "›" : root.scr(chRow.val, chRow.g)
-                                            color: modelData === 0 ? (row.cur ? "#ffffff" : root.fgColor) : chMa.containsMouse ? "#ffffff" : row.cur ? root.fgColor : root.dimColor
+                                            color: modelData === 0 ? (row.cur ? Theme.ink("#ffffff") : root.fgColor) : chMa.containsMouse ? Theme.ink("#ffffff") : row.cur ? root.fgColor : root.dimColor
                                             font.family: root.fontName; font.pixelSize: root.fs
                                             scale: modelData !== 0 && chMa.pressed ? 0.8 : 1
                                             Behavior on scale { NumberAnimation { duration: 120 } }
@@ -953,14 +962,14 @@ Scope {
                                     Text {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: parent.ed ? "[ " + root.draft : parent.val ? "[ " + parent.val + " ]" : (row.r.placeholder || "") + "  ›"
-                                        color: parent.ed || row.cur ? "#ffffff" : parent.val ? root.fgColor : root.dimColor
+                                        color: parent.ed || row.cur ? Theme.ink("#ffffff") : parent.val ? root.fgColor : root.dimColor
                                         font.family: root.fontName; font.pixelSize: root.fs
                                     }
                                     Rectangle {
                                         visible: parent.ed
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: Math.round(root.fs * 0.55); height: root.fs
-                                        color: "#ffffff"
+                                        color: Theme.ink("#ffffff")
                                         SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite
                                             NumberAnimation { to: 0; duration: 0 } PauseAnimation { duration: 530 }
                                             NumberAnimation { to: 1; duration: 0 } PauseAnimation { duration: 530 } }
@@ -969,7 +978,7 @@ Scope {
                                         visible: parent.ed
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: " ]"
-                                        color: "#ffffff"
+                                        color: Theme.ink("#ffffff")
                                         font.family: root.fontName; font.pixelSize: root.fs
                                     }
                                 }
@@ -978,7 +987,7 @@ Scope {
                                     anchors.right: parent.right; anchors.rightMargin: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: (row.r.valueText ? row.r.valueText() : "") + "  ›"
-                                    color: row.cur ? "#ffffff" : root.dimColor
+                                    color: row.cur ? Theme.ink("#ffffff") : root.dimColor
                                     font.family: root.fontName; font.pixelSize: root.fs
                                 }
                                 // две стороны: «dark [■    ] light» — квадрат переезжает к выбранной, она горит белым
@@ -1003,7 +1012,7 @@ Scope {
                                                 visible: !segIt.track
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: segIt.track || !row.r.seg ? "" : row.r.opts[segIt.index === 2 ? 1 : 0]
-                                                color: segIt.picked ? "#ffffff" : segMa.containsMouse ? root.fgColor : root.dimColor
+                                                color: segIt.picked ? Theme.ink("#ffffff") : segMa.containsMouse ? root.fgColor : root.dimColor
                                                 Behavior on color { ColorAnimation { duration: 180 } }
                                                 font.family: root.fontName; font.pixelSize: root.fs
                                                 font.bold: segIt.picked
@@ -1021,7 +1030,7 @@ Scope {
                                                     Behavior on k { NumberAnimation { duration: 340; easing.type: Easing.OutBack; easing.overshoot: 1.5 } }
                                                     width: 12; height: 12; y: 3
                                                     x: 3 + (parent.width - 6 - width) * k
-                                                    color: row.cur ? "#ffffff" : root.fgColor
+                                                    color: row.cur ? Theme.ink("#ffffff") : root.fgColor
                                                     Behavior on color { ColorAnimation { duration: 160 } }
                                                 }
                                             }
@@ -1115,7 +1124,7 @@ Scope {
                                 Rectangle {   // подсветка выбранной (у перетаскиваемой — ярче)
                                     y: 2; height: parent.height - 4
                                     width: od.cur || od.dragging ? parent.width : 0
-                                    color: "#ffffff"; opacity: od.dragging ? 0.14 : 0.07
+                                    color: Theme.ink("#ffffff"); opacity: od.dragging ? 0.14 : 0.07
                                     border.width: od.dragging ? 1 : 0; border.color: Qt.rgba(1, 1, 1, 0.5)
                                     Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                                 }
@@ -1127,7 +1136,7 @@ Scope {
                                     gradient: Gradient {
                                         orientation: Gradient.Horizontal
                                         GradientStop { position: 0; color: "transparent" }
-                                        GradientStop { position: 1; color: "#ffffff" }
+                                        GradientStop { position: 1; color: Theme.ink("#ffffff") }
                                     }
                                     opacity: 0.35 * od.g
                                 }
@@ -1135,7 +1144,7 @@ Scope {
                                     x: 8
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: (od.cur ? "> " : "  ") + root.scr(root.names[od.key] || od.key, 1 - od.g)
-                                    color: od.cur || od.g > 0.3 ? "#ffffff" : od.shown ? root.fgColor : root.dimColor
+                                    color: od.cur || od.g > 0.3 ? Theme.ink("#ffffff") : od.shown ? root.fgColor : root.dimColor
                                     Behavior on color { ColorAnimation { duration: 160 } }
                                     font.family: root.fontName; font.pixelSize: root.fs
                                 }
@@ -1182,7 +1191,7 @@ Scope {
                                             required property var modelData
                                             anchors.verticalCenter: parent.verticalCenter
                                             text: modelData.t
-                                            color: arrowMa.containsMouse ? "#ffffff" : od.cur ? root.fgColor : root.dimColor
+                                            color: arrowMa.containsMouse ? Theme.ink("#ffffff") : od.cur ? root.fgColor : root.dimColor
                                             Behavior on color { ColorAnimation { duration: 120 } }
                                             font.family: root.fontName; font.pixelSize: root.fs
                                             scale: arrowMa.pressed ? 0.8 : arrowMa.containsMouse ? 1.25 : 1
@@ -1238,7 +1247,7 @@ Scope {
                         id: thumb
                         y: sbar.thumbY
                         width: parent.width; height: sbar.thumbH
-                        readonly property color c: sbar.hot ? "#ffffff" : root.fgColor
+                        readonly property color c: sbar.hot ? Theme.ink("#ffffff") : root.fgColor
                         Rectangle {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: sbar.hot ? 4 : 2; height: parent.height

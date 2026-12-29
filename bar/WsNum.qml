@@ -11,7 +11,7 @@ Item {
     id: n
     property string text: ""
     property string style: "arcade"
-    property color col: "#e6e6e6"
+    property color col: Theme.ink("#e6e6e6")
     property string mono: ""
     property int fontSize: 12
 

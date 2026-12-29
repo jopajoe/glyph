@@ -19,8 +19,8 @@ Scope {
 
     // ---- стиль: как у остальных окон ----
     readonly property string fontName: Settings.mono
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color bgColor: Theme.bg(0.6)
     function scramble(str, p) { return Fx.scramble(str, p, "keybinds"); }
 
@@ -221,7 +221,7 @@ Scope {
                     x: prompt.width + win.cw
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.query || "type to filter"
-                    color: root.query ? root.fgColor : "#555555"
+                    color: root.query ? root.fgColor : Theme.ink("#555555")
                 }
                 Rectangle {
                     x: qText.x + (root.query ? qText.width : 0)

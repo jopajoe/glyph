@@ -37,8 +37,8 @@ Scope {
     // фон ~60% чёрного; в светлой теме плотнее — шейдер темы делает его белым (common/Theme.qml)
     readonly property color bgColor: Theme.bgBar(0.6)
     readonly property color menuBgColor: Theme.bg(0.6) // фон ASCII-меню
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property real restOp: 0.95   // кнопки бара в покое чуть приглушены, при наведении — полная яркость
     readonly property color warnColor: "#ff7a7a"
     // разделитель между группами (Settings > bar > separator); none — без знака, только зазор
@@ -399,9 +399,9 @@ Scope {
             const hex = g.toString(16).padStart(2, "0");
             let ch = big ? "Z" : "z";
             if (notifP < 1 && Fx.glitchOn && i / word.length >= notifP) ch = glitchChar();
-            out += "<font color=\"#" + hex + hex + hex + "\">" + ch + "</font>";
+            out += "<font color=\"" + Theme.ink("#" + hex + hex + hex) + "\">" + ch + "</font>";
         }
-        if (notifCount > 0) out += "<font color=\"#8a8a8a\"> " + notifCount + "</font>";
+        if (notifCount > 0) out += "<font color=\"" + Theme.ink("#8a8a8a") + "\"> " + notifCount + "</font>";
         return out;
     }
     // ---- окна не перекрывают друг друга: новое сверху, старое съезжает под него (common/PushDown.qml) ----
@@ -1542,7 +1542,7 @@ Scope {
     // ---- цветные строки для меню: сегменты { t: текст, c: цвет } ----
     function gray(v) {   // 0..1 -> от тёмно-серого к белому
         const g = Math.round(0x48 + (0xff - 0x48) * Math.max(0, Math.min(1, v))).toString(16).padStart(2, "0");
-        return "#" + g + g + g;
+        return Theme.ink("#" + g + g + g);
     }
     function tempColor(t) { return t >= 80 ? root.warnColor : t >= 65 ? "#ffd27a" : root.fgColor; }
     function seg(t, c) { return { t: String(t), c: c || "" }; }
@@ -1552,7 +1552,7 @@ Scope {
         for (let i = 0; i < w; i++) {
             const l = 2 * i < n, rr = 2 * i + 1 < n;
             const bits = (l ? 0x47 : 0x40) | (rr ? 0xB8 : 0x80);
-            out.push(seg(String.fromCharCode(0x2800 + bits), l ? gray(0.15 + 0.85 * (i + 1) / w) : "#3a3a3a"));
+            out.push(seg(String.fromCharCode(0x2800 + bits), l ? gray(0.15 + 0.85 * (i + 1) / w) : Theme.ink("#3a3a3a")));
         }
         return out;
     }
@@ -2042,7 +2042,7 @@ Scope {
         BarText {
             id: btnLabel; text: btn.text
             x: Math.round((btn.width - implicitWidth) / 2)   // при minChars текст по центру, а не с хвостом справа
-            color: btn.lit ? "#ffffff" : btn.color
+            color: btn.lit ? Theme.ink("#ffffff") : btn.color
             Behavior on color { ColorAnimation { duration: 120 } }
         }
         // idle: раз в 9 с у правого верхнего угла мигает ASCII-искорка
@@ -2069,7 +2069,7 @@ Scope {
         BarText {
             id: ngIcon
             text: ng.glyph
-            color: ng.lit ? "#ffffff" : ng.color
+            color: ng.lit ? Theme.ink("#ffffff") : ng.color
             Behavior on color { ColorAnimation { duration: 120 } }
             font.family: root.iconFont; font.pixelSize: ng.size; font.bold: false
         }
@@ -3054,7 +3054,7 @@ Scope {
                         // слова-ссылки тусклее обычного текста; под мышью — белые
                         const c = color, d = root.dimColor;   // оба — color (fgColor/dimColor)
                         const mid = Qt.rgba((c.r + d.r) / 2, (c.g + d.g) / 2, (c.b + d.b) / 2, 1).toString();
-                        return "<a href=\"" + href + "\" style=\"color:" + (dictHover === href ? "#ffffff" : mid)
+                        return "<a href=\"" + href + "\" style=\"color:" + (dictHover === href ? Theme.ink("#ffffff") : mid)
                              + "; text-decoration:none\">" + hesc(w) + "</a>";
                     }
                     readonly property bool dictStale: root.dictState === "loading" || root.dictQuery !== dictInput.text.trim()
@@ -3111,7 +3111,7 @@ Scope {
                         // вводный абзац: перевод крупно, затем варианты с пометами частей речи
                         const main = root.dictMain(d);
                         if (main.trim().toLowerCase() !== aq.toLowerCase())
-                            out.push({ html: "<b>" + hesc(main) + "</b>", plain: main, size: 24, color: "#ffffff", top: -3, gap: 7 });   // 64 px сидит низко в строке 46 — поднимаем, высота блока та же
+                            out.push({ html: "<b>" + hesc(main) + "</b>", plain: main, size: 24, color: Theme.ink("#ffffff"), top: -3, gap: 7 });   // 64 px сидит низко в строке 46 — поднимаем, высота блока та же
                         // фразы: Google часто ставит первым дословный вариант ("stretch the wire"),
                         // а нормальный ("pull the wire") — в альтернативах; показываем их строкой "или:"
                         if (/\s/.test(aq.trim()) && d[5] && d[5].length === 1 && d[5][0] && d[5][0][2]) {
@@ -3119,7 +3119,7 @@ Scope {
                             const alts = d[5][0][2].map(x => String(x[0] || "").trim())
                                 .filter((w, i, a) => w && w.toLowerCase() !== seen && a.findIndex(v => v.toLowerCase() === w.toLowerCase()) === i).slice(0, 4);
                             if (alts.length)
-                                out.push({ html: "<i>or:</i>&nbsp;" + alts.map(hesc).join(", "), plain: "or: " + alts.join(", "), size: 16, color: "#ffffff", gap: 6 });
+                                out.push({ html: "<i>or:</i>&nbsp;" + alts.map(hesc).join(", "), plain: "or: " + alts.join(", "), size: 16, color: Theme.ink("#ffffff"), gap: 6 });
                         }
                         const pr = root.dictPair.toLowerCase().split(">");
                         const srcL = pr[0] || "", dstL = pr[1] || "";
@@ -3207,7 +3207,7 @@ Scope {
                         const dow = (now.getDay() + 6) % 7;
                         const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow - (weeks - 1) * 7);
                         let total = 0, days = 0;
-                        const lvl = t => t <= 0 ? "#2e2e2e" : t < 3600 ? root.gray(0.2) : t < 3 * 3600 ? root.gray(0.45) : t < 6 * 3600 ? root.gray(0.72) : "#ffffff";
+                        const lvl = t => t <= 0 ? Theme.ink("#2e2e2e") : t < 3600 ? root.gray(0.2) : t < 3 * 3600 ? root.gray(0.45) : t < 6 * 3600 ? root.gray(0.72) : Theme.ink("#ffffff");
                         out.push({ kind: "head", label: "last " + weeks + " weeks" });
                         const names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
                         for (let r = 0; r < 7; r++) {
@@ -3905,8 +3905,8 @@ Scope {
                             y: (b ? frameLine.y1 : frameLine.y0) - (b ? 12.5 : 2.5)
                             width: 14; height: 14
                             opacity: menuPopup.borderMorph
-                            Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
-                            Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
+                            Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
+                            Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
                         }
                     }
                     // заголовок на линии
@@ -4213,8 +4213,8 @@ Scope {
                         // жирного начертания у шрифта нет (синтетический размазывается) — выделение ярким цветом
                         function unbold(h) {
                             // курсив (примеры, пометки) — ещё и приглушённым цветом
-                            return h.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='#ffffff'>").replace(/<\/(b|strong)>/gi, "</font>")
-                                    .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='#8c8c8c'>").replace(/<\/(i|em)>/gi, "</font></i>");
+                            return h.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='" + Theme.ink("#ffffff") + "'>").replace(/<\/(b|strong)>/gi, "</font>")
+                                    .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='" + Theme.ink("#8c8c8c") + "'>").replace(/<\/(i|em)>/gi, "</font></i>");
                         }
                         function pAt(yy) { return menuPopup.progress(1 + Math.floor(yy / menuPopup.lh)); }
 
@@ -4244,7 +4244,7 @@ Scope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: parent.width - x
                                 text: menuPopup.scramble(dictInput.text, parent.p)
-                                color: "#ffffff"
+                                color: Theme.ink("#ffffff")
                                 font.family: root.fontName
                                 font.bold: true
                                 renderType: Text.NativeRendering
@@ -4347,7 +4347,7 @@ Scope {
                                     font.capitalization: blk.b.caps ? Font.AllUppercase : Font.MixedCase
                                     text: blk.b.sep ? "" : asHtml ? menuPopup.scrambleRich(Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16), blk.p)
                                                                  : menuPopup.scramble(blk.b.t || "", blk.p)
-                                    color: blk.b.color === "#ffffff" || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : "#c4c4c4")
+                                    color: Qt.colorEqual(blk.b.color || "#000000", Theme.ink("#ffffff")) || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : Theme.ink("#c4c4c4"))
                                     font.family: mono || small ? root.fontName : dictLayer.serif
                                     font.pixelSize: mono ? root.menuFontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)
                                     font.italic: !!blk.b.italic && !small
@@ -4398,7 +4398,7 @@ Scope {
                     font.family: root.iconFont
                     font.pixelSize: 15
                     font.bold: false
-                    color: bar.dictOpen ? "#ffffff" : root.fgColor
+                    color: bar.dictOpen ? Theme.ink("#ffffff") : root.fgColor
                     Layout.rightMargin: 13
                     onClicked: bar.popupAt("dict", null, dictBtn)
                 }
@@ -4425,7 +4425,7 @@ Scope {
                             idlePhase: 37
                             // таймер, на перерыве — кружка
                             glyph: String.fromCodePoint(pomoBtn.brk ? 0xF0176 : 0xF13AB)
-                            color: bar.pomoOpen ? "#ffffff" : root.fgColor
+                            color: bar.pomoOpen ? Theme.ink("#ffffff") : root.fgColor
                         }
                         Item {   // время выезжает, когда таймер запущен
                             anchors.verticalCenter: parent.verticalCenter
@@ -4472,7 +4472,7 @@ Scope {
                         id: stGlyph
                         idlePhase: 47
                         glyph: String.fromCodePoint(0xF041F)
-                        color: bar.screenOpen ? "#ffffff" : root.fgColor
+                        color: bar.screenOpen ? Theme.ink("#ffffff") : root.fgColor
                     }
                     MouseArea {
                         anchors.fill: parent
@@ -4815,7 +4815,7 @@ Scope {
                 readonly property var hexTab: { const t = []; for (let i = 0; i < 256; i++) t.push(i.toString(16).padStart(2, "0")); return t; }
                 function rowText(r) {
                     let o = "", run = "", runCol = "";
-                    const c = root.cava, H = hexTab;
+                    const c = root.cava, H = hexTab, tinted = Theme.inkKey !== "";
                     const hx = x => H[Math.max(0, Math.min(255, Math.round(x / 6) * 6))];
                     for (let i = 0; i + 1 < c.length; i += 2) {
                         const a = c[i] / 100 * root.cavaHeadroom, b = c[i + 1] / 100 * root.cavaHeadroom;
@@ -4828,7 +4828,12 @@ Scope {
                         // пауза: серый -> красный (как warnColor), тишину подсвечиваем ярче, чтобы красный читался
                         // пауза «dim» — серый темнеет вдвое
                         const k = root.pauseKr, rv = Math.max(v, 0xc0), dv = v * (1 - 0.5 * root.pauseKd);
-                        const col = hx(dv + (rv - dv) * k) + hx(dv + (rv * 0.48 - dv) * k) + hx(dv + (rv * 0.48 - dv) * k);
+                        let col;
+                        if (tinted) {   // «text tint»: вместо серого — тот же серый в тоне текста
+                            const q = hx(dv), t = Theme.ink("#" + q + q + q);
+                            const m = (at, to) => { const x = parseInt(t.substr(at, 2), 16); return hx(x + (to - x) * k); };
+                            col = k > 0 ? m(1, rv) + m(3, rv * 0.48) + m(5, rv * 0.48) : t.slice(1);
+                        } else col = hx(dv + (rv - dv) * k) + hx(dv + (rv * 0.48 - dv) * k) + hx(dv + (rv * 0.48 - dv) * k);
                         if (col !== runCol) {
                             if (run) o += "<font color=\"#" + runCol + "\">" + run + "</font>";
                             run = ""; runCol = col;
@@ -4867,7 +4872,9 @@ Scope {
                 // ---- стили из прямоугольников: та же ширина, что у брайля; яркость — от громкости, пауза — красным ----
                 function barColor(v) {
                     const g = (0.56 + 0.44 * Math.min(1, v * 1.8)) * (1 - 0.5 * root.pauseKd), k = root.pauseKr, r = Math.max(g, 0.75);
-                    return Qt.rgba(g + (r - g) * k, g + (r * 0.48 - g) * k, g + (r * 0.48 - g) * k, 1);
+                    const q = Theme.inkKey ? cavaBox.hexTab[Math.round(g * 255 / 6) * 6] || "ff" : "";
+                    const b = q ? Qt.color(Theme.ink("#" + q + q + q)) : { r: g, g: g, b: g };   // «text tint» красит и каву
+                    return Qt.rgba(b.r + (r - b.r) * k, b.g + (r * 0.48 - b.g) * k, b.b + (r * 0.48 - b.b) * k, 1);
                 }
                 Item {
                     id: cavaGfx
@@ -4899,7 +4906,7 @@ Scope {
                                 readonly property real pv: Math.max(0, Math.min(1, ((root.cavaPeaks[parent.index] || { v: 0 }).v) / 100 * root.cavaHeadroom))
                                 width: parent.width; height: 2
                                 y: Math.min(cavaGfx.height - 2, cavaGfx.height - Math.round(pv * cavaGfx.height) - 2)
-                                color: "#ffffff"
+                                color: Theme.ink("#ffffff")
                             }
                         }
                     }
@@ -4909,7 +4916,7 @@ Scope {
                         preferredRendererType: Shape.CurveRenderer
                         ShapePath {
                             strokeColor: cavaBox.barColor(0.6); strokeWidth: root.cavaStyle === "line" ? 1.5 : 1
-                            fillColor: root.cavaStyle === "wave" ? Qt.rgba(1, 1, 1, 0.35) : "transparent"
+                            fillColor: root.cavaStyle === "wave" ? Qt.alpha(Theme.ink("#ffffff"), 0.35) : "transparent"
                             startX: 0; startY: cavaGfx.height
                             PathPolyline {
                                 path: {
@@ -5325,7 +5332,7 @@ Scope {
                         anchors.centerIn: parent
                         font.pixelSize: 14
                         text: String.fromCodePoint(cp)
-                        color: !m ? root.dimColor : netMouse.containsMouse ? "#ffffff" : root.fgColor
+                        color: !m ? root.dimColor : netMouse.containsMouse ? Theme.ink("#ffffff") : root.fgColor
                         Behavior on color { ColorAnimation { duration: 200 } }
                     }
                     MouseArea {
@@ -5374,7 +5381,7 @@ Scope {
                         opacity: btBtn.pulse
                         text: String.fromCodePoint(cp)
                         color: !root.btOn ? root.dimColor
-                             : (btMouse.containsMouse || root.btConnected.length) ? "#ffffff" : root.fgColor
+                             : (btMouse.containsMouse || root.btConnected.length) ? Theme.ink("#ffffff") : root.fgColor
                         Behavior on color { ColorAnimation { duration: 200 } }
                     }
                     MouseArea {
@@ -5430,7 +5437,7 @@ Scope {
                         fat: true
                         font.pixelSize: 14
                         text: String.fromCodePoint(root.micMuted ? 0xF036D : 0xF036C)
-                        color: bar.keepCol(root.micMuted ? root.warnColor : micMouse.containsMouse ? "#ffffff" : root.fgColor, micGlyph)
+                        color: bar.keepCol(root.micMuted ? root.warnColor : micMouse.containsMouse ? Theme.ink("#ffffff") : root.fgColor, micGlyph)
                     }
                     PopMeter {
                         id: micMeter
@@ -5452,7 +5459,7 @@ Scope {
                         Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 28 * micBtn.lvl; height: 2
-                            color: micBtn.lvl > 0.92 ? root.warnColor : "#ffffff"
+                            color: micBtn.lvl > 0.92 ? root.warnColor : Theme.ink("#ffffff")
                         }
                         Rectangle {
                             visible: micBtn.hold > 0.02
@@ -5645,7 +5652,7 @@ Scope {
                             anchors.centerIn: parent
                             visible: trayItem.src === ""
                             text: root.appGlyph(String(trayItem.modelData.id || "").toLowerCase())
-                            color: trayItem.containsMouse ? "#ffffff" : root.fgColor
+                            color: trayItem.containsMouse ? Theme.ink("#ffffff") : root.fgColor
                         }
                     }
 
@@ -6096,7 +6103,7 @@ Scope {
                         text: lline.shownTxt
                         // активная строка: неспетое серым, спетое закрашивается белым слоем сверху
                         // под курсором — белая (на плашке — чёрная)
-                        color: lline.active ? "#5a5a5a"
+                        color: lline.active ? Theme.ink("#5a5a5a")
                              : lline.hs === "plate" && lline.hp > 0.5 ? "#000000"
                              : lline.hp > 0.5 || lyricsWin.cur < 0 ? root.fgColor : root.dimColor
                         opacity: lline.active || lyricsWin.cur < 0 ? 1
@@ -6117,7 +6124,7 @@ Scope {
                         BarText {
                             font.pixelSize: 16
                             text: lline.shownTxt
-                            color: "#ffffff"
+                            color: Theme.ink("#ffffff")
                         }
                     }
                     // клик по строке — перемотать песню к ней (только для текста с таймингами)
@@ -6329,7 +6336,7 @@ Scope {
                     width: Math.max(implicitWidth, tlLen.implicitWidth)   // не прыгает при 9:59 -> 10:00
                     horizontalAlignment: Text.AlignRight
                     text: tl.len <= 0 ? root.fmtTime(tl.pos) : root.fmtTime((tl.hoverFrac >= 0 ? tl.hoverFrac : tl.frac) * tl.len)
-                    color: tl.hoverFrac >= 0 || tl.dragFrac >= 0 ? "#ffffff" : root.fgColor
+                    color: tl.hoverFrac >= 0 || tl.dragFrac >= 0 ? Theme.ink("#ffffff") : root.fgColor
                 }
                 BarText {
                     id: tlLen

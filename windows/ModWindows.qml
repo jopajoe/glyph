@@ -28,8 +28,8 @@ Scope {
 
     // ---- стиль ----
     readonly property string fontName: Settings.mono
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color bgColor: Theme.bg(0.6)   // оттенок и прозрачность окон из настроек, авто-прозрачность
     readonly property int cardW: 300
     readonly property int cardH: 169
@@ -542,7 +542,7 @@ Scope {
                     x: prompt.implicitWidth
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.query || "type to search"
-                    color: root.query ? root.fgColor : "#555555"
+                    color: root.query ? root.fgColor : Theme.ink("#555555")
                 }
                 Label { id: qMeasure; visible: false; text: root.query }
                 Rectangle {   // блочный курсор
@@ -748,12 +748,12 @@ Scope {
                                 const m = card.m;
                                 if (!m || m.field !== f) return "<font color='" + color + "'>" + esc(v) + "</font>";
                                 return "<font color='" + color + "'>" + esc(v.slice(0, m.at)) + "</font>"
-                                     + "<u><font color='#ffffff'>" + esc(v.slice(m.at, m.at + m.len)) + "</font></u>"
+                                     + "<u><font color='" + Theme.ink("#ffffff") + "'>" + esc(v.slice(m.at, m.at + m.len)) + "</font></u>"
                                      + "<font color='" + color + "'>" + esc(v.slice(m.at + m.len)) + "</font>";
                             }
                             readonly property string plain: (card.it.name || "") + "  " + (card.it.title || "")
                             text: card.tp < 1 ? esc(root.scramble(plain, card.tp))
-                                  : part(card.m && card.m.field === "cls" ? "cls" : "name", card.sel ? root.fgColor : "#bbbbbb")
+                                  : part(card.m && card.m.field === "cls" ? "cls" : "name", card.sel ? root.fgColor : Theme.ink("#bbbbbb"))
                                     + "&nbsp;&nbsp;" + part("title", root.dimColor)
                         }
                         MouseArea {

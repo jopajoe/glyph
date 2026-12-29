@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
+import "ink.js" as Ink
 
 // Светлая/тёмная тема по времени суток + живой переход (шейдер themewin.frag).
 // Светлая = "инверсия яркости" тёмной палитры: оттенки сохраняются.
@@ -97,6 +98,8 @@ Singleton {
     // им положено перевернуться вместе с темой. gx — x элемента на экране.
     function keep(c, gx, screenW) {
         if (!fxActive || stateAt(gx, screenW) < 0.5) return c;
+        // оттенок текста — не «цветной значок»: он уже посчитан под светлую тему
+        if (inkKey && ["#e6e6e6", "#ffffff", "#8a8a8a"].some(x => Qt.colorEqual(c, ink(x)))) return c;
         c = Qt.lighter(c, 1);                 // строка "#rrggbb" -> объект цвета
         const mx = Math.max(c.r, c.g, c.b), mn = Math.min(c.r, c.g, c.b);
         if (mx - mn <= 0.2) return c;
@@ -185,10 +188,46 @@ Singleton {
         return { on: on, light: light, rgb: rgb, hue: Math.max(0, hue), sat: on ? sat : 0 };
     }
 
+    // ---- оттенок текста (fx.textTint, один на обе темы): все серые цвета текста, значков и рамок идут через ink("#e6e6e6").
+    // none — как написано; wallpaper — тон обоев; contrast — цвет обоев, непохожий на фон бара (или противоположный ему);
+    // дальше — пресеты и custom (textTintHue). Светлота под каждую тему своя — common/ink.js ----
+    readonly property string inkMode: String(Settings.fx("textTint") || "none")
+    function inkSpec(L) {
+        if (inkMode === "none") return { on: false, h: 0, C: 0 };
+        const str = Number(Settings.fx("textTintSat")), k = isFinite(str) ? str : 0.6;
+        const okHue = h => Ink.toOk(Qt.hsla((((h % 360) + 360) % 360) / 360, 0.8, 0.5, 1)).h;
+        if (inkMode === "custom") return Ink.spec("fixed", k, okHue(Number(Settings.fx("textTintHue")) || 0), null, null, []);
+        if (tintHues[inkMode] !== undefined) return Ink.spec("fixed", k, okHue(tintHues[inkMode]), null, null, []);
+        const t = tintAt("bar", L), bg = t.on ? Ink.toOk(Qt.hsla(t.hue / 360, t.sat, 0.5, 1)) : null;
+        const cols = (wall.ok && wall.colors || []).map((h, i) => Object.assign(Ink.toOk(Qt.color(h)), { share: (wall.shares || [])[i] || 0.05 }));
+        const main = wall.ok ? Ink.toOk(Qt.hsla(wall.hue / 360, wall.sat, 0.5, 1)) : null;
+        return Ink.spec(inkMode, k, 0, bg, main, cols);
+    }
+    readonly property var inkDark: inkSpec(0)
+    readonly property var inkLight: inkSpec(1)
+    // во время перехода цвет перетекает из одного в другой вместе с волной — ступеньками, чтобы не перерисовывать всё каждый кадр
+    readonly property real inkStep: wiping ? Math.round(wipe * 16) / 16 : 1
+    readonly property string inkKey: inkDark.on || inkLight.on ? JSON.stringify([inkDark, inkLight, fromL, toL, inkStep]) : ""
+    property var inkCache: ({ key: "", map: {} })   // меняется на месте, без сигналов
+    function inkAt(c, L) {
+        const sp = L > 0.5 ? inkLight : inkDark;
+        return sp.on ? Ink.source(c, L > 0.5, sp) : [c.r, c.g, c.b];
+    }
+    // hex — серый "#rrggbb"
+    function ink(hex) {
+        if (!inkKey) return hex;
+        const ch = inkCache;
+        if (ch.key !== inkKey) { ch.key = inkKey; ch.map = {}; }
+        if (ch.map[hex]) return ch.map[hex];
+        const c = Qt.color(hex), b = inkAt(c, toL), a = inkStep < 1 ? inkAt(c, fromL) : b;
+        const v = b.map((x, i) => a[i] + (x - a[i]) * inkStep);
+        return ch.map[hex] = theme.hex(Qt.rgba(v[0], v[1], v[2], 1));
+    }
+
     // ---- оттенок по обоям: common/wallcolors.py находит обои (awww/swww, hyprpaper, swaybg, mpvpaper,
     // waypaper, wpaperd, waywallen / Wallpaper Engine), у видео берёт кадр, считает преобладающий цвет ----
     property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
-    readonly property bool wallWanted: wallTint || mode === "wallpaper" || matugenOn   // обои нужны тинту, теме по обоям и matugen — каждому сами по себе
+    readonly property bool wallWanted: wallTint || inkMode === "wallpaper" || inkMode === "contrast" || mode === "wallpaper" || matugenOn   // обои нужны тинту, теме по обоям и matugen — каждому сами по себе
     // один процесс, раз в 1.5 с (как замер под баром): строка приходит, только когда обои сменились
     function onWall(d) {
         if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }

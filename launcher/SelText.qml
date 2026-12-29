@@ -1,4 +1,5 @@
 import QtQuick
+import "../common"
 
 // Текст карточки лаунчера, который можно выделить мышью (статья, словарь).
 // Выделенное уходит в owner.cardSel — его копирует Ctrl+C.
@@ -14,7 +15,7 @@ TextEdit {
     Keys.priority: Keys.BeforeItem
     persistentSelection: true
     wrapMode: TextEdit.WordWrap
-    color: "#e6e6e6"
+    color: Theme.ink("#e6e6e6")
     selectionColor: "#66ffffff"
     selectedTextColor: "#000000"
     renderType: Text.NativeRendering

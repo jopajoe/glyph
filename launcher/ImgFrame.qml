@@ -3,12 +3,13 @@
 // Наведение (hot) — уголки вытягиваются, линия светлеет. Пока картинка грузится — пустой слот в точках.
 // Ставится соседом картинки (в том же родителе).
 import QtQuick
+import "../common"
 
 Item {
     id: f
     property Image img: null
-    property color fg: "#e6e6e6"
-    property color dim: "#8a8a8a"
+    property color fg: Theme.ink("#e6e6e6")
+    property color dim: Theme.ink("#8a8a8a")
     property bool hot: false
     property bool show: true
     property bool placeholder: true     // показывать пустой слот, пока грузится

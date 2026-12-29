@@ -1,12 +1,13 @@
 import QtQuick
+import "../common"
 
 // Переключатель: рамка-дорожка, квадратный ползунок едет с пружиной, дорожка заливается точками.
 Item {
     id: sw
     property bool on: false
     property bool hot: false
-    property color fg: "#e6e6e6"
-    property color dim: "#5a5a5a"
+    property color fg: Theme.ink("#e6e6e6")
+    property color dim: Theme.ink("#5a5a5a")
     implicitWidth: 40
     implicitHeight: 18
     property real k: on ? 1 : 0

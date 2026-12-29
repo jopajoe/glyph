@@ -122,6 +122,9 @@ Enter copies the lines to add to your Hyprland config.
   mpvpaper, waypaper, wpaperd, waywallen / Wallpaper Engine, video too), or set a file by hand.
   Live wallpapers (scenes, video, gif) can look different from their preview: when an empty workspace shows the
   wallpaper, Glyph reads the colours from the screen itself. Almost grey wallpapers get a monochrome matugen scheme.
+- Text colour (Look → text → tint): off by default. wallpaper = the wallpaper's own hue, contrast = a hue that stands
+  out from the bar (another wallpaper colour, or the opposite one), or a fixed / custom hue; strength is below it.
+  Works in the dark and the light theme, for the bar and all windows. Warnings stay red. The screen share picker is not affected.
 - Theme (button in the bar: click cycles, right click opens the menu): auto by schedule, light, dark, or by wallpaper —
   a bright wallpaper gives the light theme, a dark one the dark theme (light above 55% brightness, dark below 45%).
 - matugen (Look → windows → matugen): paints kitty, GTK and Qt/KDE apps in the wallpaper's colours, light/dark like the bar.

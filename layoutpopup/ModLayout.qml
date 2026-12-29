@@ -317,7 +317,7 @@ Scope {
                 width: osd.cell * osd.cw
                 x: (osd.itemsStart + osd.activeIdx * (osd.cell + osd.gap)) * osd.cw
                 Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
-                color: "#e6e6e6"
+                color: Theme.ink("#e6e6e6")
                 visible: osd.progress(1) >= 1
             }
 
@@ -335,7 +335,7 @@ Scope {
                             anchors.verticalCenter: parent.verticalCenter
                             text: osd.scramble(index === 1 ? full.replace(/[A-Z]/g, " ") : full, p)
                             opacity: 1 - Fx.asciiFade(osd.morph)
-                            color: "#e6e6e6"
+                            color: Theme.ink("#e6e6e6")
                             font.family: Settings.mono; font.pixelSize: 16; font.bold: true
                             renderType: Text.NativeRendering
                         }
@@ -349,7 +349,7 @@ Scope {
                                 x: (osd.itemsStart + index * (osd.cell + osd.gap) + 2) * osd.cw
                                 text: osd.scramble(modelData, parent.p)
                                 color: index === osd.activeIdx && parent.p >= 1 ? "#000000"
-                                     : index === osd.hoverIdx && parent.p >= 1 ? "#e6e6e6" : "#8a8a8a"
+                                     : index === osd.hoverIdx && parent.p >= 1 ? Theme.ink("#e6e6e6") : Theme.ink("#8a8a8a")
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 font.family: Settings.mono; font.pixelSize: 16; font.bold: true
                                 renderType: Text.NativeRendering
@@ -373,7 +373,7 @@ Scope {
                 readonly property real tx1: tx0 + osdTitle.implicitWidth + 6
                 readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
                 ShapePath {
-                    strokeColor: "#e6e6e6"; strokeWidth: 1; fillColor: "transparent"
+                    strokeColor: Theme.ink("#e6e6e6"); strokeWidth: 1; fillColor: "transparent"
                     strokeStyle: ShapePath.DashLine
                     dashPattern: [osdLine.per + 2, osdLine.per + 2]
                     dashOffset: (osdLine.per + 2) * (1 - osd.morph)
@@ -392,7 +392,7 @@ Scope {
                     id: osdTitle
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.osdTitle
-                    color: "#e6e6e6"
+                    color: Theme.ink("#e6e6e6")
                     font.family: Settings.mono; font.pixelSize: 16; font.bold: true
                     renderType: Text.NativeRendering
                 }
@@ -529,7 +529,7 @@ Scope {
                 readonly property real h: height - 1
                 readonly property real per: 2 * (w + h)
                 ShapePath {
-                    strokeColor: "#e6e6e6"
+                    strokeColor: Theme.ink("#e6e6e6")
                     strokeWidth: 1
                     fillColor: "transparent"
                     strokeStyle: ShapePath.DashLine
@@ -550,7 +550,7 @@ Scope {
                     text: popup.prevName
                     visible: switchAnim.running
                     opacity: 1 - popup.t
-                    color: "#8a8a8a"
+                    color: Theme.ink("#8a8a8a")
                     font.family: Settings.mono
                     font.pixelSize: 16
                     font.bold: true
@@ -561,7 +561,7 @@ Scope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: (parent.height - height) / 2 + (switchAnim.running ? (1 - popup.t) * 14 : 0)
                     text: popup.scramble(popup.shownName, popup.t)
-                    color: "#e6e6e6"
+                    color: Theme.ink("#e6e6e6")
                     font.family: Settings.mono
                     font.pixelSize: 16
                     font.bold: true

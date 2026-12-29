@@ -1,11 +1,12 @@
 // Подпись раздела в карточке лаунчера: «wikipedia ─────» — как заголовок на рамке окна.
 import QtQuick
+import "../common"
 import QtQuick.Controls
 
 Item {
     id: sr
     property string text: ""
-    property color dim: "#8a8a8a"
+    property color dim: Theme.ink("#8a8a8a")
     implicitHeight: tag.implicitHeight
     Label {
         id: tag

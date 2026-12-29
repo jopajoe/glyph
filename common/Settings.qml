@@ -60,6 +60,8 @@ Singleton {
             barTintLight: "none", barTintHueLight: 200, barTintSatLight: 0.75,   // светлая тема — свой тинт
             winTint: "none", winTintHue: 200, winTintL: 0.25, winTintLLight: 0.75, winTintSat: 0.75,
             winTintLight: "none", winTintHueLight: 200, winTintSatLight: 0.75,   // то же для окон; "same as bar" — как у бара
+            // оттенок текста, значков и рамок (обе темы сразу): none / wallpaper / contrast (непохожий на фон бара) / пресет / custom
+            textTint: "none", textTintHue: 40, textTintSat: 0.6,
             wallFile: "",       // для оттенка "wallpaper": свой файл, если обои не нашлись сами
             matugenSkip: "qbittorrent",   // этим программам matugen цвета не меняет: только светлая/тёмная (через Kvantum)
             matugen: "off", matugenScheme: "content", matugenKitty: true, matugenGtk: true, matugenQt: true,     // on — цвет обоев (и видео) отдавать matugen: приложения по его шаблонам

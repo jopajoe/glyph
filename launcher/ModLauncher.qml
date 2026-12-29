@@ -27,8 +27,8 @@ Scope {
 
     // ---- стиль (как в остальных окнах) ----
     readonly property string fontName: Settings.mono
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property int cols: 100         // ширина окна в символах
     readonly property int previewCols: 40   // панель предпросмотра справа (режимы ; и :)
     readonly property int visRows: 10       // строк списка
@@ -639,7 +639,7 @@ Scope {
     }
     function aLink(href, label, color) {
         const k = href === hlLink ? hlK : 0;
-        let st = "color:" + (k > 0 ? mixC(color, "#ffffff", k) : color) + "; text-decoration:none";
+        let st = "color:" + (k > 0 ? mixC(color, Theme.ink("#ffffff"), k) : color) + "; text-decoration:none";
         if (k > 0) st += "; background-color:" + mixC("#161616", fgColor, 0.22 * k);
         return "<a href=\"" + esc(href) + "\" style=\"" + st + "\">" + label + "</a>";
     }
@@ -2274,8 +2274,8 @@ Scope {
                         x: r ? box.width - 12 : -2; y: b ? box.height - 12 : -2
                         width: 14; height: 14
                         opacity: Math.min(1, root.intro * 1.6)
-                        Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: "#ffffff"; opacity: Fx.frameOpacity }
-                        Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: "#ffffff"; opacity: Fx.frameOpacity }
+                        Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
+                        Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
                     }
                 }
                 // заголовок висит на линии рамки: над рамкой фона нет — даём ему свою подложку
@@ -2632,7 +2632,7 @@ Scope {
                     }
                     Text {
                         text: colorCard.c ? colorCard.c.hex : ""
-                        color: "#ffffff"
+                        color: Theme.ink("#ffffff")
                         font.family: Settings.serif; font.pixelSize: 40
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -2687,7 +2687,7 @@ Scope {
                             Text {
                                 width: parent.width
                                 text: mediaCard.pl ? (mediaCard.pl.trackTitle || "unknown track") : ""
-                                color: "#ffffff"
+                                color: Theme.ink("#ffffff")
                                 wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                                 font.family: Settings.serif; font.pixelSize: 32
                                 font.hintingPreference: Font.PreferFullHinting
@@ -2739,7 +2739,7 @@ Scope {
                     }
                     Text {
                         text: "Glyph"
-                        color: "#ffffff"
+                        color: Theme.ink("#ffffff")
                         font.family: Settings.serif; font.pixelSize: 64
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -2782,7 +2782,7 @@ Scope {
                         width: parent.width
                         wrapMode: Text.Wrap
                         text: "$ " + root.deps.cmd
-                        color: "#ffffff"
+                        color: Theme.ink("#ffffff")
                         font.family: root.fontName; font.pixelSize: 16
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -2815,7 +2815,7 @@ Scope {
                     }
                     Text {
                         text: "Glyph"
-                        color: "#ffffff"
+                        color: Theme.ink("#ffffff")
                         font.family: Settings.serif; font.pixelSize: 64
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -2926,7 +2926,7 @@ Scope {
                         width: parent.width
                         // жирного у пиксельного шрифта нет (синтетический размазывается) — выделение ярким цветом
                         src: visible ? Px.wrap(root.dictHtml.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='" + root.fgColor + "'>").replace(/<\/(b|strong)>/gi, "</font>")
-                              .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='#8c8c8c'>").replace(/<\/(i|em)>/gi, "</font></i>")
+                              .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='" + Theme.ink("#8c8c8c") + "'>").replace(/<\/(i|em)>/gi, "</font></i>")
                               .replace("font-size:64px", "font-size:64px; color:#ffffff"), root.fontName, 16) : ""
                         textFormat: TextEdit.RichText
                         // клик по слову — найти его; по википедии — открыть в браузере
@@ -3091,7 +3091,7 @@ Scope {
                             visible: !!cardFlick.w
                             width: parent.width
                             wrapMode: Text.WordWrap
-                            color: "#ffffff"
+                            color: Theme.ink("#ffffff")
                             font.family: Settings.serif
                             font.pixelSize: 64
                             font.bold: false

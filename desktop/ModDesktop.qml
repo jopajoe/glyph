@@ -18,8 +18,8 @@ Scope {
     id: root
 
     readonly property string fontName: Settings.mono
-    readonly property color fg: "#e6e6e6"
-    readonly property color dim: "#8a8a8a"
+    readonly property color fg: Theme.ink("#e6e6e6")
+    readonly property color dim: Theme.ink("#8a8a8a")
     readonly property color warn: "#ff7a7a"
     readonly property color ok: "#7dff9a"
     readonly property int barHeight: 28
@@ -131,7 +131,7 @@ Scope {
                         x: 2 * card.cw
                         anchors.verticalCenter: parent.verticalCenter
                         text: parent.edge ? "" : root.scramble(card.rows[index - 1] || "", parent.p)
-                        color: rowMouse.containsMouse ? "#ffffff" : (card.rowColors[index - 1] || root.fg)
+                        color: rowMouse.containsMouse ? Theme.ink("#ffffff") : (card.rowColors[index - 1] || root.fg)
                         font.underline: rowMouse.containsMouse
                     }
                     MouseArea {

@@ -9,8 +9,8 @@ Item {
     property real to: 1
     property real step: 0.05
     property bool hot: false
-    property color fg: "#e6e6e6"
-    property color dim: "#5a5a5a"
+    property color fg: Theme.ink("#e6e6e6")
+    property color dim: Theme.ink("#5a5a5a")
     property string fontName: Settings.mono
     property int fontSize: 16
     property int cells: 20
@@ -40,7 +40,7 @@ Item {
             Item {   // заполненная часть: обрезается плавно, не по целым клеткам
                 width: track.width * sl.shown; height: parent.height; clip: true
                 Text {
-                    text: "#".repeat(sl.cells); color: sl.hot ? "#ffffff" : sl.fg
+                    text: "#".repeat(sl.cells); color: sl.hot ? Theme.ink("#ffffff") : sl.fg
                     font.family: sl.fontName; font.pixelSize: sl.fontSize
                 }
             }
@@ -58,6 +58,6 @@ Item {
             }
         }
         Text { text: "] "; color: sl.dim; font.family: sl.fontName; font.pixelSize: sl.fontSize }
-        Text { text: sl.value.toFixed(sl.step >= 1 ? 0 : 2); color: sl.hot ? "#ffffff" : sl.fg; font.family: sl.fontName; font.pixelSize: sl.fontSize }
+        Text { text: sl.value.toFixed(sl.step >= 1 ? 0 : 2); color: sl.hot ? Theme.ink("#ffffff") : sl.fg; font.family: sl.fontName; font.pixelSize: sl.fontSize }
     }
 }

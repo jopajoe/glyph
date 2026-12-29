@@ -6,8 +6,8 @@ import "../common"
 Column {
     id: sp
     property string label: "loading"
-    property color fg: "#e6e6e6"
-    property color dim: "#8a8a8a"
+    property color fg: Theme.ink("#e6e6e6")
+    property color dim: Theme.ink("#8a8a8a")
     property string fontName: Settings.mono
     property int pixelSize: 20
     property int cols: 15

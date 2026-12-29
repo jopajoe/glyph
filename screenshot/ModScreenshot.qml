@@ -108,7 +108,7 @@ Scope {
             Shape {
                 anchors.fill: parent
                 ShapePath {
-                    strokeColor: "#e6e6e6"; strokeWidth: 1; fillColor: "transparent"
+                    strokeColor: Theme.ink("#e6e6e6"); strokeWidth: 1; fillColor: "transparent"
                     strokeStyle: ShapePath.DashLine; dashPattern: [4, 4]; dashOffset: recWin.dash
                     startX: recWin.fx - 2; startY: recWin.fy - 2
                     PathLine { x: recWin.fx + recWin.g.w + 1; y: recWin.fy - 2 }
@@ -136,7 +136,7 @@ Scope {
                             onTriggered: recTag.sec = Math.floor((Date.now() - shell.recStart) / 1000) }
                     text: "[ " + (recTag.sec % 2 ? " " : "●") + " REC " + Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0")
                           + (shell.recAudio ? "  + audio" : "") + " ]   print: stop"
-                    color: "#e6e6e6"
+                    color: Theme.ink("#e6e6e6")
                     font.family: Settings.mono; font.pixelSize: 12; font.bold: true
                     renderType: Text.NativeRendering
                 }
@@ -159,8 +159,8 @@ Scope {
 
     // ---- настройки ----
     readonly property string fontName: Settings.mono
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color shade: "#8c000000"     // затемнение вне рамки
     readonly property string outDir: Quickshell.env("HOME") + "/Pictures/Screenshots"
     readonly property string fullPath: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/qs-screenshot-full.png"

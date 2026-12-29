@@ -22,8 +22,8 @@ Scope {
     // ---- настройки ----
     readonly property string fontName: Settings.mono
     readonly property int fontSize: 16            // Terminus чёткий на 12/14/16
-    readonly property color fgColor: "#e6e6e6"
-    readonly property color dimColor: "#8a8a8a"
+    readonly property color fgColor: Theme.ink("#e6e6e6")
+    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color warnColor: "#ff7a7a"
     readonly property color bgColor: Theme.bg(0.6)   // в светлой теме плотнее, шейдер делает белым
     readonly property int cols: 46              // ширина карточки в символах
