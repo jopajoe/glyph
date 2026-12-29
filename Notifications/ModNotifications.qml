@@ -367,7 +367,9 @@ Scope {
                         ScriptAction { script: { card.cursorOn = false; card.typedDone = true; card.tryMorph(); } }
                     }
                     NumberAnimation { id: morphAnim; target: card; property: "morph"; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
+                    // срочное (таймер вышел и т.п.) — карточка красная целиком: рамка, текст, время, кнопки
                     readonly property color lineColor: critical ? root.warnColor : root.fgColor
+                    readonly property color subColor: critical ? root.warnColor : root.dimColor
 
                     // закрытие: текст стирается backspace'ом, карточка уезжает вправо, потом схлопывается
                     SequentialAnimation {
@@ -466,7 +468,7 @@ Scope {
                                         const cur = card.cursorOn && pos >= st && pos <= st + line.d.t.length;
                                         return pad + line.d.t.slice(0, k) + (cur ? "\u2588" : "");
                                     }
-                                    color: line.d.k === "body" ? root.dimColor : root.fgColor
+                                    color: line.d.k === "body" ? card.subColor : card.lineColor
                                 }
                                 // боковые "|", гаснут при морфинге
                                 Label {
@@ -499,12 +501,12 @@ Scope {
                                             required property var modelData
                                             width: al.implicitWidth
                                             height: win.lh
-                                            color: am.containsMouse ? root.fgColor : "transparent"
+                                            color: am.containsMouse ? card.lineColor : "transparent"
                                             Label {
                                                 id: al
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 text: "[" + modelData.text.toLowerCase() + "]"
-                                                color: am.containsMouse ? "#000000" : root.fgColor
+                                                color: am.containsMouse ? "#000000" : card.lineColor
                                             }
                                             MouseArea {
                                                 id: am
@@ -571,7 +573,12 @@ Scope {
                         opacity: card.morph
                         x: 2 * win.cw
                         width: appText.implicitWidth; height: win.lh
-                        color: root.bgColor
+                        color: "transparent"
+                        Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
+                            x: -3; width: parent.width + 6; height: Math.round(win.lh / 2)
+                            topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius
+                            color: root.bgColor
+                        }
                         Label { id: appText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: "[ " + card.app + " ]"; color: card.lineColor }
                     }
                     Rectangle {
@@ -580,8 +587,13 @@ Scope {
                         opacity: card.morph
                         x: frame.x1 - 2 * win.cw - width + 0.5
                         width: timeText.implicitWidth; height: win.lh
-                        color: root.bgColor
-                        Label { id: timeText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: card.time; color: root.dimColor }
+                        color: "transparent"
+                        Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
+                            x: -3; width: parent.width + 6; height: Math.round(win.lh / 2)
+                            topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius
+                            color: root.bgColor
+                        }
+                        Label { id: timeText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: card.time; color: card.subColor }
                     }
                     // таймер: тонкая полоска над нижней линией
                     Rectangle {
@@ -915,7 +927,12 @@ Scope {
                 opacity: center.morph
                 x: 2 * center.cw
                 width: tt.implicitWidth; height: center.lh
-                color: root.bgColor
+                color: "transparent"
+                Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
+                    x: -3; width: parent.width + 6; height: Math.round(center.lh / 2)
+                    topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius
+                    color: root.bgColor
+                }
                 Label { id: tt; height: center.lh; verticalAlignment: Text.AlignVCenter; color: center.lineAnim
                         text: "[ " + (root.dnd ? "DO NOT DISTURB " : "NOTIFICATIONS ") + root.history.length + " ]" }
             }
