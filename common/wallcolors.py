@@ -7,7 +7,8 @@
       {"ok", "path", "hue", "sat", "light", "colors": [hex...]}
       Результат кешируется по пути и mtime: повторный вызов — без ffmpeg.
       Живые обои (сцены Wallpaper Engine, видео, gif) рисуются не так, как их превью/первый кадр: в watch,
-      когда на экране пустой воркспейс без окон, снимаем сам экран (без полосы бара) и берём цвета оттуда.
+      когда на экране пустой воркспейс без окон, снимаем сам экран (без полосы бара) и берём цвета оттуда —
+      один раз на обои (class Live): иначе акцент менялся бы от каждого закрытого окна.
 """
 import colorsys, json, os, re, shutil, subprocess, sys
 
@@ -256,21 +257,33 @@ def hyprj(cmd):
         return None
 
 
-def screen_frame():
-    """кадр обоев с экрана, если их сейчас ничего не закрывает: пустой воркспейс, без полноэкранных и наших окон"""
+def screen_clear():
+    """монитор, на котором сейчас видны одни обои: пустой воркспейс, без полноэкранных, спец-воркспейса и чужих слоёв"""
     if not shutil.which("grim"):
         return None
-    ws, mons, layers = hyprj("activeworkspace"), hyprj("monitors"), hyprj("layers")
+    ws = hyprj("activeworkspace")   # чаще всего окна есть — дальше не спрашиваем
     if not ws or ws.get("windows", 1) or ws.get("hasfullscreen"):
         return None
+    mons, layers = hyprj("monitors"), hyprj("layers")
     mon = next((m for m in mons or [] if m.get("focused")), None)
-    if not mon:
+    if not mon or (mon.get("specialWorkspace") or {}).get("name"):
         return None
-    for lv in ((layers or {}).get(mon.get("name")) or {}).get("levels", {}).values():
-        for l in lv:
-            ns = l.get("namespace", "")
-            if ns.startswith("qs-") and ns not in OWN_OK and l.get("w", 0) > 4:
+    # закреплённые окна (pin) видны на всех воркспейсах
+    if any(c.get("pinned") and c.get("monitor") == mon.get("id") for c in hyprj("clients") or []):
+        return None
+    for lv, ls in (((layers or {}).get(mon.get("name")) or {}).get("levels") or {}).items():
+        for l in ls:
+            ns, w, h = l.get("namespace", ""), l.get("w", 0), l.get("h", 0)
+            if ns.startswith("qs-"):
+                if ns not in OWN_OK and w > 4:
+                    return None
+            elif str(lv) in ("2", "3") and w > 4 and h > 60:   # чужие уведомления, меню, лаунчеры; тонкая полоса — бар
                 return None
+    return mon
+
+
+def screen_frame(mon):
+    """кадр обоев с монитора из screen_clear()"""
     sc = mon.get("scale") or 1
     W, H = round(mon["width"] / sc), round(mon["height"] / sc)
     top = 48   # полоса бара (и его тень) — не обои
@@ -339,6 +352,67 @@ def scan(override):
     return res
 
 
+class Live:
+    """Одни обои — один цвет. Сцена шевелится, и каждый новый кадр даёт чуть другие цвета, поэтому экран снимаем
+    один раз: SHOTS кадров, палитра по всем сразу, результат — в кэш навсегда. Показываем его, только если успели
+    вскоре после смены обоев; позже — лишь запоминаем на следующий раз, чтобы цвет не менялся посреди работы."""
+    SETTLE, GAP, SHOTS, WINDOW = 6, 2, 3, 20   # с: дать сцене загрузиться; между кадрами; кадров; когда ещё можно сменить цвет
+    CLEAR = 1.5   # с: столько экран должен простоять пустым — закрытое окно ещё гаснет, а воркспейс уезжает
+
+    def __init__(self):
+        self.key = None
+
+    def pick(self, r, now):
+        """r — ответ scan(); -> что показывать"""
+        if not r.get("ok"):
+            return r
+        path = r["path"]
+        if not animated(path):
+            self.key = None
+            return r
+        key = (path, os.path.getmtime(path))
+        if key != self.key:
+            self.key, self.res, self.t0, self.next, self.shots = key, r, now, now + self.SETTLE, []
+            self.clear_at = None
+            # снято раньше, без этих проверок (в кадр могло попасть гаснущее окно), — переснять, но показывать пока старое
+            self.done, self.old = bool(r.get("clean")), bool(r.get("live"))
+        if not self.done and now >= self.next:
+            mon = screen_clear()
+            if mon is None:
+                self.clear_at = None
+                self.next = now + (0 if now - self.t0 < self.WINDOW else 2)   # спешить уже некуда
+                return self.res
+            if self.clear_at is None:
+                self.clear_at = now
+            if now - self.clear_at < self.CLEAR:
+                return self.res
+            self.next = now + self.GAP
+            im = screen_frame(mon)
+            if screen_clear() is None:   # пока снимали, что-то открылось
+                self.clear_at = im = None
+            if im is not None and max(hi - lo for lo, hi in im.getextrema()) > 16:   # ровная заливка — сцена ещё не нарисована
+                self.shots.append(im)
+            if len(self.shots) >= self.SHOTS:
+                self.done = True
+                res = {"ok": True, "path": path, **palette(glue(self.shots)), "live": True, "clean": True}
+                self.shots = []
+                live_put(path, res)
+                if now - self.t0 <= self.WINDOW and not self.old:
+                    self.res = res
+        return self.res
+
+
+def glue(ims):
+    """кадры друг под другом: палитра считается сразу по всем"""
+    from PIL import Image
+    o = Image.new("RGB", (max(i.width for i in ims), sum(i.height for i in ims)))
+    y = 0
+    for i in ims:
+        o.paste(i, (0, y))
+        y += i.height
+    return o
+
+
 def main():
     a = sys.argv[1:]
     get = lambda k, d="": a[a.index(k) + 1] if k in a and a.index(k) + 1 < len(a) else d
@@ -346,20 +420,14 @@ def main():
         # один процесс: раз в --every с ищет обои; строка JSON — только когда они сменились
         import time
         every = float(get("--every", "1.5"))
-        last = None
-        next_live = 0.0
+        last, live, misses = None, Live(), 0
         while True:
             try:
-                r = scan(get("--file"))
-                # живые обои: при пустом воркспейсе — цвета с экрана (не чаще раза в 5 с)
-                if r.get("ok") and animated(r["path"]) and time.monotonic() >= next_live:
-                    next_live = time.monotonic() + 5
-                    im = screen_frame()
-                    if im is not None:
-                        r = {"ok": True, "path": r["path"], **palette(im), "live": True}
-                        live_put(r["path"], r)
+                r = live.pick(scan(get("--file")), time.monotonic())
+                # обойщик переписывает свой конфиг — обои на миг «пропадают»: верим только третьему разу подряд
+                misses = 0 if r.get("ok") else misses + 1
                 k = (r.get("path"), r.get("ok"), r.get("hue"), round(r.get("sat", 0), 2), round(r.get("l", 0), 2))
-                if k != last:
+                if k != last and (r.get("ok") or misses >= 3 or last is None):
                     last = k
                     print(json.dumps(r), flush=True)
             except Exception as e:

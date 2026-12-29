@@ -228,7 +228,8 @@ Singleton {
     // waypaper, wpaperd, waywallen / Wallpaper Engine), у видео берёт кадр, считает преобладающий цвет ----
     property var wall: ({ ok: false, hue: 0, sat: 0, path: "" })
     readonly property bool wallWanted: wallTint || inkMode === "wallpaper" || inkMode === "contrast" || mode === "wallpaper" || matugenOn   // обои нужны тинту, теме по обоям и matugen — каждому сами по себе
-    // один процесс, раз в 1.5 с (как замер под баром): строка приходит, только когда обои сменились
+    // один процесс, раз в 0.5 с: строка приходит, только когда обои сменились. Цвет у обоев один: сканер снимает живые
+    // обои с экрана один раз и запоминает (class Live), иначе акцент менялся бы от каждого открытого и закрытого окна
     function onWall(d) {
         if (!d.ok) { if (theme.wall.ok || theme.wall.error !== d.error) theme.wall = d; return; }
         if (d.path !== theme.wall.path || d.hue !== theme.wall.hue || d.sat !== theme.wall.sat || d.l !== theme.wall.l || d.light !== theme.wall.light
