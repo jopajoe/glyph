@@ -672,7 +672,7 @@ Scope {
             }
         if (d[11] && d[11].length && d[11][0][1] && d[11][0][1][0])
             out.push("<br><font color='" + dim + "'><i>see also:</i></font> " + d[11][0][1][0][0].slice(0, 6).map(w => lk(w, dim)).join(", "));
-        out.push("<br>" + aLink(wikiUrl(r.q, r.sl), "wikipedia: " + esc(r.q) + "  ↗", dim));
+        out.push("<br>" + aLink(wikiUrl(r.q, r.sl), "wikipedia: " + esc(r.q) + "  ↗", fg));
         return out.join("<br>");
     }
 
@@ -2927,7 +2927,7 @@ Scope {
                         // жирного у пиксельного шрифта нет (синтетический размазывается) — выделение ярким цветом
                         src: visible ? Px.wrap(root.dictHtml.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='" + root.fgColor + "'>").replace(/<\/(b|strong)>/gi, "</font>")
                               .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='" + Theme.ink("#8c8c8c") + "'>").replace(/<\/(i|em)>/gi, "</font></i>")
-                              .replace("font-size:64px", "font-size:64px; color:#ffffff"), root.fontName, 16) : ""
+                              .replace("font-size:64px", "font-size:64px; color:" + Theme.ink("#ffffff")), root.fontName, 16) : ""
                         textFormat: TextEdit.RichText
                         // клик по слову — найти его; по википедии — открыть в браузере
                         onLinkActivated: link => {
@@ -3158,7 +3158,7 @@ Scope {
                             visible: !!(cardFlick.w && cardFlick.w.url)
                             width: parent.width
                             textFormat: Text.RichText
-                            text: cardFlick.w ? root.aLink(cardFlick.w.url, "wikipedia: " + root.esc(cardFlick.w.title) + "  ↗", root.dimColor)
+                            text: cardFlick.w ? root.aLink(cardFlick.w.url, "wikipedia: " + root.esc(cardFlick.w.title) + "  ↗", root.fgColor)
                                               + (cardFlick.pk || !cardFlick.w ? "" : "<br><font color='" + root.dimColor + "'>Shift+Enter: open article</font>") : ""
                             onLinkActivated: link => { Quickshell.execDetached(["xdg-open", link]); root.hide(); }
                             onHoveredLinkChanged: root.hoverLink(hoveredLink)
