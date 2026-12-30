@@ -39,7 +39,6 @@ Scope {
     readonly property int popupGap: 12   // отступ всех всплывающих окон от бара
     // фон ~60% чёрного; в светлой теме плотнее — шейдер темы делает его белым (common/Theme.qml)
     readonly property color bgColor: Theme.bgBar(0.6)
-    readonly property color menuBgColor: Theme.bg(0.6) // фон ASCII-меню
     readonly property color fgColor: Theme.ink("#e6e6e6")
     readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property real restOp: 0.95   // кнопки бара в покое чуть приглушены, при наведении — полная яркость
@@ -2223,7 +2222,6 @@ Scope {
             // авто-прозрачность (common/Theme.qml): где бар, спрятан ли, где картинка — её яркость не считается
             Binding { target: Theme; property: "barPx"; value: bar.height }
             Binding { target: Theme; property: "barHidden"; value: bar.hideP > 0.5 }
-            Binding { target: Theme; property: "barMenuOpen"; value: bar.menuOpen }
             Binding { target: Theme; property: "barSkip"; value: barImg.visible && bar.width > 0 ? [barImg.x / bar.width, (barImg.x + barImg.width) / bar.width] : null }
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
             Binding { target: bar.contentItem.layer; property: "enabled"; value: Theme.fxActive }
@@ -2432,14 +2430,7 @@ Scope {
                 menuModel.append({ uid: menuSeq, kind: kind, x: x });
             }
             // пересчёт: что открыто, кто кого перекрывает (новое меню сверху, старые под ним)
-            function menusChanged() { Qt.callLater(bar.refreshMenus); Qt.callLater(bar.reportRects); }
-            // где сейчас меню (для авто-прозрачности окон, common/Theme.qml): только раскрытые до конца
-            function reportRects() {
-                const rs = menuList().filter(m => m.visible && !m.closing && m.heldH > 8)
-                    .map(m => [m.anchor.rect.x, m.anchor.rect.y + m.pushNow, m.implicitWidth, m.heldH]);
-                const name = bar.screen ? bar.screen.name : "";
-                for (let i = 0; i < 8; i++) Theme.setOwnRect(name, "menu" + i, rs[i] || null);
-            }
+            function menusChanged() { Qt.callLater(bar.refreshMenus); }
             function refreshMenus() {
                 const vis = menuList().filter(m => m.visible);
                 const has = k => vis.some(m => m.menuKind === k && !m.closing);
@@ -2814,11 +2805,15 @@ Scope {
                     onImplicitWidthChanged: bar.menusChanged()
                     onMenuXChanged: bar.menusChanged()
                     Component.onDestruction: bar.menusChanged()
-                    readonly property real heldH: menuH.value
-                    readonly property real pushNow: menuPush.value
-                    onHeldHChanged: Qt.callLater(bar.reportRects)
-                    onPushNowChanged: Qt.callLater(bar.reportRects)
-                    Component { id: menuFx; ThemeFx { itemX: menuPopup.anchor.rect.x; screenW: bar.width } }
+                    // авто-прозрачность (common/SpotDens.qml): где меню, раскрытое до конца
+                    SpotDens {
+                        id: menuSpot
+                        key: "menu" + menuPopup.uid; screen: bar.screen
+                        on: menuPopup.visible && !menuPopup.closing
+                        rect: [menuPopup.anchor.rect.x, menuPopup.anchor.rect.y + menuPopup.pushY, menuPopup.implicitWidth, menuPopup.contentH]
+                    }
+                    readonly property color bgColor: Theme.bg(0.6, menuSpot)
+                    Component { id: menuFx; ThemeFx { spot: menuSpot; itemX: menuPopup.anchor.rect.x; screenW: bar.width } }
                     Binding { target: menuPopup.contentItem.layer; property: "effect"; value: menuFx }
                     // слой включаем только у показанного меню: на ещё не показанном окне эффект ломает первый показ
                     Binding { target: menuPopup.contentItem.layer; property: "enabled"; value: Theme.fxActive && menuPopup.visible && menuPopup.width > 0 }
@@ -3920,7 +3915,7 @@ Scope {
                         x: 2 * menuPopup.cw
                         width: titleText.implicitWidth
                         height: menuPopup.lh
-                        color: root.menuBgColor   // та же полупрозрачная заливка, что у меню
+                        color: menuPopup.bgColor   // та же полупрозрачная заливка, что у меню
                         BarText {
                             id: titleText
                             x: 0
@@ -3997,7 +3992,7 @@ Scope {
                         // в раскрытом словаре фон идёт за анимированной высотой, а не за проявлением строк
                         height: (menuPopup.launcherStyle ? Math.min(menuPopup.drawH, menuPopup.rollH)
                                  : Math.min(menuPopup.drawH, menuPopup.lineY(Math.ceil(menuPopup.shown)))) - 2 * y
-                        color: root.menuBgColor
+                        color: menuPopup.bgColor
                         radius: frameLine.rr * m   // фон скругляется вместе с рамкой
                         clip: wxLoader.active
 
@@ -5929,7 +5924,7 @@ Scope {
         function toggle(): void { Theme.toggle(); }
         function cycle(): void { Theme.cycle(); }
         function state(): string { return Theme.mode + " light=" + Theme.light + " hour=" + Theme.hour.toFixed(2)
-            + " opacity=" + (Theme.autoOpacity ? "auto" : "manual") + " autoBar=" + Theme.autoBar.toFixed(2) + " autoWin=" + Theme.autoWin.toFixed(2)
+            + " opacity=" + (Theme.autoOpacity ? "auto" : "manual") + " autoBar=" + Theme.autoBar.toFixed(2)
             + Object.keys(Theme.spots).map(k => " " + k + "=" + Theme.spots[k].auto.toFixed(2)).join("")
             + " barA=" + Theme.bgBar(0.6).a.toFixed(2) + " barTint=" + Theme.barTintRgb + " winTint=" + Theme.winTintRgb; }
     }
@@ -5945,7 +5940,15 @@ Scope {
         WlrLayershell.layer: WlrLayer.Top
         WlrLayershell.namespace: "qs-bar"
         color: "transparent"
-        Component { id: lyricsFx; ThemeFx { bgKind: "bar"; itemX: (lyricsWin.screen.width - lyricsWin.width) / 2; screenW: lyricsWin.screen.width } }
+        // фон — как у бара, но плотность — по тому, что под самим окном (common/SpotDens.qml)
+        SpotDens {
+            id: lyricsSpot
+            key: "lyrics"; kind: "bar"; screen: lyricsWin.screen
+            on: root.lyricsOpen
+            rect: [lyrPush.lx, lyrPush.top + lyrPush.target, lyricsWin.implicitWidth, lyricsWin.visRows * lyricsWin.rowH + 3 * lyricsWin.lh]
+        }
+        readonly property color bgColor: Theme.bgBar(0.6, lyricsSpot)
+        Component { id: lyricsFx; ThemeFx { bgKind: "bar"; spot: lyricsSpot; itemX: (lyricsWin.screen.width - lyricsWin.width) / 2; screenW: lyricsWin.screen.width } }
         Binding { target: lyricsWin.contentItem.layer; property: "effect"; value: lyricsFx }
         Binding { target: lyricsWin.contentItem.layer; property: "enabled"; value: Theme.fxActive && lyricsWin.visible }
         property bool mapped: false
@@ -6068,7 +6071,7 @@ Scope {
             y: frame.y0 - 0.5
             width: parent.width - 2 * x
             height: (lyricsWin.drawH - 2 * y) * Math.min(1, lyricsWin.openP * 1.4)
-            color: root.bgColor
+            color: lyricsWin.bgColor
             radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
         }
 
@@ -6262,7 +6265,7 @@ Scope {
             y: frame.y0 - height / 2
             width: lt.implicitWidth
             height: lt.implicitHeight
-            color: root.bgColor
+            color: lyricsWin.bgColor
             opacity: lyricsWin.openP
             BarText {
                 id: lt

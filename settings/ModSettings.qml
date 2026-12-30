@@ -458,7 +458,7 @@ Scope {
             WlrLayershell.layer: WlrLayer.Overlay
             WlrLayershell.namespace: "qs-settings"
             WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-            Component { id: winFx; ThemeFx { itemX: 0; screenW: win.width } }
+            Component { id: winFx; ThemeFx { spot: winSpot; itemX: 0; screenW: win.width } }
             Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
             Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
             color: "transparent"
@@ -499,11 +499,13 @@ Scope {
             Item {
                 id: panel
                 width: 900
-                // для авто-прозрачности (common/Theme.qml): правая часть, без тёмной боковой колонки
-                readonly property var ownRect: root.open && root.roll >= 1 && !hideAnim.running && (x + y + width + height >= 0)
-                    ? (p => [p.x + sideW, p.y, width - sideW, height])(mapToItem(null, 0, 0)) : null
-                onOwnRectChanged: Theme.setOwnRect(win.screen ? win.screen.name : "", "settings", ownRect)
-                Component.onDestruction: Theme.setOwnRect(win.screen ? win.screen.name : "", "settings", null)
+                // авто-прозрачность (common/SpotDens.qml): где окно, раскрытое до конца
+                SpotDens {
+                    id: winSpot
+                    key: "settings"; screen: win.screen
+                    on: root.open
+                    rect: [(win.width - panel.width) / 2 + panel.sideW, (win.height - panel.wantH) / 2, panel.width - panel.sideW, panel.wantH]   // без тёмной боковой колонки
+                }
                 readonly property int sideW: 250
                 // высота постоянная (по колонке разделов): окно не растёт и не скачет при смене раздела,
                 // длинный раздел проматывается колесом / полосой справа
@@ -518,7 +520,7 @@ Scope {
                 MouseArea { anchors.fill: parent }   // клики внутри не закрывают
 
                 // фон разворачивается вместе с рамкой (как у лаунчера)
-                Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6); radius: Theme.radiusFor(width, height) }
+                Rectangle { width: parent.width; height: parent.height; color: Theme.bg(0.6, winSpot); radius: Theme.radiusFor(width, height) }
                 // левая колонка плотнее: серые названия разделов тонут на светлых обоях (левые углы — как у окна)
                 Rectangle { width: panel.sideW; height: parent.height; color: Qt.rgba(0, 0, 0, 0.45)
                             topLeftRadius: Theme.radiusFor(panel.width, height); bottomLeftRadius: topLeftRadius }
@@ -683,7 +685,7 @@ Scope {
                     x: tTitle.x - 3; y: tTitle.y
                     width: tTitle.width + 6; height: -tTitle.y
                     topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
-                    color: Theme.bg(0.6)
+                    color: Theme.bg(0.6, winSpot)
                 }
                 Text {   // заголовок на верхней линии рамки
                     id: tTitle

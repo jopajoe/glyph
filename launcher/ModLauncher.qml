@@ -1926,7 +1926,7 @@ Scope {
         WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         color: "transparent"
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
-        Component { id: winFx; ThemeFx { itemX: 0; screenW: win.width } }
+        Component { id: winFx; ThemeFx { spot: winSpot; itemX: 0; screenW: win.width } }
         Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
         Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
 
@@ -2135,11 +2135,13 @@ Scope {
         // ---------- рамка ----------
         Item {
             id: box
-            // где окно — для авто-прозрачности (common/Theme.qml); только раскрытое до конца
-            readonly property var ownRect: root.open && root.roll >= 1 && !hideAnim.running && (x + y + width + height >= 0)
-                ? (p => [p.x, p.y, width, height])(mapToItem(null, 0, 0)) : null
-            onOwnRectChanged: Theme.setOwnRect(win.screen ? win.screen.name : "", "launcher", ownRect)
-            Component.onDestruction: Theme.setOwnRect(win.screen ? win.screen.name : "", "launcher", null)
+            // авто-прозрачность (common/SpotDens.qml): где окно, раскрытое до конца
+            SpotDens {
+                id: winSpot
+                key: "launcher"; screen: win.screen
+                on: root.open
+                rect: [box.x, box.wantY, box.width, box.baseH + box.extraWant]
+            }
             readonly property int pad: Math.round(win.cw * 2)
             width: Math.ceil(root.cols * win.cw) + 2 * pad
             // TUI: поле сверху и снизу по 0.75 pad, подпись над списком — своя строка, перед статусной — 16 px с линией посередине
@@ -2195,7 +2197,7 @@ Scope {
             Rectangle {
                 width: parent.width
                 height: parent.height
-                color: Theme.bg(0.6)
+                color: Theme.bg(0.6, winSpot)
                 radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
             }
 
@@ -2312,7 +2314,7 @@ Scope {
                     width: titleTag.width + 6
                     height: -titleTag.y
                     topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
-                    color: Theme.bg(0.6)
+                    color: Theme.bg(0.6, winSpot)
                 }
                 Label {
                     id: titleTag

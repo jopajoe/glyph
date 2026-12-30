@@ -113,11 +113,11 @@ Singleton {
     // прозрачность — своя у тёмной и светлой темы: в светлой ключи с суффиксом Light (fx.winOpacityLight…).
     // Белый полупрозрачный фон над обоями выглядит серым и грязным — светлой по умолчанию плотнее
     function fxT(key) { return Settings.fx(toL > 0.5 ? key + "Light" : key); }
-    // auto — своя авто-плотность окна (common/SpotDens.qml); без неё — общая, по середине экрана
+    // auto — авто-плотность окна (common/SpotDens.qml)
     function dens(key, alpha, auto) {
         const v = Number(fxT(key));
         let base = isFinite(v) ? v : 0.6;
-        if (autoOpacity) base = Math.max(base, Math.min(autoMax, auto !== undefined ? auto : key === "barOpacity" ? autoBar : autoWin));
+        if (autoOpacity) base = Math.max(base, Math.min(autoMax, auto !== undefined ? auto : key === "barOpacity" ? autoBar : 0));
         return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
@@ -125,14 +125,13 @@ Singleton {
     // Во время перехода шейдер берёт свою для каждой стороны волны: тёмная часть остаётся прозрачной, светлая сразу плотная
     readonly property bool wiping: wipeAnim.running
     property real fromAutoBar: 0      // авто-плотность старой темы на момент переключения: живая уже меряется под новую
-    property real fromAutoWin: 0
     function alphaAt(kind, L, spot) {
         const bar = kind === "bar", f = key => Settings.fx(L > 0.5 ? key + "Light" : key);
         const v = Number(f(bar ? "barOpacity" : "winOpacity"));
         let base = isFinite(v) ? v : 0.6;
         if (f("opacityMode") !== "manual") {
             const mx = Number(f("autoMax")), old = wiping && L !== toL;
-            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, spot ? (old ? spot.fromAuto : spot.auto) : bar ? (old ? fromAutoBar : autoBar) : (old ? fromAutoWin : autoWin)));
+            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, spot ? (old ? spot.fromAuto : spot.auto) : bar ? (old ? fromAutoBar : autoBar) : 0));
         }
         const a = Math.max(0, Math.min(1, base));
         return a + (1 - a) * 0.55 * L;
@@ -148,9 +147,9 @@ Singleton {
         if (wiping) return Qt.rgba(0, 0, 0, wipeDens("win", spot));
         const a = mix(dens("winOpacity", alpha, spot ? spot.auto : undefined)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a);
     }
-    function bgBar(alpha) {
-        if (wiping) return Qt.rgba(0, 0, 0, wipeDens("bar"));
-        const a = mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha)).a, t = barTintRgb;
+    function bgBar(alpha, spot) {
+        if (wiping) return Qt.rgba(0, 0, 0, wipeDens("bar", spot));
+        const a = mix(dens("barOpacity", alpha === undefined ? 0.6 : alpha, spot ? spot.auto : undefined)).a, t = barTintRgb;
         return Qt.rgba(t.r, t.g, t.b, a);
     }
 
@@ -372,101 +371,72 @@ Singleton {
     readonly property bool autoOpacity: fxT("opacityMode") !== "manual"
     // предел: плотнее этого авто-режим не делает (ручной ползунок выше предела — главнее)
     readonly property real autoMax: { const v = Number(fxT("autoMax")); return isFinite(v) ? v : 0.85; }
-    property real autoBar: 0          // нужная плотность (в единицах ползунка), 0 — хватает ручной
-    property real autoWin: 0
-    Behavior on autoBar { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
-    Behavior on autoWin { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
+    property real barWant: 0          // нужная плотность бара (в единицах ползунка), 0 — хватает ручной
+    property real autoBar: barWant
+    property real barSeen: -1         // яркость под баром по последнему замеру
+    property real barMoved: 0         // когда плотность бара менялась: в кадрах этого времени неизвестно, какой она была
+    property bool barJump: false
+    Behavior on autoBar { enabled: !theme.barJump; NumberAnimation { duration: 260; easing.type: Easing.OutQuad } }
+    onAutoBarChanged: barMoved = Date.now()
     // бар сообщает: высота, спрятан ли (тогда под ним нет нашего фона), где картинка (её не считать)
     property int barPx: 34
     property bool barHidden: false
     property var barSkip: null
-    property bool barMenuOpen: false   // меню бара открыто — середину экрана не мерить (там оно само)
     // пороги в sRGB (как смешивает композитор): 0.28 ≈ линейная 0.06 — серый текст ещё читается
     readonly property real darkMaxL: 0.28   // тёмная тема: фон под белым текстом не светлее
     readonly property real lightMinL: 0.73  // светлая: фон под тёмным текстом не темнее
-    // med — медиана яркости в кадре, A — плотность нашего фона там в момент снимка (0 — фона нет),
-    // Lb — яркость самого фона (чёрный 0 / белый 1; у бара с оттенком — между)
-    function needDens(med, A, cur, Lb) {
-        if (A > 0.95) return cur;                       // фон почти сплошной — под ним не видно, оставляем
+    // какая плотность нужна, чтобы над яркостью B читался текст; Lb — яркость самого фона (чёрный 0 / белый 1, с оттенком — между)
+    function needDens(B, Lb) {
         const kk = toL;
         let need = 0;
         if (kk < 0.5) {
-            if (Lb === undefined) Lb = 0;
             const thr = Math.max(darkMaxL, Lb + 0.1);   // цветной фон сам чуть светлее — порог не ниже него
-            const B = Math.max(0, Math.min(1, (med - A * Lb) / (1 - A)));
             if (B > thr) need = (B - thr) / (B - Lb);
         } else {
-            if (Lb === undefined) Lb = 1;
             const thr = Math.min(lightMinL, Lb - 0.1);   // пастельный фон темнее белого — порог не выше него
-            const B = Math.max(0, Math.min(1, (med - A * Lb) / (1 - A)));
             if (B < thr) need = (thr - B) / (Lb - B);
         }
         const d = (need - 0.55 * kk) / (1 - 0.55 * kk);      // обратно к mix(): плотность до светлой добавки
         return Math.max(0, Math.min(0.97, d));
     }
+    function backLb(kind) { return tintLuma(tintAt(kind, toL), toL > 0.5); }
     function onBackdrop(m) {
         if (wipeAnim.running) return;                   // посреди перекраски кадр смешанный
         for (const k in m.spots || {}) {
-            const s = spots[k], [hi, lo, n, fresh] = m.spots[k];
+            const s = spots[k], [hi, lo, n, how] = m.spots[k];
             if (!s || s.n !== n) continue;
-            const d = needDens(toL > 0.5 ? lo : hi, 0, s.want, winLb);
-            // замер до появления окна точный; под раскрытым — с погрешностью: только вверх и только заметно
-            if (fresh) s.put(d, 160);
-            else if (s.loose || d > s.want + 0.08) s.put(d, 500);
-            s.loose = false;
+            s.seen = [hi, lo];
+            const d = spotNeed(s);
+            // замер до появления окна точный; под раскрытым — с погрешностью, и плотность «дышала» сама за собой:
+            // только вверх и только заметно, вниз — если на экране правда что-то сменилось
+            if (how === 1) s.put(d, 160);
+            else if (d > s.want + 0.08 || how === 2 && d < s.want - 0.08) s.put(d, 260);
         }
-        if (m.bar !== undefined) {
-            const A = barHidden ? 0 : mix(dens("barOpacity", 0.6)).a;
-            const d = needDens(m.bar, A, autoBar, tintLuma(barTint, toL > 0.5));
-            if (Math.abs(d - autoBar) > 0.03) autoBar = d;
-        }
-        const mw = toL > 0.5 ? m.winLo : m.winHi;   // светлые куски фона мешают белому тексту, тёмные — чёрному
-        if (mw !== undefined) {
-            let d = needDens(mw, 0, autoWin, tintLuma(winTint, toL > 0.5));
-            if (m.under) {
-                // замер под открытым окном (минус его фон) неточен, и плотность «дышала» сама за собой:
-                // пока окно открыто — только вверх и только заметно, вниз — уже после закрытия
-                if (d > autoWin + 0.08) autoWin = d;
-            } else {
-                if (d < autoWin) d = Math.max(d, autoWin - 0.1);   // вниз — плавно
-                if (Math.abs(d - autoWin) > 0.03) autoWin = d;
-            }
+        if (m.bar !== undefined && Date.now() - barMoved > 100) {
+            const A = barHidden ? 0 : mix(dens("barOpacity", 0.6)).a, Lb = backLb("bar");
+            if (A > 0.95) return;                       // фон почти сплошной — под ним не видно, оставляем
+            barSeen = Math.max(0, Math.min(1, (m.bar - A * Lb) / (1 - A)));
+            const d = needDens(barSeen, Lb);
+            if (Math.abs(d - barWant) > 0.03) barWant = d;
         }
     }
-    // открытые окна оболочки (меню бара, лаунчер, настройки): экран -> {ключ: [x, y, w, h]} в координатах экрана.
-    // Пока они есть, backdrop.py мерит прямо под ними и вычитает их фон (плотность winA, яркость winLb) — как у бара
-    property var ownRects: ({})
-    function setOwnRect(screen, key, r) {
-        if (!screen) return;
-        const s = Object.assign({}, ownRects[screen] || {});
-        const ok = r && r[2] > 8 && r[3] > 8, old = s[key];
-        const nr = ok ? r.map(v => Math.round(v)) : null;
-        if (old ? (nr && old.join() === nr.join()) : !nr) return;
-        if (nr) s[key] = nr; else delete s[key];
-        const o = Object.assign({}, ownRects); o[screen] = s; ownRects = o;
-    }
-    // окна не посреди экрана — каждое со своей плотностью (common/SpotDens.qml): ключ -> SpotDens
+    // окна оболочки, которые сейчас на экране: ключ -> SpotDens
     property var spots: ({})
-    function spotOn(s) { const o = Object.assign({}, spots); o[s.key] = s; spots = o; sendBackdrop(); }   // сразу: замер до отрисовки
+    function spotOn(s) { const o = Object.assign({}, spots); o[s.key] = s; spots = o; backdropSend.stop(); sendBackdrop(); }   // сразу: замер до отрисовки
     function spotOff(s) { const o = Object.assign({}, spots); if (o[s.key] === s) delete o[s.key]; spots = o; backdropSend.restart(); }
     function spotMoved() { backdropSend.restart(); }
-    readonly property real winA: { const a = mix(dens("winOpacity", 0.6)).a; return isFinite(a) ? a : 0.6; }   // до загрузки настроек — undefined
-    readonly property real winLb: tintLuma(winTint, toL > 0.5)
-    onOwnRectsChanged: backdropSend.restart()
-    onWinAChanged: backdropSend.restart()
-    onWinLbChanged: backdropSend.restart()
-    Timer { id: backdropSend; interval: 80; onTriggered: theme.sendBackdrop() }
+    function spotAlpha(s) { const a = mix(dens(s.kind === "bar" ? "barOpacity" : "winOpacity", 0.6, s.auto)).a; return isFinite(a) ? a : 0.6; }   // до загрузки настроек — undefined
+    function spotNeed(s) { return s.seen ? needDens(s.seen[toL > 0.5 ? 1 : 0], backLb(s.kind)) : s.want; }   // светлые места мешают белому тексту, тёмные — чёрному
+    Timer { id: backdropSend; interval: 60; onTriggered: theme.sendBackdrop() }
+    property int barPoke: 0
     function sendBackdrop() {
         if (!backdrop.running) return;
-        const own = {};
-        for (const k in ownRects) { const v = Object.values(ownRects[k]); if (v.length) own[k] = v; }
         const sp = {};   // A < 0 — окно ещё раскрывается, вычитать его фон рано
-        for (const k in spots) { const s = spots[k]; if (s.geo) sp[k] = { r: s.geo, n: s.n, A: s.steady ? mix(dens("winOpacity", 0.6, s.auto)).a : -1 }; }
-        backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, pause: barMenuOpen, own: own, A: winA, Lb: winLb, spots: sp }) + "\n");
+        for (const k in spots) { const s = spots[k]; if (s.geo) sp[k] = { r: s.geo, n: s.n, A: s.steady ? s.alpha : -1, Lb: backLb(s.kind) }; }
+        backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, poke: barPoke, spots: sp }) + "\n");
     }
     onBarPxChanged: sendBackdrop()
     onBarSkipChanged: sendBackdrop()
-    onBarMenuOpenChanged: sendBackdrop()
     Timer { id: backdropRestart; interval: 3000; onTriggered: if (theme.autoOpacity) backdrop.running = true }   // упал — поднять
     Process {
         id: backdrop
@@ -474,7 +444,7 @@ Singleton {
         command: ["python3", Quickshell.shellDir + "/common/backdrop.py"]
         stdinEnabled: true
         onStarted: theme.sendBackdrop()
-        onRunningChanged: if (!running) { theme.autoBar = 0; theme.autoWin = 0; if (theme.autoOpacity) backdropRestart.restart(); }
+        onRunningChanged: if (!running && theme.autoOpacity) backdropRestart.restart()
         stdout: SplitParser {
             onRead: line => { try { theme.onBackdrop(JSON.parse(line)); } catch (e) {} }
         }
@@ -496,12 +466,16 @@ Singleton {
         if (!ready) return;
         const t = wantLight ? 1 : 0;
         if (t === toL && !wipeAnim.running) return;
-        fromAutoBar = autoBar; fromAutoWin = autoWin;
-        for (const k in spots) { spots[k].fromAuto = spots[k].auto; spots[k].loose = true; }
+        fromAutoBar = autoBar;
+        for (const k in spots) spots[k].fromAuto = spots[k].auto;
         fromL = toL; toL = t;
+        // что под баром и окнами, уже известно — плотность новой темы считаем сразу, не дожидаясь замера после волны
+        barJump = true; if (barSeen >= 0) barWant = needDens(barSeen, backLb("bar")); barJump = false;
+        for (const k in spots) spots[k].put(spotNeed(spots[k]), 0);
         wipeAnim.restart();
     }
 
-    NumberAnimation { id: wipeAnim; target: theme; property: "wipe"; from: 0; to: 1; duration: theme.wipeMs; easing.type: Easing.InOutSine }
+    NumberAnimation { id: wipeAnim; target: theme; property: "wipe"; from: 0; to: 1; duration: theme.wipeMs; easing.type: Easing.InOutSine
+        onFinished: { theme.barPoke++; theme.sendBackdrop(); } }
     Timer { interval: 33; repeat: true; running: wipeAnim.running; onTriggered: theme.seed = Math.random() * 100 }
 }

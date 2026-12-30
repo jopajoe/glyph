@@ -30,7 +30,6 @@ Scope {
     readonly property string fontName: Settings.mono
     readonly property color fgColor: Theme.ink("#e6e6e6")
     readonly property color dimColor: Theme.ink("#8a8a8a")
-    readonly property color bgColor: Theme.bg(0.6)   // оттенок и прозрачность окон из настроек, авто-прозрачность
     readonly property int cardW: 300
     readonly property int cardH: 169
     readonly property int gridCols: 4
@@ -412,7 +411,7 @@ Scope {
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-windows"
         // тема (common/Theme.qml): шейдер на всё окно; превью и иконки остаются в родных цветах (ThemeKeep)
-        Component { id: winFx; ThemeFx { itemX: 0; screenW: win.width } }
+        Component { id: winFx; ThemeFx { spot: winSpot; itemX: 0; screenW: win.width } }
         Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
         Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
         WlrLayershell.keyboardFocus: root.open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -467,15 +466,17 @@ Scope {
             clip: root.roll < 1
             x: Math.round((parent.width - width) / 2)
             y: Math.round((parent.height - fullH) / 2)
-            // где окно — для авто-прозрачности (common/Theme.qml); только раскрытое до конца
-            readonly property var ownRect: root.open && root.roll >= 1 && !hideAnim.running && (x + y + width + height >= 0)
-                ? (p => [p.x, p.y, width, height])(mapToItem(null, 0, 0)) : null
-            onOwnRectChanged: Theme.setOwnRect(win.screen ? win.screen.name : "", "windows", ownRect)
-            Component.onDestruction: Theme.setOwnRect(win.screen ? win.screen.name : "", "windows", null)
+            // авто-прозрачность (common/SpotDens.qml): где окно, раскрытое до конца
+            SpotDens {
+                id: winSpot
+                key: "windows"; screen: win.screen
+                on: root.open
+                rect: [box.x, box.y, box.width, box.fullH]
+            }
 
             MouseArea { anchors.fill: parent }   // клики внутри не закрывают
 
-            Rectangle { anchors.fill: parent; anchors.margins: 0.5; color: root.bgColor; radius: Theme.radiusFor(width, height) }
+            Rectangle { anchors.fill: parent; anchors.margins: 0.5; color: Theme.bg(0.6, winSpot); radius: Theme.radiusFor(width, height) }
 
             // белая линия по периметру прорисовывается, разрыв под заголовок
             Shape {
@@ -514,7 +515,7 @@ Scope {
                     width: titleTag.width + 6
                     height: -titleTag.y
                     topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
-                    color: root.bgColor
+                    color: Theme.bg(0.6, winSpot)
                 }
                 Label {
                     id: titleTag
