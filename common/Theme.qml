@@ -175,17 +175,20 @@ Singleton {
         const pos0 = Math.max(0, Math.min(1, num("TintL", lt ? 0.75 : 0.25)));
         const pos = fromWall ? pos0 : lt ? Math.max(0.5, pos0) : Math.min(0.45, pos0);
         const sp = Math.max(0, Math.min(1, num("TintSat", 0.75)));
-        // по обоям — сам цвет обоев (оттенок, насыщенность, яркость); ползунки сдвигают его, 0.5 — ровно как на обоях
-        const wl = wall.l !== undefined ? wall.l : 0.25;
-        const sat = fromWall ? Math.min(1, wall.sat * 2 * sp) : sp;
-        const Lw = Math.max(0.02, Math.min(0.97, wl + (pos - 0.5) * 0.6));
-        const L = fromWall ? (lt ? Math.max(0.65, Lw) : Math.min(0.3, Lw))   // обои: прижать к стороне темы
+        // по обоям — сам цвет обоев (оттенок, насыщенность, яркость); 0.5 — как на обоях (или ближайшее, что пускает тема:
+        // в тёмной светлота фона 0.02..0.3, в светлой 0.65..0.97), края ползунка — края этого диапазона. Обои посередине,
+        // а не «обои + сдвиг»: светлые обои в тёмной теме упирались в 0.3 при любом положении ползунка
+        const span = (lo, mid, hi, p) => p < 0.5 ? lo + (mid - lo) * p * 2 : mid + (hi - mid) * (p - 0.5) * 2;
+        const wl = wall.l !== undefined ? wall.l : 0.25, lo = lt ? 0.65 : 0.02, hi = lt ? 0.97 : 0.3;
+        const sat = fromWall ? span(0, wall.sat, Math.min(1, wall.sat * 2), sp) : sp;
+        const L = fromWall ? span(lo, Math.max(lo + (hi - lo) * 0.2, Math.min(hi - (hi - lo) * 0.3, wl)), hi, pos)
                 : pos < 0.5 ? pos * 0.6 : 0.65 + (pos - 0.5) * 0.6;
         const light = on && lt;                                           // цвет всегда той же светлоты, что и тема
         const pick = Qt.hsla(Math.max(0, hue) / 360, sat, L, 1);          // как выглядит в своей теме
         // что рисует QML (тёмная сторона пары); без оттенка — чёрный
         const rgb = !on ? Qt.rgba(0, 0, 0, 1) : light ? Qt.hsla(pick.hslHue, pick.hslSaturation, 1 - Math.pow(L, 1 / 1.8), 1) : pick;
-        return { on: on, light: light, rgb: rgb, hue: Math.max(0, hue), sat: on ? sat : 0 };
+        return { on: on, light: light, rgb: rgb, hue: Math.max(0, hue), sat: on ? sat : 0,
+                 seen: on ? pick : lt ? Qt.rgba(1, 1, 1, 1) : Qt.rgba(0, 0, 0, 1) };   // seen — каким фон виден на экране
     }
 
     // ---- оттенок текста (fx.textTint, один на обе темы): все серые цвета текста, значков и рамок идут через ink("#e6e6e6").
@@ -267,8 +270,10 @@ Singleton {
     // палитра обоев целиком (до 12 цветов) — из неё цвета терминала (matugen/palette.py)
     // + dom=<доля главного цвета> (wallcolors): kittyfix при почти одноцветных обоях строит палитру из одного цвета
     readonly property string wallPalette: wall.ok && wall.colors ? wall.colors.join(",") + (wall.dom !== undefined ? ",dom=" + wall.dom : "") : ""
-    // тинт бара/окон по обоям (в текущей теме)
-    readonly property bool wallTint: String(fxT("barTint")) === "wallpaper" || String(fxT("winTint")) === "wallpaper"
+    // тинт бара/окон по обоям — в любой из двух тем: иначе при смене темы цвет обоев ещё не известен и фон на миг чёрный
+    readonly property bool wallTint: ["barTint", "winTint", "barTintLight", "winTintLight"].some(k => String(Settings.fx(k)) === "wallpaper")
+    // цвет c, каким его должно быть видно в текущей теме (в светлой шейдер окна вывернет светлоту — выворачиваем заранее)
+    function asSeen(c) { return toL > 0.5 ? Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, 1 - Math.pow(c.hslLightness, 1 / 1.8), 1) : c; }
     // что matugen красит (Look -> matugen): выключенное возвращается как было
     readonly property string matugenTargets: [["kitty", "matugenKitty"], ["gtk", "matugenGtk"], ["qt", "matugenQt"]]
         .filter(x => Settings.fx(x[1]) !== false).map(x => x[0]).join(" ")

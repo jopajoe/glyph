@@ -165,7 +165,7 @@ Scope {
             { kind: "ch", sect: "fx", key: "opacityMode", perTheme: true, label: "mode", opts: ["auto", "manual"],
               tip: "auto = the shell picks the opacity between your minimum and the limit so text stays readable; manual = exactly the sliders" },
             { kind: "sl", sect: "fx", key: "barOpacity", perTheme: true, label: "bar", labelAuto: "bar, at least", from: 0, to: 1, step: 0.05,
-              tip: "0 = fully transparent, 1 = solid. auto: the bar is never more transparent than this" },
+              tip: "0 = fully transparent, 1 = solid (the light theme never goes below about half: thin white looks grey). auto: the bar is never more transparent than this" },
             { kind: "sl", sect: "fx", key: "winOpacity", perTheme: true, label: "windows", labelAuto: "windows, at least", from: 0, to: 1, step: 0.05,
               tip: "launcher, menus, notifications, this window. auto: never more transparent than this" },
             { kind: "sl", sect: "fx", key: "autoMax", perTheme: true, label: "both, at most", from: 0, to: 1, step: 0.05, dep: "opacityMode=auto",
@@ -173,14 +173,14 @@ Scope {
             hd("bar"),
             { kind: "ch", sect: "fx", key: "barTint", perTheme: true, label: "tint", swatch: "bar",
               opts: ["none", "wallpaper", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
-              tip: "colour of the bar background; wallpaper = the main colour of your wallpaper (videos too), follows it when it changes" },
+              tip: "colour of the bar background, so a nearly transparent bar hardly shows it; wallpaper = the main colour of your wallpaper (videos too), follows it when it changes" },
             { kind: "sl", sect: "fx", key: "barTintHue", perTheme: true, label: "  hue", from: 0, to: 360, step: 5, dep: "barTint=custom",
               tip: "0 red · 60 yellow · 120 green · 180 cyan · 240 blue · 300 magenta" },
             { kind: "sl", sect: "fx", key: "barTintL", label: "  brightness", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
               perTheme: true, tintL: "barTint",
-              tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper, kept on the theme's side" },
+              tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper (or as close as the theme allows), 0 = darkest, 1 = brightest for this theme" },
             { kind: "sl", sect: "fx", key: "barTintSat", perTheme: true, label: "  saturation", from: 0, to: 1, step: 0.05, dep: "barTint!=none",
-              tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
+              tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper, 1 = twice as colourful (a grey wallpaper stays almost grey)" },
             { kind: "ch", sect: "bar", key: "fontSize", label: "font size", opts: root.barFontOpts,
               tip: "text size in the bar; the largest size depends on the screen" },
             { kind: "ch", sect: "bar", key: "menuSize", label: "menu size", opts: ["same as bar", "12", "14", "16", "18", "20", "22", "24"],
@@ -204,10 +204,10 @@ Scope {
             { kind: "sl", sect: "fx", key: "winTintL", label: "  brightness", from: 0, to: 1, step: 0.05,
               dep: () => !["none", "same as bar"].includes(String(root.fxE("winTint"))),
               perTheme: true, tintL: "winTint",
-              tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper, kept on the theme's side" },
+              tip: "its own for the dark and the light theme: dark 0..0.45, light 0.5..1; with wallpaper: 0.5 = as on the wallpaper (or as close as the theme allows), 0 = darkest, 1 = brightest for this theme" },
             { kind: "sl", sect: "fx", key: "winTintSat", perTheme: true, label: "  saturation", from: 0, to: 1, step: 0.05,
               dep: () => !["none", "same as bar"].includes(String(root.fxE("winTint"))),
-              tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper" },
+              tip: "0 = grey, 1 = full colour; with wallpaper: 0.5 = exactly as on the wallpaper, 1 = twice as colourful (a grey wallpaper stays almost grey)" },
             hd("text"),
             { kind: "ch", sect: "fx", key: "textTint", label: "tint", swatch: "text",
               opts: ["none", "wallpaper", "contrast", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink", "custom"],
@@ -218,7 +218,7 @@ Scope {
               tip: "how colourful the text is; it stays readable at any value. Grey wallpapers give almost grey text" },
             hd("colours from the wallpaper"),
             { kind: "txt", sect: "fx", key: "wallFile", label: "  wallpaper file", placeholder: "auto",
-              dep: () => String(root.fxE("barTint")) === "wallpaper" || String(root.fxE("winTint")) === "wallpaper" || ["wallpaper", "contrast"].includes(Theme.inkMode) || String(Settings.fx("matugen")) === "on",
+              dep: () => Theme.wallWanted,
               tip: "found by itself (awww, swww, hyprpaper, swaybg, mpvpaper, waypaper, wpaperd, waywallen); type a path if not" },
             { kind: "ch", sect: "fx", key: "matugen", label: "matugen", opts: ["off", "on"],
               tip: "kitty, GTK and Qt/KDE apps in the wallpaper's colours (video too), light/dark like the bar, whatever the tint; off brings back what you had. Needs matugen. Qt apps: only with Kvantum + QT_QPA_PLATFORMTHEME=kde, restart them; GTK3 fully only with adw-gtk3" },
@@ -925,7 +925,7 @@ Scope {
                                         visible: !!row.r.swatch
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: root.fs * 2; height: Math.round(root.fs * 0.8)
-                                        color: row.r.swatch === "text" ? root.fgColor : row.r.swatch === "win" ? Theme.winTintRgb : Theme.barTintRgb
+                                        color: row.r.swatch === "text" ? root.fgColor : Theme.asSeen(Theme.tintAt(row.r.swatch, root.editLight ? 1 : 0).seen)   // той темы, которую правят
                                         border.width: 1; border.color: root.dimColor
                                     }
                                     Repeater {
