@@ -46,6 +46,7 @@ Scope {
         signal rowClicked(int i)
         property bool open: false
         property int minCols: 18
+        property var spot: null               // авто-плотность окна карточки (common/SpotDens.qml)
         signal closed()
 
         Label { id: probe; visible: false; text: "M".repeat(100) }
@@ -89,7 +90,7 @@ Scope {
             x: Math.round((card.cw / 2) * card.morph); y: Math.round(card.lh / 2) * card.morph   // целые пиксели: иначе шов с подложкой заголовка
             width: parent.width - 2 * x
             height: Math.min(card.lines.length, Math.ceil(card.shown)) * card.lh - 2 * y
-            color: Theme.bg(0.6)
+            color: Theme.bg(0.6, card.spot)
             radius: Theme.radiusFor(width, height) * card.morph    // скругление как у окон Hyprland
         }
         // белая линия вместо ASCII-рамки; сверху — разрыв под заголовок (заголовок висит на линии)
@@ -148,7 +149,7 @@ Scope {
                         width: titleL.implicitWidth + 6; height: card.lh
                         color: "transparent"
                         // над рамкой фона карточки нет — своя подложка под верхнюю половину заголовка
-                        Rectangle { anchors.fill: parent; anchors.bottomMargin: card.lh - Math.round(card.lh / 2); color: Theme.bg(0.6); opacity: card.morph
+                        Rectangle { anchors.fill: parent; anchors.bottomMargin: card.lh - Math.round(card.lh / 2); color: Theme.bg(0.6, card.spot); opacity: card.morph
                                     topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius }
                         Label { id: titleL; x: 3; anchors.verticalCenter: parent.verticalCenter; text: card.title; opacity: card.morph }
                     }
@@ -357,16 +358,23 @@ Scope {
         visible: privCard.shown > 0 || privCard.open || devModel.count > 0
         mask: Region { item: privCard.open ? privCard : null }
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно, как у остальных окон
-        Component { id: cardsFx; ThemeFx { itemX: cards.screen.width - cards.width - 12; screenW: cards.screen.width } }
+        Component { id: cardsFx; ThemeFx { spot: cardsSpot; itemX: cards.screen.width - cards.width - 12; screenW: cards.screen.width } }
         Binding { target: cards.contentItem.layer; property: "effect"; value: cardsFx }
         Binding { target: cards.contentItem.layer; property: "enabled"; value: Theme.fxActive && cards.visible }
 
+        SpotDens {
+            id: cardsSpot
+            key: "cards"; screen: cards.screen
+            on: cards.visible
+            rect: [cards.screen.width - 12 - cards.implicitWidth, (Theme.barHidden ? 0 : Theme.barPx) + 12, cards.implicitWidth, cards.implicitHeight]
+        }
         Column {
             id: cardCol
             spacing: 8
             anchors.right: parent.right
             Card {
                 id: privCard
+                spot: cardsSpot
                 anchors.right: parent.right
                 title: "[ PRIVACY ]"
                 open: root.privActive && root.privExpanded
@@ -382,6 +390,7 @@ Scope {
                 model: devModel
                 Card {
                     id: dc
+                    spot: cardsSpot
                     required property int uid
                     required property string tag     // не title: тот же required перекрыл бы заголовок карточки
                     required property string text
@@ -428,11 +437,18 @@ Scope {
         mask: Region {}
         implicitWidth: hint.implicitWidth; implicitHeight: hint.implicitHeight
         visible: hint.open || hint.shown > 0
-        Component { id: hintFx; ThemeFx { itemX: hintWin.screen.width - hintWin.width - 10; screenW: hintWin.screen.width } }
+        SpotDens {
+            id: hintSpot
+            key: "corner"; screen: hintWin.screen
+            on: hint.open
+            rect: [hintWin.screen.width - 10 - hintWin.implicitWidth, hintWin.screen.height - 10 - hintWin.implicitHeight, hintWin.implicitWidth, hintWin.implicitHeight]
+        }
+        Component { id: hintFx; ThemeFx { spot: hintSpot; itemX: hintWin.screen.width - hintWin.width - 10; screenW: hintWin.screen.width } }
         Binding { target: hintWin.contentItem.layer; property: "effect"; value: hintFx }
         Binding { target: hintWin.contentItem.layer; property: "enabled"; value: Theme.fxActive && hintWin.visible }
         Card {
             id: hint
+            spot: hintSpot
             title: root.onDesk ? "[ BACK ]" : "[ DESKTOP ]"
             rows: [root.onDesk ? "click: bring windows back" : "click: hide windows"]
             open: cornerMouse.containsMouse

@@ -24,7 +24,6 @@ Scope {
     readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color warnColor: "#ff7a7a"
     readonly property color overColor: "#ffb347"
-    readonly property color bgColor: Theme.bg(0.6)   // в светлой теме плотнее, шейдер делает белым
     readonly property int cells: 24                 // ширина шкалы в символах (по 2 столбика точек)
     readonly property string glitch: "#%&@$*+=/\\<>01"
 
@@ -185,7 +184,7 @@ Scope {
         mask: Region { item: root.shown ? volHit : null }
         color: "transparent"
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
-        Component { id: winFx; ThemeFx { itemX: (win.screen.width - win.width) / 2; screenW: win.screen.width } }
+        Component { id: winFx; ThemeFx { spot: winSpot; itemX: (win.screen.width - win.width) / 2; screenW: win.screen.width } }
         Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
         Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
 
@@ -196,6 +195,14 @@ Scope {
         readonly property int cols: 2 + 4 + 2 + root.cells + 2 + 4 + 2
         readonly property int bodyW: Math.ceil(cols * cw) + 2
         readonly property int pad: Math.round(8 * cw)   // с каждой стороны: запас под уезжающую стенку (упор в 100% и в 0%)
+        // фон: плотность — по тому, что на экране ровно под окном (common/SpotDens.qml)
+        SpotDens {
+            id: winSpot
+            key: "volume"; screen: win.screen
+            on: root.shown
+            rect: [(win.screen.width - win.bodyW) / 2, win.screen.height - 70 - osdStack.target - 3 * win.lh, win.bodyW, 3 * win.lh]
+        }
+        readonly property color bgColor: Theme.bg(0.6, winSpot)   // в светлой теме плотнее, шейдер делает белым
         implicitWidth: bodyW + 2 * pad
         implicitHeight: 3 * lh
 
@@ -278,7 +285,7 @@ Scope {
                 y: (frame.y0 - 0.5) * win.morph
                 width: win.bodyW - 2 * x0 + Math.max(0, root.bumpR, root.bumpL) * win.morph
                 height: Math.min(3, Math.ceil(win.shownRows)) * win.lh - 2 * y
-                color: root.bgColor
+                color: win.bgColor
                 radius: Theme.radiusFor(win.bodyW - 2 * x0, height) * win.morph    // скругление как у окон Hyprland
             }
 
@@ -403,7 +410,11 @@ Scope {
                 x: 2 * win.cw
                 width: tt.implicitWidth
                 height: win.lh
-                color: root.bgColor
+                color: "transparent"
+                Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
+                    width: parent.width; height: Math.round(win.lh / 2)
+                    color: win.bgColor
+                }
                 Label {
                     id: tt
                     height: win.lh

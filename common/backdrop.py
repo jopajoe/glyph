@@ -12,7 +12,10 @@ stdin (строки JSON, когда что-то меняется): {"barH": 34,
   barH — высота бара в px; skip — доли ширины, которые в полосе бара не считать (картинка бара);
   pause — открыто меню бара: середину не снимать (меню — попап, в списке слоёв Hyprland его нет);
   own — {монитор: [[x, y, w, h], ...]} открытые окна оболочки, A / Lb — плотность и яркость их фона:
-  тогда мерим под ними и вычитаем их фон.
+  тогда мерим под ними и вычитаем их фон;
+  spots — {ключ: {"r": [x, y, w, h] на всём столе, "n": номер показа, "A": плотность}} окна не посреди экрана
+  (уведомления, громкость, карточки), у каждого своя плотность: новый показ — замер сразу, до отрисовки,
+  потом (A >= 0) — под раскрытым окном. Ответ: {"spots": {ключ: [hi, lo, n, новый показ?]}}.
 При полноэкранном окне (игра) ничего не снимает.
 """
 import json
@@ -30,7 +33,7 @@ AFTER_WS = 1.3     # с: после смены воркспейса — когд
 OWN_EVERY = 0.7    # с: под открытыми окнами оболочки
 AFTER_OWN = 0.25   # с: окно открылось / сдвинулось — замер почти сразу
 
-params = {"barH": 34, "skip": None, "pause": False, "own": {}, "A": 0.0, "Lb": 0.0}
+params = {"barH": 34, "skip": None, "pause": False, "own": {}, "A": 0.0, "Lb": 0.0, "spots": {}}
 
 # окна оболочки посреди экрана: пока какое-то открыто, середину не снимаем — в кадр попал бы
 # их собственный фон, и плотность гонялась бы сама за собой (окна моргали)
@@ -46,14 +49,33 @@ def own_window_open(mon_name):
     return False
 
 
+inbuf = b""
+
+
 def read_params():
-    line = sys.stdin.readline()
-    if not line:
+    # свой буфер: с readline() вторая строка из той же порции застревала бы до следующей записи
+    global inbuf
+    chunk = os.read(0, 65536)
+    if not chunk:
         sys.exit(0)   # оболочка закрыла stdin — выходим
-    try:
-        params.update(json.loads(line))
-    except ValueError:
-        pass
+    *lines, inbuf = (inbuf + chunk).split(b"\n")
+    for line in lines:
+        try:
+            params.update(json.loads(line))
+        except ValueError:
+            pass
+
+
+def spot_lum(spot, fresh):
+    """яркость под окном-«точкой»: до отрисовки — как есть, потом — за вычетом его фона"""
+    x, y, w, h = spot["r"]
+    img = grab(f"{x},{y} {w}x{h}")
+    if not img:
+        return None
+    st = 2 if h < 150 else 5
+    if fresh:
+        return median_lum(img, None, st, st, (0.92, 0.08))
+    return under_lum(img, float(spot["A"]), float(params.get("Lb") or 0), (0.92, 0.08), st, st)
 
 
 def hypr(cmd):
@@ -137,10 +159,22 @@ def main():
     so = events()
     buf = b""
     state = {"dirty": True, "mon": None, "full": False}
-    next_bar = next_win = 0.0
+    next_bar = next_win = next_spot = 0.0
+    seen = {}        # окна-«точки»: ключ -> номер показа, для которого замер уже был
     last_poll = 0.0
     ws_until = 0.0   # до этого момента идёт анимация смены воркспейса
     while True:
+        spots = params.get("spots") or {}
+        seen = {k: n for k, n in seen.items() if k in spots}
+        got = {}
+        for k, s in spots.items():
+            if seen.get(k) != s["n"]:   # окно показывают — оно ещё не нарисовано (и в полноэкранной игре: один кадр)
+                seen[k] = s["n"]
+                v = spot_lum(s, True)
+                if v:
+                    got[k] = [round(v[0], 4), round(v[1], 4), s["n"], 1]
+        if got:
+            print(json.dumps({"spots": got}), flush=True)
         now = time.monotonic()
         # без сокета событий — перечитываем раз в 5 с
         if state["dirty"] or (so is None and now - last_poll > 5):
@@ -182,12 +216,22 @@ def main():
                     # кусках, а не на «среднем»: тёмный Dolphin со светлыми пятнами давал медиану ~0 и прозрачность
                     out["winHi"], out["winLo"] = median_lum(img, None, 12, 12, (0.85, 0.15))
         out = {k: round(v, 4) for k, v in out.items() if v is not None}
+        steady = {k: s for k, s in spots.items() if s.get("A", -1) >= 0} if not state["full"] else {}
+        if steady and now >= next_spot:
+            next_spot = now + OWN_EVERY
+            got = {}
+            for k, s in steady.items():
+                v = spot_lum(s, False)
+                if v:
+                    got[k] = [round(v[0], 4), round(v[1], 4), s["n"], 0]
+            if got:
+                out["spots"] = got
         if out:
             print(json.dumps(out), flush=True)
         # ждём до следующего замера, просыпаясь на параметры от QML и события Hyprland
-        wait = max(0.05, min(next_bar, next_win) - time.monotonic())
-        r = select.select([sys.stdin] + ([so] if so else []), [], [], wait)[0]
-        if sys.stdin in r:
+        wait = max(0.05, min([next_bar, next_win] + ([next_spot] if steady else [])) - time.monotonic())
+        r = select.select([0] + ([so] if so else []), [], [], wait)[0]
+        if 0 in r:
             before = json.dumps(params.get("own"), sort_keys=True)
             read_params()
             if json.dumps(params.get("own"), sort_keys=True) != before:

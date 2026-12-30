@@ -197,7 +197,7 @@ Scope {
         mask: Region { item: root.osdShown ? osdHit : null }
         color: "transparent"
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
-        Component { id: osdFx; ThemeFx { itemX: (osd.screen.width - osd.width) / 2; screenW: osd.screen.width } }
+        Component { id: osdFx; ThemeFx { spot: osdSpot; itemX: (osd.screen.width - osd.width) / 2; screenW: osd.screen.width } }
         Binding { target: osd.contentItem.layer; property: "effect"; value: osdFx }
         Binding { target: osd.contentItem.layer; property: "enabled"; value: Theme.fxActive && osd.visible }
         // видимость держим сами, чтобы окно жило до конца анимации закрытия
@@ -229,6 +229,13 @@ Scope {
 
         implicitWidth: Math.ceil(cols * cw)
         implicitHeight: lines.length * lh
+        // фон: плотность — по тому, что на экране ровно под окном (common/SpotDens.qml)
+        SpotDens {
+            id: osdSpot
+            key: "layout"; screen: osd.screen
+            on: root.osdShown
+            rect: [(osd.screen.width - osd.implicitWidth) / 2, osd.screen.height - 70 - osdStack.target - osd.implicitHeight, osd.implicitWidth, osd.implicitHeight]
+        }
 
         readonly property string glitch: "#%&@$*+=/\\<>01"
         function scramble(str, p) {
@@ -306,7 +313,7 @@ Scope {
                 x: (osd.cw / 2) * m; y: (osd.lh / 2) * m
                 width: parent.width - 2 * x
                 height: Math.min(3, Math.ceil(osd.shown)) * osd.lh - 2 * y
-                color: Theme.bg(0.6)
+                color: Theme.bg(0.6, osdSpot)
                 radius: Theme.radiusFor(width, height) * m    // скругление как у окон Hyprland
             }
 
@@ -387,7 +394,11 @@ Scope {
                 opacity: osd.morph
                 x: 2 * osd.cw
                 width: osdTitle.implicitWidth; height: osd.lh
-                color: Theme.bg(0.6)
+                color: "transparent"
+                Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
+                    width: parent.width; height: Math.round(osd.lh / 2)
+                    color: Theme.bg(0.6, osdSpot)
+                }
                 Text {
                     id: osdTitle
                     anchors.verticalCenter: parent.verticalCenter
@@ -453,9 +464,15 @@ Scope {
 
         implicitWidth: label.implicitWidth + 24
         implicitHeight: label.implicitHeight + 10
+        SpotDens {
+            id: popupSpot
+            key: "layoutTag"; screen: popup.screen
+            on: root.shown
+            rect: [root.cx + 14, root.cy + 14, popup.implicitWidth, popup.implicitHeight]
+        }
         color: "transparent"
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
-        Component { id: popupFx; ThemeFx { itemX: root.cx + 14; screenW: popup.screen.width } }
+        Component { id: popupFx; ThemeFx { spot: popupSpot; itemX: root.cx + 14; screenW: popup.screen.width } }
         Binding { target: popup.contentItem.layer; property: "effect"; value: popupFx }
         Binding { target: popup.contentItem.layer; property: "enabled"; value: Theme.fxActive && popup.visible }
 
@@ -516,7 +533,7 @@ Scope {
             Rectangle {
                 width: parent.width * Math.min(1, popup.frame * 1.6)
                 height: parent.height
-                color: Theme.bg(0.6)
+                color: Theme.bg(0.6, popupSpot)
                 radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
             }
 

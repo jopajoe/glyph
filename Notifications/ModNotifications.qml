@@ -25,7 +25,6 @@ Scope {
     readonly property color fgColor: Theme.ink("#e6e6e6")
     readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color warnColor: "#ff7a7a"
-    readonly property color bgColor: Theme.bg(0.6)   // в светлой теме плотнее, шейдер делает белым
     readonly property int cols: 46              // ширина карточки в символах
     readonly property int maxBody: 4            // строк текста
     readonly property int defaultTimeout: 6000  // мс, если приложение не указало своё
@@ -244,9 +243,17 @@ Scope {
         color: "transparent"
         visible: root.list.length > 0 && !root.centerOpen
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
-        Component { id: winFx; ThemeFx { itemX: win.screen.width - win.width - 10; screenW: win.screen.width } }
+        Component { id: winFx; ThemeFx { spot: winSpot; itemX: win.screen.width - win.width - 10; screenW: win.screen.width } }
         Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
         Binding { target: win.contentItem.layer; property: "enabled"; value: Theme.fxActive && win.visible }
+        // фон: плотность — по тому, что на экране ровно под карточками (common/SpotDens.qml)
+        SpotDens {
+            id: winSpot
+            key: "toasts"; screen: win.screen
+            on: root.list.length > 0 && !root.centerOpen
+            rect: [win.screen.width - 10 - win.implicitWidth, root.topMargin, win.implicitWidth, win.fullH]
+        }
+        readonly property color bgColor: Theme.bg(0.6, winSpot)   // в светлой теме плотнее, шейдер делает белым
         implicitWidth: Math.ceil(root.cols * cw) + 2
         // карточка сворачивается анимацией — окно ужимаем один раз в конце, без ресайза на каждом кадре
         HeldSize { id: winH; target: Math.max(1, stack.implicitHeight) }
@@ -422,7 +429,7 @@ Scope {
                         y: (frame.y0 - 0.5) * card.morph
                         width: parent.width - 2 * x
                         height: Math.min(card.lineCount, Math.ceil(card.shown)) * win.lh - 2 * y
-                        color: root.bgColor
+                        color: win.bgColor
                         radius: Theme.radiusFor(width, height) * card.morph    // скругление как у окон Hyprland
                     }
                     Rectangle {   // подсветка при наведении
@@ -577,7 +584,7 @@ Scope {
                         Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
                             x: -3; width: parent.width + 6; height: Math.round(win.lh / 2)
                             topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius
-                            color: root.bgColor
+                            color: win.bgColor
                         }
                         Label { id: appText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: "[ " + card.app + " ]"; color: card.lineColor }
                     }
@@ -591,7 +598,7 @@ Scope {
                         Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
                             x: -3; width: parent.width + 6; height: Math.round(win.lh / 2)
                             topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius
-                            color: root.bgColor
+                            color: win.bgColor
                         }
                         Label { id: timeText; height: win.lh; verticalAlignment: Text.AlignVCenter; text: card.time; color: card.subColor }
                     }
@@ -650,12 +657,19 @@ Scope {
         WlrLayershell.namespace: "qs-notifications"
         color: "transparent"
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
-        Component { id: centerFx; ThemeFx { itemX: center.screen.width - center.width - 10; screenW: center.screen.width } }
+        Component { id: centerFx; ThemeFx { spot: centerSpot; itemX: center.screen.width - center.width - 10; screenW: center.screen.width } }
         Binding { target: center.contentItem.layer; property: "effect"; value: centerFx }
         Binding { target: center.contentItem.layer; property: "enabled"; value: Theme.fxActive && center.visible }
         // видимость держим сами: иначе в момент закрытия окно на кадр пропадает до старта анимации
         property bool mapped: false
         visible: mapped
+        SpotDens {
+            id: centerSpot
+            key: "center"; screen: center.screen
+            on: root.centerOpen
+            rect: [center.screen.width - 10 - center.implicitWidth, root.topMargin, center.implicitWidth, center.fullH]
+        }
+        readonly property color bgColor: Theme.bg(0.6, centerSpot)
         implicitWidth: Math.ceil(root.cols * cw) + 2
         readonly property real fullH: rows.length * lh
         property real frameH: fullH
@@ -776,7 +790,7 @@ Scope {
                 width: parent.width - 2 * x
                 // ограничиваем анимированной высотой рамки (не числом строк — после clear all оно падает сразу)
                 height: Math.min(center.drawH, Math.ceil(center.shown) * center.lh) - 2 * y
-                color: root.bgColor
+                color: center.bgColor
                 radius: Theme.radiusFor(width, height) * center.morph    // скругление как у окон Hyprland
             }
 
@@ -931,7 +945,7 @@ Scope {
                 Rectangle {   // подложка только над рамкой: ниже уже есть фон, второй слой темнил бы половину подписи
                     x: -3; width: parent.width + 6; height: Math.round(center.lh / 2)
                     topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius
-                    color: root.bgColor
+                    color: center.bgColor
                 }
                 Label { id: tt; height: center.lh; verticalAlignment: Text.AlignVCenter; color: center.lineAnim
                         text: "[ " + (root.dnd ? "DO NOT DISTURB " : "NOTIFICATIONS ") + root.history.length + " ]" }

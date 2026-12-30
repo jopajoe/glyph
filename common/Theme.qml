@@ -113,10 +113,11 @@ Singleton {
     // прозрачность — своя у тёмной и светлой темы: в светлой ключи с суффиксом Light (fx.winOpacityLight…).
     // Белый полупрозрачный фон над обоями выглядит серым и грязным — светлой по умолчанию плотнее
     function fxT(key) { return Settings.fx(toL > 0.5 ? key + "Light" : key); }
-    function dens(key, alpha) {
+    // auto — своя авто-плотность окна (common/SpotDens.qml); без неё — общая, по середине экрана
+    function dens(key, alpha, auto) {
         const v = Number(fxT(key));
         let base = isFinite(v) ? v : 0.6;
-        if (autoOpacity) base = Math.max(base, Math.min(autoMax, key === "barOpacity" ? autoBar : autoWin));
+        if (autoOpacity) base = Math.max(base, Math.min(autoMax, auto !== undefined ? auto : key === "barOpacity" ? autoBar : autoWin));
         return Math.max(0, Math.min(1, alpha * base / 0.6));
     }
     function mix(a) { return Qt.rgba(0, 0, 0, a + (1 - a) * 0.55 * k); }
@@ -125,13 +126,13 @@ Singleton {
     readonly property bool wiping: wipeAnim.running
     property real fromAutoBar: 0      // авто-плотность старой темы на момент переключения: живая уже меряется под новую
     property real fromAutoWin: 0
-    function alphaAt(kind, L) {
+    function alphaAt(kind, L, spot) {
         const bar = kind === "bar", f = key => Settings.fx(L > 0.5 ? key + "Light" : key);
         const v = Number(f(bar ? "barOpacity" : "winOpacity"));
         let base = isFinite(v) ? v : 0.6;
         if (f("opacityMode") !== "manual") {
             const mx = Number(f("autoMax")), old = wiping && L !== toL;
-            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, bar ? (old ? fromAutoBar : autoBar) : (old ? fromAutoWin : autoWin)));
+            base = Math.max(base, Math.min(isFinite(mx) ? mx : 0.85, spot ? (old ? spot.fromAuto : spot.auto) : bar ? (old ? fromAutoBar : autoBar) : (old ? fromAutoWin : autoWin)));
         }
         const a = Math.max(0, Math.min(1, base));
         return a + (1 - a) * 0.55 * L;
@@ -139,13 +140,13 @@ Singleton {
     function barAlphaAt(L) { return alphaAt("bar", L); }
     // с какой плотностью рисовать фон, пока идёт переход: меньшая из двух (по сплошному фону не понять, где текст,
     // а где фон), кратно 1/255 — чтобы шейдер узнал её точно
-    function wipeDens(kind) {
-        return Math.round(Math.max(0.1, Math.min(0.8, alphaAt(kind, fromL), alphaAt(kind, toL))) * 255) / 255;
+    function wipeDens(kind, spot) {
+        return Math.round(Math.max(0.1, Math.min(0.8, alphaAt(kind, fromL, spot), alphaAt(kind, toL, spot))) * 255) / 255;
     }
     // окна: тот же mix, но в цвете оттенка окон; во время перехода — чёрный, остальное делает themewin.frag
-    function bg(alpha) {
-        if (wiping) return Qt.rgba(0, 0, 0, wipeDens("win"));
-        const a = mix(dens("winOpacity", alpha)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a);
+    function bg(alpha, spot) {
+        if (wiping) return Qt.rgba(0, 0, 0, wipeDens("win", spot));
+        const a = mix(dens("winOpacity", alpha, spot ? spot.auto : undefined)).a, t = winTintRgb; return Qt.rgba(t.r, t.g, t.b, a);
     }
     function bgBar(alpha) {
         if (wiping) return Qt.rgba(0, 0, 0, wipeDens("bar"));
@@ -405,6 +406,15 @@ Singleton {
     }
     function onBackdrop(m) {
         if (wipeAnim.running) return;                   // посреди перекраски кадр смешанный
+        for (const k in m.spots || {}) {
+            const s = spots[k], [hi, lo, n, fresh] = m.spots[k];
+            if (!s || s.n !== n) continue;
+            const d = needDens(toL > 0.5 ? lo : hi, 0, s.want, winLb);
+            // замер до появления окна точный; под раскрытым — с погрешностью: только вверх и только заметно
+            if (fresh) s.put(d, 160);
+            else if (s.loose || d > s.want + 0.08) s.put(d, 500);
+            s.loose = false;
+        }
         if (m.bar !== undefined) {
             const A = barHidden ? 0 : mix(dens("barOpacity", 0.6)).a;
             const d = needDens(m.bar, A, autoBar, tintLuma(barTint, toL > 0.5));
@@ -435,6 +445,11 @@ Singleton {
         if (nr) s[key] = nr; else delete s[key];
         const o = Object.assign({}, ownRects); o[screen] = s; ownRects = o;
     }
+    // окна не посреди экрана — каждое со своей плотностью (common/SpotDens.qml): ключ -> SpotDens
+    property var spots: ({})
+    function spotOn(s) { const o = Object.assign({}, spots); o[s.key] = s; spots = o; sendBackdrop(); }   // сразу: замер до отрисовки
+    function spotOff(s) { const o = Object.assign({}, spots); if (o[s.key] === s) delete o[s.key]; spots = o; backdropSend.restart(); }
+    function spotMoved() { backdropSend.restart(); }
     readonly property real winA: { const a = mix(dens("winOpacity", 0.6)).a; return isFinite(a) ? a : 0.6; }   // до загрузки настроек — undefined
     readonly property real winLb: tintLuma(winTint, toL > 0.5)
     onOwnRectsChanged: backdropSend.restart()
@@ -445,7 +460,9 @@ Singleton {
         if (!backdrop.running) return;
         const own = {};
         for (const k in ownRects) { const v = Object.values(ownRects[k]); if (v.length) own[k] = v; }
-        backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, pause: barMenuOpen, own: own, A: winA, Lb: winLb }) + "\n");
+        const sp = {};   // A < 0 — окно ещё раскрывается, вычитать его фон рано
+        for (const k in spots) { const s = spots[k]; if (s.geo) sp[k] = { r: s.geo, n: s.n, A: s.steady ? mix(dens("winOpacity", 0.6, s.auto)).a : -1 }; }
+        backdrop.write(JSON.stringify({ barH: barPx, skip: barSkip, pause: barMenuOpen, own: own, A: winA, Lb: winLb, spots: sp }) + "\n");
     }
     onBarPxChanged: sendBackdrop()
     onBarSkipChanged: sendBackdrop()
@@ -480,6 +497,7 @@ Singleton {
         const t = wantLight ? 1 : 0;
         if (t === toL && !wipeAnim.running) return;
         fromAutoBar = autoBar; fromAutoWin = autoWin;
+        for (const k in spots) { spots[k].fromAuto = spots[k].auto; spots[k].loose = true; }
         fromL = toL; toL = t;
         wipeAnim.restart();
     }

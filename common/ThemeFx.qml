@@ -24,9 +24,10 @@ ShaderEffect {
     // чем нарисован фон окна: "win" — Theme.bg(), "bar" — Theme.bgBar(), "" — своим цветом (не трогать).
     // Во время перехода у каждой стороны волны своя плотность и свой оттенок (themewin.frag)
     property string bgKind: "win"
-    readonly property real bgD: Theme.wiping && bgKind !== "" ? Theme.wipeDens(bgKind) : 0
-    readonly property real bgFrom: Theme.alphaAt(bgKind, Theme.fromL)
-    readonly property real bgTo: Theme.alphaAt(bgKind, Theme.toL)
+    property var spot: null                // своя авто-плотность окна (common/SpotDens.qml)
+    readonly property real bgD: Theme.wiping && bgKind !== "" ? Theme.wipeDens(bgKind, spot) : 0
+    readonly property real bgFrom: Theme.alphaAt(bgKind, Theme.fromL, spot)
+    readonly property real bgTo: Theme.alphaAt(bgKind, Theme.toL, spot)
     readonly property color tintFrom: Theme.tintRgbAt(bgKind, Theme.fromL)
     readonly property color tintTo: Theme.tintRgbAt(bgKind, Theme.toL)
     fragmentShader: Qt.resolvedUrl(keep || ownBg ? "themebar.frag.qsb" : "themewin.frag.qsb")

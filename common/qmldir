@@ -6,5 +6,6 @@ ThemeKeep 1.0 ThemeKeep.qml
 HeldSize 1.0 HeldSize.qml
 PushDown 1.0 PushDown.qml
 OsdStack 1.0 OsdStack.qml
+SpotDens 1.0 SpotDens.qml
 TypeFx 1.0 TypeFx.qml
 TypeText 1.0 TypeText.qml
