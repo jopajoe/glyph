@@ -1,25 +1,22 @@
 // Строка списка в центре уведомлений (ModNotifications.qml).
-// d — {k: app|sum|body|gap|empty, e: уведомление, t: текст}, cp — проявление из шума 0..1, hot — под курсором.
+// d — { t: текст, time: справа, mark: "+" / "-" (раскрыть / свернуть), ind: отступ в символах, bright: ярким },
+// cp — проявление из шума 0..1, hot — под курсором, markHot — курсор на [+].
 import QtQuick
 import "../common"
 
 Item {
     id: el
-    property var d: ({ k: "gap" })
+    property var d: ({})
     property real cp: 1
     property bool hot: false
+    property bool markHot: false
     property real cw: 8          // ширина символа
     property int lh: 19          // высота строки
+    property int cols: 46        // ширина окна в символах
     property color fg: "white"
     property color dim: "gray"
     property font font
     height: lh
-
-    component Part: Text {
-        height: el.lh; verticalAlignment: Text.AlignVCenter
-        font: el.font
-        renderType: Text.NativeRendering
-    }
     function noise(t) { return Fx.scramble(t, el.cp, "notifications"); }
 
     Rectangle {
@@ -27,17 +24,34 @@ Item {
         color: "#1fffffff"
         visible: el.hot
     }
-    Part {
-        visible: el.cp > 0 && el.d.k !== "gap"
-        x: 2 * el.cw
-        color: el.d.k === "app" || el.d.k === "sum" ? el.fg : el.dim
-        text: el.d.k === "app" ? el.noise("> " + el.d.e.app.toUpperCase())
-            : el.d.k === "empty" ? el.noise("no notifications") : el.noise(el.d.t || "")
+    Text {
+        visible: el.cp > 0 && !!el.d.t
+        x: (2 + (el.d.ind || 0)) * el.cw
+        height: el.lh; verticalAlignment: Text.AlignVCenter
+        color: el.d.bright ? el.fg : el.dim
+        font: el.font; renderType: Text.NativeRendering
+        text: el.d.t ? el.noise(el.d.t) : ""
     }
-    Part {   // время справа в строке приложения
-        visible: el.d.k === "app"
-        x: Math.floor(el.width / el.cw) * el.cw - 2 * el.cw - width
+    Rectangle {
+        x: mark.x; width: mark.implicitWidth; height: parent.height
+        color: el.fg
+        visible: mark.visible && el.markHot
+    }
+    Text {
+        id: mark
+        visible: !!el.d.mark && el.cp > 0
+        x: (el.cols - 11) * el.cw
+        height: el.lh; verticalAlignment: Text.AlignVCenter
+        color: el.markHot ? "#000000" : el.fg
+        font: el.font; renderType: Text.NativeRendering
+        text: el.d.mark ? el.noise("[" + el.d.mark + "]") : ""
+    }
+    Text {
+        visible: !!el.d.time && el.cp > 0
+        x: (el.cols - 2) * el.cw - width
+        height: el.lh; verticalAlignment: Text.AlignVCenter
         color: el.dim
-        text: el.d.k === "app" ? el.noise(Qt.formatTime(el.d.e.t, "HH:mm")) : ""
+        font: el.font; renderType: Text.NativeRendering
+        text: el.d.time ? el.noise(el.d.time) : ""
     }
 }

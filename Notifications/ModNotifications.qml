@@ -113,10 +113,11 @@ Scope {
         syncState();
     }
     // убрать из истории = закрыть уведомление: приложение получает NotificationClosed и забывает его номер
-    function removeHistory(e) {
-        history = history.filter(x => x !== e);
+    function removeHistory(e) { removeMany([e]); }
+    function removeMany(es) {
+        history = history.filter(x => !es.includes(x));
         syncState();
-        try { if (e.n) e.n.dismiss(); } catch (err) {}
+        for (const e of es) { try { if (e.n) e.n.dismiss(); } catch (err) {} }
     }
     function clearHistory() {
         for (const e of history) { try { e.n.dismiss(); } catch (err) {} }
@@ -674,11 +675,9 @@ Scope {
         readonly property color bgColor: Theme.bg(0.6, centerSpot)
         implicitWidth: Math.ceil(root.cols * cw) + 2
         readonly property real fullH: frameRows * lh
-        property real baseH: fullH
-        property bool snapH: false      // удаление ПКМ: рамку ведут схлопывающиеся строки (gapsH), а не своя анимация
-        Behavior on baseH { enabled: !center.snapH; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
-        readonly property real frameH: Math.min((headRows + maxRows + 1) * lh, baseH + gapsH)
-        // рамка сжимается анимацией (clear all) — поверхность окна ужимаем один раз в конце
+        // рамку ведёт содержимое: пока строки раздвигаются или сжимаются (flow), она идёт вместе с ними
+        readonly property real frameH: Math.min((headRows + maxRows + 1) * lh, (headRows + 1) * lh + flow.contentH)
+        // поверхность окна растёт сразу, ужимается один раз в конце анимации
         HeldSize { id: centerH; target: Math.max(center.fullH, center.frameH) }
         implicitHeight: centerH.value
         // рисуем по реальному окну: поверхность может на кадр отстать от цели — рамка не вылезает за окно
@@ -687,7 +686,7 @@ Scope {
         // ---- clear all: строки уходят в шум волной сверху вниз, потом пустой список проявляется ----
         property real clearOut: 0
         property real fresh: 1
-        property var clearOnly: null    // не пусто — убираем только это уведомление (оно последнее)
+        property var clearOnly: null    // не пусто — убираем только эти (кроме них ничего не осталось)
         function clearAll(only) {
             if (!root.history.length || clearAnim.running) return;
             clearOnly = only || null;
@@ -696,7 +695,7 @@ Scope {
         SequentialAnimation {
             id: clearAnim
             NumberAnimation { target: center; property: "clearOut"; from: 0; to: 1; duration: Fx.clearOutMs; easing.type: Easing.InQuad }
-            ScriptAction { script: { center.fresh = 0; if (center.clearOnly) root.removeHistory(center.clearOnly); else root.clearHistory(); center.clearOnly = null; center.clearOut = 0; } }
+            ScriptAction { script: { center.fresh = 0; flow.blank = true; if (center.clearOnly) root.removeMany(center.clearOnly); else root.clearHistory(); flow.blank = false; center.clearOnly = null; center.clearOut = 0; } }
             NumberAnimation { target: center; property: "fresh"; to: 1; duration: Fx.clearInMs; easing.type: Easing.OutQuad }
         }
         function contentP(i) {
@@ -719,40 +718,86 @@ Scope {
         readonly property int inner: root.cols - 4
 
         // Шапка (заголовок, кнопки, черта) и рамка стоят на месте, список между ними прокручивается.
-        // строки списка: k = app | sum | body | gap | empty
+        // Три и больше уведомлений одного приложения — группа: одна строка с числом и последнее сообщение, по клику раскрывается.
+        // Длинный текст обрезан до двух строк, [+] показывает целиком.
+        property var expanded: ({})       // номер уведомления -> раскрыто
+        property var openGroups: ({})     // приложение -> группа раскрыта
+        // строка: key — для RowFlow, own — чьё это (подсветка и клики), es — его уведомления, grp — в какой группе, group — заголовок группы;
+        // остальное — вид, см. NotifLine.qml
         readonly property var rows: {
-            const out = [];
-            const h = root.history;
-            if (!h.length) out.push({ k: "empty" });
-            for (let i = 0; i < h.length; i++) {
-                const e = h[i];
-                if (i > 0) out.push({ k: "gap" });
-                out.push({ k: "app", e: e });
-                const sum = e.summary.length > inner ? e.summary.slice(0, inner - 3) + "..." : e.summary;
-                if (sum) out.push({ k: "sum", e: e, t: sum });
-                for (const b of root.wrap(e.body, inner, 2)) out.push({ k: "body", e: e, t: b });
+            const h = root.history, out = [], by = {}, done = {};
+            if (!h.length) return [{ key: "empty", t: "no notifications" }];
+            const app = e => "g:" + e.app.toLowerCase();
+            const time = e => Qt.formatTime(e.t, "HH:mm");
+            const fit = (t, w) => t.length > w ? t.slice(0, w - 3) + "..." : t;
+            const add = (e, grp) => {
+                const own = "e" + e.id, full = !!expanded[e.id], ind = grp ? 2 : 0, w = inner - ind;
+                const row = (k, o) => out.push(Object.assign({ key: own + k, own: own, es: [e], grp: grp, ind: ind }, o));
+                // в группе время и [+] стоят в строке заголовка, поэтому он короче
+                const title = root.wrap(e.summary || (grp ? e.app : ""), grp ? w - 10 : w, 6), text = root.wrap(e.body, w, 40);
+                const mark = title.length > 1 || text.length > 2 ? (full ? "-" : "+") : "";
+                if (!grp) row("app", { t: "> " + fit(e.app.toUpperCase(), inner - 12), bright: true, time: time(e), mark: mark });
+                (full ? title : root.wrap(e.summary || (grp ? e.app : ""), grp ? w - 10 : w, 1)).forEach((t, i) =>
+                    row("s" + i, { t: t, bright: true, time: grp && !i ? time(e) : "", mark: grp && !i ? mark : "" }));
+                (full ? text : root.wrap(e.body, w, 2)).forEach((t, i) => row("b" + i, { t: t }));
+            };
+            for (const e of h) (by[app(e)] = by[app(e)] || []).push(e);
+            for (const e of h) {
+                const g = app(e), es = by[g], open = !!openGroups[g];
+                const grouped = es.length > 2 || (open && es.length > 1);
+                if (done[g]) continue;
+                if (out.length) out.push({ key: "gap" + (grouped ? g : "e" + e.id) });
+                if (!grouped) { add(e, ""); continue; }
+                done[g] = true;
+                const n = " (" + es.length + ")";
+                out.push({ key: g, own: g, es: es, group: g, bright: true, time: time(e), mark: open ? "-" : "+",
+                           t: "> " + fit(e.app.toUpperCase(), inner - 12 - n.length) + n });
+                if (open) es.forEach((x, i) => { if (i) out.push({ key: "gapi" + x.id }); add(x, g); });
+                else out.push({ key: g + "last" + e.id, own: g, es: es, group: g,
+                                t: fit([e.summary, e.body.replace(/\s+/g, " ")].filter(x => x).join(": "), inner) });
             }
             return out;
         }
+        // раскрыть / свернуть; own — уведомление "e<номер>" или группа "g:<приложение>"
+        function toggle(own) {
+            flow.foldAlign = 0;
+            if (own.startsWith("g:")) openGroups = Object.assign({}, openGroups, { [own]: !openGroups[own] });
+            else expanded = Object.assign({}, expanded, { [own.slice(1)]: !expanded[own.slice(1)] });
+            flow.foldAlign = 0.5;
+            // раскрытое не должно уйти за край: подкручиваем, но начало держим на виду
+            const a = rows.findIndex(x => x.own === own);
+            if (a < 0) return;
+            let b = a;
+            for (let i = a; i < rows.length; i++) if (rows[i].own === own || rows[i].grp === own) b = i;
+            scrollTo = clampY(Math.min(a * lh, Math.max((b + 1) * lh - maxRows * lh, scrollTo)));
+        }
+        // убрать уведомления (ПКМ): строки рассыпаются в шум, место сжимается
+        function drop(es) {
+            if (root.history.every(x => es.includes(x))) clearAll(es);
+            else root.removeMany(es);
+        }
+        RowFlow {
+            id: flow
+            rows: center.rows; lh: center.lh
+            still: !center.mapped
+            scroll: center.drawY
+            onShift: d => { center.scrollTo = center.clampY(center.scrollTo + d); center.scrollY = center.clampY(center.scrollY + d); }
+            onSettled: { center.scrollTo = center.clampY(center.scrollTo); center.scrollY = center.clampY(center.scrollY); }
+        }
         readonly property int headRows: 3
         readonly property int maxRows: Math.max(8, Math.floor(center.screen.height * 0.6 / lh) - headRows - 1)   // строк списка на экране
-        readonly property int viewRows: Math.min(rows.length, maxRows)
+        readonly property int viewRows: Math.min(flow.list.length, maxRows)
         readonly property int frameRows: headRows + viewRows + 1
 
         // ---- прокрутка: колесо двигает scrollTo, scrollY плавно его догоняет (без рывка, если крутить дальше) ----
         property real scrollTo: 0
         property real scrollY: 0
-        readonly property real contentH: contentNow()
-        readonly property real maxScroll: Math.max(0, contentH - maxRows * lh)
+        readonly property real maxScroll: Math.max(0, flow.contentH - maxRows * lh)
         readonly property int drawY: Math.round(Math.min(scrollY, maxScroll))      // целые пиксели: иначе Terminus мылится
         readonly property bool scrollable: maxScroll > 0.5
-        readonly property int firstRow: {      // верхняя видимая строка
-            let i = Math.max(0, Math.floor((drawY - gapsH) / lh));
-            while (i < rows.length - 1 && rowY(i + 1) <= drawY) i++;
-            return i;
-        }
-        function contentNow() { let h = rows.length * lh; for (const g of gaps) h += Math.round(g.h * g.k); return h; }
-        function clampY(y) { return Math.max(0, Math.min(contentNow() - maxRows * lh, y)); }
+        readonly property int firstRow: flow.firstAt(drawY)     // верхняя видимая строка (счёт без тех, что в шторках)
+        // пока строки раздвигаются, прокрутить можно уже до будущего конца
+        function clampY(y) { return Math.max(0, Math.min(Math.max(flow.contentH, flow.list.length * lh) - maxRows * lh, y)); }
         function scrollBy(d) { scrollTo = clampY(scrollTo + d); }
         function jump(y) { scrollTo = scrollY = clampY(y); }
         FrameAnimation {
@@ -763,94 +808,21 @@ Scope {
                     : center.scrollY + left * (1 - Math.exp(-frameTime * 1000 / (Fx.scrollMs / 5)));
             }
         }
-        // пришло новое, а список прокручен: он остаётся на месте, новое добавляется сверху за краем
-        property var prevRows: []
-        onRowsChanged: {
-            const was = prevRows.length ? prevRows[0].e : undefined;
-            prevRows = rows;
-            const shift = scrollY > 0 && was ? Math.max(0, rows.findIndex(x => x.e === was)) * lh : 0;
-            scrollY = clampY(scrollY + shift);
-            scrollTo = clampY(scrollTo + shift);
-        }
         onMaxRowsChanged: jump(scrollY)
-
-        // ---- удаление ПКМ: из истории уведомление уходит сразу, а на его месте остаётся «дыра» с его строками —
-        // они рассыпаются в шум, дыра сжимается, нижние подъезжают. Дыр может быть несколько (удаляют подряд) ----
-        property var gaps: []            // сверху вниз; before — уведомление под дырой (null — конец списка)
-        readonly property real gapsH: contentH - rows.length * lh
-        readonly property var gapAt: gaps.map(g => {
-            const i = g.before ? rows.findIndex(x => x.e === g.before) : -1;
-            return { i: i < 0 ? rows.length : i, h: Math.round(g.h * g.k), k: g.k };
-        })
-        function rowY(i) { let y = i * lh; for (const g of gapAt) if (g.i <= i) y += g.h; return y; }
-        function gapY(n) {
-            const me = gapAt[n];
-            if (!me) return 0;
-            let y = me.i * lh;
-            gapAt.forEach((g, k) => { if (g.i < me.i || (g.i === me.i && k < n)) y += g.h; });
-            return y;
-        }
-        function entryAt(y) {            // уведомление на высоте y списка
-            for (let i = firstRow; i < Math.min(rows.length, firstRow + maxRows + 1); i++) {
-                const t = rowY(i);
-                // дыра: сжалась наполовину — клик уже достаётся следующему (удаляют подряд, не двигая мышь)
-                if (y < t) return gapAt.some(g => g.i === i && g.k > 0.5) ? null : rows[i].e || null;
-                if (y < t + lh) return rows[i].e || null;
-            }
-            return null;
-        }
-        function drop(e) {
-            if (root.history.length < 2) { clearAll(e); return; }
-            const i = rows.findIndex(x => x.e === e);
-            if (i < 0) return;
-            let n = i;
-            while (n < rows.length && rows[n].e === e) n++;
-            const next = n + 1 < rows.length ? rows[n + 1].e : null;
-            // вместе с ним уходит и пустая строка: под ним, а у последнего — над ним
-            const dead = next ? rows.slice(i, n + 1) : rows.slice(i - 1, n);
-            const g = gapComp.createObject(center, { h: dead.length * lh });
-            g.before = next; g.rows = dead;   // не через createObject: он копирует объекты, и сравнение с history ломается
-            const above = gaps.filter(x => x.before === e), below = gaps.filter(x => x.before === next);
-            for (const x of above) x.before = next;
-            gaps = gaps.filter(x => !above.includes(x) && !below.includes(x)).concat(above, [g], below);
-            snapH = true;
-            root.removeHistory(e);
-            snapH = false;
-            g.run();
-        }
-        Component {
-            id: gapComp
-            QtObject {
-                id: gap
-                property var before: null
-                property var rows: []
-                property int h: 0
-                property real k: 1
-                function run() { anim.start(); }
-                property NumberAnimation anim: NumberAnimation {
-                    target: gap; property: "k"; to: 0
-                    duration: Fx.resizeMs; easing.type: Fx.resizeEasing
-                    onFinished: {
-                        center.gaps = center.gaps.filter(x => x !== gap);
-                        center.scrollTo = center.clampY(center.scrollTo);
-                        center.scrollY = center.clampY(center.scrollY);
-                        gap.destroy();
-                    }
-                }
-            }
-        }
 
         // ---- анимация: строки из шума -> рамка в линию; закрытие одновременно назад ----
         property real shown: 0
+        property bool ready: false       // проявилось целиком: дальше высота меняется без шума (им заведует flow)
         property real morph: 0
         readonly property int scrambleRows: 4
-        function progress(i) { return Math.max(0, Math.min(1, (shown - i) / scrambleRows)); }
+        function progress(i) { return ready ? 1 : Math.max(0, Math.min(1, (shown - i) / scrambleRows)); }
         Timer {
             interval: 16; repeat: true
-            running: root.centerOpen && center.shown < center.frameRows + center.scrambleRows
+            running: root.centerOpen && !center.ready
             onTriggered: {
                 center.shown = Math.min(center.frameRows + center.scrambleRows, center.shown + Fx.revealStep(center.frameRows + center.scrambleRows));
                 if (center.shown >= center.frameRows + center.scrambleRows - Fx.morphLead && center.morph === 0 && !morphAnim.running) morphAnim.start();
+                if (center.shown >= center.frameRows + center.scrambleRows) center.ready = true;
             }
         }
         NumberAnimation { id: morphAnim; target: center; property: "morph"; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
@@ -866,8 +838,17 @@ Scope {
         Connections {
             target: root
             function onCenterOpenChanged() {
-                if (root.centerOpen) { closeAnim.stop(); center.shown = 0; center.morph = 0; center.jump(0); center.mapped = true; grabDelay.restart(); }
-                else { grab.active = false; closeAnim.restart(); }
+                if (root.centerOpen) {
+                    closeAnim.stop();
+                    center.shown = 0; center.ready = false; center.morph = 0;
+                    center.expanded = {}; center.openGroups = {}; center.jump(0);     // открывается всегда свёрнутым и сверху
+                    center.mapped = true; grabDelay.restart();
+                }
+                else {
+                    grab.active = false;
+                    if (center.ready) { center.shown = center.frameRows + center.scrambleRows; center.ready = false; }
+                    closeAnim.restart();
+                }
             }
         }
 
@@ -894,8 +875,8 @@ Scope {
                 x: (frame.x0 - 0.5) * center.morph
                 y: (frame.y0 - 0.5) * center.morph
                 width: parent.width - 2 * x
-                // ограничиваем анимированной высотой рамки (не числом строк — после clear all оно падает сразу)
-                height: Math.min(center.drawH, Math.ceil(center.shown) * center.lh) - 2 * y
+                // ограничиваем анимированной высотой рамки
+                height: (center.ready ? center.drawH : Math.min(center.drawH, Math.ceil(center.shown) * center.lh)) - 2 * y
                 color: center.bgColor
                 radius: Theme.radiusFor(width, height) * center.morph    // скругление как у окон Hyprland
             }
@@ -983,7 +964,7 @@ Scope {
                 id: listBox
                 y: center.headRows * center.lh
                 width: parent.width
-                height: Math.max(0, Math.min(center.contentH, center.maxRows * center.lh, center.drawH - y - center.lh))
+                height: Math.max(0, Math.min(flow.contentH, center.maxRows * center.lh, center.drawH - y - center.lh))
                 clip: true
                 Repeater {
                     id: pool
@@ -991,61 +972,74 @@ Scope {
                     NotifLine {
                         id: row
                         required property int index
-                        width: center.width; cw: center.cw; lh: center.lh
+                        width: center.width; cw: center.cw; lh: center.lh; cols: root.cols
                         fg: root.fgColor; dim: root.dimColor; font: cprobe.font
                         readonly property int n: center.maxRows + 1
-                        readonly property int r: center.firstRow + ((index - center.firstRow) % n + n) % n   // какую строку списка показывает
-                        readonly property int at: center.headRows + r - center.firstRow                      // место в окне — для анимаций
-                        d: center.rows[r] || { k: "gap" }
+                        readonly property int o: center.firstRow + ((index - center.firstRow) % n + n) % n   // какая по счёту строка
+                        readonly property int r: flow.rowOf(o)                                               // её номер в списке
+                        readonly property int at: center.headRows + o - center.firstRow                      // место в окне — для анимаций
+                        d: flow.list[r] || {}
                         cp: center.contentP(at)
-                        hot: !!d.e && listMa.e === d.e
-                        y: center.rowY(r) - center.drawY
-                        visible: center.progress(at) > 0 && d.k !== "gap"
+                        hot: listMa.on(d)
+                        markHot: listMa.onMark(d)
+                        y: flow.rowY(r) - center.drawY
+                        visible: center.progress(at) > 0 && !!d.t
                     }
                 }
-                Repeater {   // удалённые: шум и сжатие к середине
-                    model: center.gaps
+                Repeater {   // шторки: строки проявляются из шума, пока место раздвигается, и рассыпаются, пока сжимается
+                    model: flow.runs
                     Item {
-                        id: ghost
+                        id: run
                         required property var modelData
                         required property int index
-                        y: center.gapY(index) - center.drawY
+                        readonly property var s: flow.spots[index] || { h: 0, full: 0, align: 0, k: 0 }
+                        readonly property real shiftY: Math.round((s.h - s.full) * s.align)
+                        y: flow.runY(index) - center.drawY
                         width: center.width
-                        height: Math.round(modelData.h * modelData.k)
+                        height: s.h
                         clip: true
-                        Column {
-                            y: Math.round((ghost.height - ghost.modelData.h) / 2)
-                            Repeater {
-                                model: ghost.modelData.rows
-                                NotifLine {
-                                    required property var modelData
-                                    width: center.width; cw: center.cw; lh: center.lh
-                                    fg: root.fgColor; dim: root.dimColor; font: cprobe.font
-                                    d: modelData
-                                    cp: Math.max(0, ghost.modelData.k * 1.4 - 0.4)
-                                }
+                        // из длинной шторки рисуем только то, что видно, — как в основном списке
+                        readonly property int n: Math.min(modelData.rows.length, center.maxRows + 1)
+                        readonly property int first: Math.max(0, Math.min(modelData.rows.length - n, Math.floor((-y - shiftY) / center.lh)))
+                        Repeater {
+                            model: run.n
+                            NotifLine {
+                                required property int index
+                                readonly property int i: run.first + ((index - run.first) % run.n + run.n) % run.n
+                                width: center.width; cw: center.cw; lh: center.lh; cols: root.cols
+                                fg: root.fgColor; dim: root.dimColor; font: cprobe.font
+                                y: run.shiftY + i * center.lh
+                                d: run.modelData.rows[i] || {}
+                                cp: Math.max(0, run.s.k * 1.4 - 0.4) * center.fresh
                             }
                         }
                     }
                 }
-                // ЛКМ по уведомлению — открыть приложение, ПКМ — убрать
+                // ЛКМ — открыть приложение (по группе или [+] — раскрыть), ПКМ — убрать (группу — целиком), колёсико — раскрыть / свернуть
                 MouseArea {
                     id: listMa
                     anchors.fill: parent
                     hoverEnabled: true
-                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                    // уведомление под курсором: считаем по месту, чтобы при прокрутке подсветка не отставала
-                    readonly property var e: containsMouse ? center.entryAt(mouseY + center.drawY) : null
-                    property var pressE: null
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+                    // строка под курсором: считаем по месту, чтобы при прокрутке подсветка не отставала
+                    readonly property var at: containsMouse ? flow.hit(mouseY + center.drawY) : null
+                    readonly property bool atMark: !!at && !!at.mark && overMark(mouseX)
+                    function overMark(x) { return x >= (root.cols - 12) * center.cw && x < (root.cols - 7) * center.cw; }
+                    function on(d) { return !!at && !!d.own && d.own === at.own; }
+                    function onMark(d) { return on(d) && !!d.mark && (atMark || !!at.group); }
+                    property var press: null
                     property real pressY: 0
-                    cursorShape: e ? Qt.PointingHandCursor : Qt.ArrowCursor
-                    onPressed: m => { pressE = e; pressY = m.y; }
+                    cursorShape: at && at.own ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onPressed: m => { press = at && at.own ? { d: at, mark: atMark } : null; pressY = m.y; }
                     onClicked: mouse => {
                         // то, на что нажали, даже если список за это время подвинулся; увели мышь — передумали
-                        const e = pressE;
-                        if (!e || !root.history.includes(e) || Math.abs(mouse.y - pressY) > center.lh) return;
-                        if (mouse.button === Qt.LeftButton) root.openEntry(e);
-                        else center.drop(e);
+                        if (!press || Math.abs(mouse.y - pressY) > center.lh) return;
+                        const d = press.d, es = d.es.filter(e => root.history.includes(e));
+                        if (!es.length) return;
+                        const more = !!d.group || flow.list.some(x => x.own === d.own && x.mark);
+                        if (mouse.button === Qt.RightButton) center.drop(es);
+                        else if (d.group || press.mark || mouse.button === Qt.MiddleButton) { if (more) center.toggle(d.own); }
+                        else root.openEntry(es[0]);
                     }
                 }
             }
@@ -1080,7 +1074,7 @@ Scope {
                 id: sbar
                 readonly property bool hot: sbMa.containsMouse || sbMa.pressed
                 readonly property real over: Math.max(1, center.maxScroll)
-                readonly property real thumbH: Math.max(24, Math.round(height * Math.min(1, center.maxRows * center.lh / Math.max(1, center.contentH))))
+                readonly property real thumbH: Math.max(24, Math.round(height * Math.min(1, center.maxRows * center.lh / Math.max(1, flow.contentH))))
                 readonly property real thumbY: Math.round((height - thumbH) * Math.min(1, center.drawY / over))
                 x: (root.cols - 1.75) * center.cw
                 y: listBox.y; width: parent.width - x; height: listBox.height
