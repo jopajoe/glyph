@@ -197,6 +197,8 @@ Scope {
         function openCenter(): void { root.openCenter(); }
         function closeCenter(): void { root.closeCenter(); }
         function toggleDnd(): void { root.dnd = !root.dnd; }
+        // прокрутить открытый центр на столько строк (вверх — отрицательное): можно повесить на клавишу
+        function scroll(lines: int): void { if (root.centerOpen) center.scrollBy(lines * center.lh); }
         // при открытом центре — с той же анимацией, что у кнопки [ clear all ]
         function clear(): void { if (root.centerOpen) center.clearAll(); else root.clearHistory(); }
     }
@@ -671,7 +673,7 @@ Scope {
         }
         readonly property color bgColor: Theme.bg(0.6, centerSpot)
         implicitWidth: Math.ceil(root.cols * cw) + 2
-        readonly property real fullH: rows.length * lh
+        readonly property real fullH: frameRows * lh
         property real frameH: fullH
         Behavior on frameH { NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
         // рамка сжимается анимацией (clear all) — поверхность окна ужимаем один раз в конце
@@ -694,7 +696,7 @@ Scope {
             NumberAnimation { target: center; property: "fresh"; to: 1; duration: Fx.clearInMs; easing.type: Easing.OutQuad }
         }
         function contentP(i) {
-            const n = rows.length;
+            const n = frameRows;
             const q = Math.max(0, Math.min(1, (clearOut * (n + 4) - i) / 4));
             return Math.min(progress(i), 1 - q) * fresh;
         }
@@ -711,15 +713,14 @@ Scope {
         readonly property real cw: cprobe.implicitWidth / 100
         readonly property int lh: cprobe.implicitHeight + 3
         readonly property int inner: root.cols - 4
-        readonly property int maxEntries: 8
 
-        // строки: k = top | ctl | sep | app | sum | body | empty | more | bottom
+        // Шапка (заголовок, кнопки, черта) и рамка стоят на месте, список между ними прокручивается.
+        // строки списка: k = app | sum | body | gap | empty
         readonly property var rows: {
-            const out = [{ k: "top" }, { k: "ctl" }, { k: "sep" }];
+            const out = [];
             const h = root.history;
             if (!h.length) out.push({ k: "empty" });
-            const shownN = Math.min(h.length, maxEntries);
-            for (let i = 0; i < shownN; i++) {
+            for (let i = 0; i < h.length; i++) {
                 const e = h[i];
                 if (i > 0) out.push({ k: "gap" });
                 out.push({ k: "app", e: e });
@@ -727,10 +728,45 @@ Scope {
                 if (sum) out.push({ k: "sum", e: e, t: sum });
                 for (const b of root.wrap(e.body, inner, 2)) out.push({ k: "body", e: e, t: b });
             }
-            if (h.length > shownN) out.push({ k: "more", t: "... " + (h.length - shownN) + " more" });
-            out.push({ k: "bottom" });
             return out;
         }
+        readonly property int headRows: 3
+        readonly property int maxRows: Math.max(8, Math.floor(center.screen.height * 0.6 / lh) - headRows - 1)   // строк списка на экране
+        readonly property int viewRows: Math.min(rows.length, maxRows)
+        readonly property int frameRows: headRows + viewRows + 1
+
+        // ---- прокрутка: колесо двигает scrollTo, scrollY плавно его догоняет (без рывка, если крутить дальше) ----
+        property real scrollTo: 0
+        property real scrollY: 0
+        readonly property int drawY: Math.round(scrollY)      // целые пиксели: иначе Terminus мылится
+        readonly property int firstRow: Math.floor(drawY / lh)
+        readonly property bool scrollable: rows.length > viewRows
+        function clampY(y) { return Math.max(0, Math.min(Math.max(0, rows.length - maxRows) * lh, y)); }
+        function scrollBy(d) { scrollTo = clampY(scrollTo + d); }
+        function jump(y) { scrollTo = scrollY = clampY(y); }
+        FrameAnimation {
+            running: center.mapped && center.scrollY !== center.scrollTo
+            onTriggered: {
+                const left = center.scrollTo - center.scrollY;
+                center.scrollY = Math.abs(left) < 0.5 ? center.scrollTo
+                    : center.scrollY + left * (1 - Math.exp(-frameTime * 1000 / (Fx.scrollMs / 5)));
+            }
+        }
+        // список сменился: если он прокручен, верхнее видимое уведомление остаётся на своём месте
+        property var prevRows: []
+        onRowsChanged: {
+            const old = prevRows;
+            prevRows = rows;
+            let shift = 0;
+            if (scrollY > 0) {
+                const top = (old[firstRow] || {}).e || (old[firstRow + 1] || {}).e;   // +1 — сверху пустая строка между уведомлениями
+                const now = top ? rows.findIndex(x => x.e === top) : -1;
+                if (now >= 0) shift = (now - old.findIndex(x => x.e === top)) * lh;
+            }
+            scrollY = clampY(scrollY + shift);
+            scrollTo = clampY(scrollTo + shift);
+        }
+        onMaxRowsChanged: jump(scrollY)
 
         // ---- анимация: строки из шума -> рамка в линию; закрытие одновременно назад ----
         property real shown: 0
@@ -739,10 +775,10 @@ Scope {
         function progress(i) { return Math.max(0, Math.min(1, (shown - i) / scrambleRows)); }
         Timer {
             interval: 16; repeat: true
-            running: root.centerOpen && center.shown < center.rows.length + center.scrambleRows
+            running: root.centerOpen && center.shown < center.frameRows + center.scrambleRows
             onTriggered: {
-                center.shown = Math.min(center.rows.length + center.scrambleRows, center.shown + Fx.revealStep(center.rows.length + center.scrambleRows));
-                if (center.shown >= center.rows.length + center.scrambleRows - Fx.morphLead && center.morph === 0 && !morphAnim.running) morphAnim.start();
+                center.shown = Math.min(center.frameRows + center.scrambleRows, center.shown + Fx.revealStep(center.frameRows + center.scrambleRows));
+                if (center.shown >= center.frameRows + center.scrambleRows - Fx.morphLead && center.morph === 0 && !morphAnim.running) morphAnim.start();
             }
         }
         NumberAnimation { id: morphAnim; target: center; property: "morph"; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
@@ -758,7 +794,7 @@ Scope {
         Connections {
             target: root
             function onCenterOpenChanged() {
-                if (root.centerOpen) { closeAnim.stop(); center.shown = 0; center.morph = 0; center.mapped = true; grabDelay.restart(); }
+                if (root.centerOpen) { closeAnim.stop(); center.shown = 0; center.morph = 0; center.jump(0); center.mapped = true; grabDelay.restart(); }
                 else { grab.active = false; closeAnim.restart(); }
             }
         }
@@ -778,8 +814,6 @@ Scope {
         }
         Timer { id: grabDelay; interval: 120; onTriggered: if (root.centerOpen) grab.active = true }
 
-        property var hoverE: null
-
         Item {
             id: body
             anchors.fill: parent
@@ -794,62 +828,123 @@ Scope {
                 radius: Theme.radiusFor(width, height) * center.morph    // скругление как у окон Hyprland
             }
 
+            WheelHandler {   // над любым местом окна; щелчок колеса — 4 строки, примерно одно уведомление
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: ev => center.scrollBy(-ev.angleDelta.y / 120 * 4 * center.lh)
+            }
+
+            // ASCII-рамка: верх/низ/разделитель и боковые "|", гаснут при морфинге
             Column {
                 Repeater {
-                    model: center.rows.length
+                    model: center.frameRows
                     Item {
-                        id: row
+                        id: edge
                         required property int index
-                        readonly property var d: center.rows[index] || { k: "gap" }
                         readonly property real p: center.progress(index)
-                        readonly property bool entry: d.e !== undefined
+                        readonly property bool sep: index === center.headRows - 1
                         width: center.width
                         height: center.lh
                         visible: p > 0
-
-                        // подсветка уведомления под курсором (все его строки)
-                        Rectangle {
-                            x: center.cw; width: parent.width - 2 * center.cw; height: parent.height
-                            color: "#1fffffff"
-                            visible: row.entry && center.hoverE === row.d.e
-                        }
-
-                        // ASCII-рамка: верх/низ/разделители и боковые "|", гаснут при морфинге
                         Label {
                             opacity: 1 - Fx.asciiFade(center.morph)
                             height: center.lh; verticalAlignment: Text.AlignVCenter
-                            color: row.d.k === "sep" || row.d.k === "gap" ? root.dimColor : root.fgColor
+                            color: edge.sep ? root.dimColor : root.fgColor
                             text: {
-                                const c = root.cols, k = row.d.k;
+                                const c = root.cols, i = edge.index;
                                 let t;
-                                if (k === "top") { const h = "+-[ NOTIFICATIONS " + root.history.length + " ]"; t = h + "-".repeat(c - h.length - 1) + "+"; }
-                                else if (k === "bottom") t = "+" + "-".repeat(c - 2) + "+";
-                                else if (k === "sep") t = "|" + "-".repeat(c - 2) + "|";
+                                if (i === 0) { const h = "+-[ NOTIFICATIONS " + root.history.length + " ]"; t = h + "-".repeat(c - h.length - 1) + "+"; }
+                                else if (i === center.frameRows - 1) t = "+" + "-".repeat(c - 2) + "+";
+                                else if (edge.sep) t = "|" + "-".repeat(c - 2) + "|";
                                 else t = "|" + " ".repeat(c - 2) + "|";
-                                return root.scramble(t, row.p);
+                                return root.scramble(t, edge.p);
                             }
                         }
                         // разделитель в режиме линии: тонкая серая черта
                         Rectangle {
-                            visible: row.d.k === "sep"
+                            visible: edge.sep
                             opacity: center.morph
                             x: Math.round((0.5 + Fx.sepInset) * center.cw); width: parent.width - 2 * x
                             y: Math.round(parent.height / 2); height: 1
                             color: "#44ffffff"
                         }
+                    }
+                }
+            }
 
-                        // содержимое
+            // кнопки: [ dnd ] и [ clear ]
+            Row {
+                id: ctl
+                readonly property real p: center.progress(1)
+                visible: p > 0
+                x: 2 * center.cw; y: center.lh
+                height: center.lh
+                spacing: center.cw * 2
+                Repeater {
+                    // модель постоянная: при переключении меняется только текст, кнопки не пересоздаются
+                    model: ["dnd", "clear"]
+                    Rectangle {
+                        required property var modelData
+                        readonly property string label: modelData === "dnd"
+                            ? (root.dnd ? "[x] do not disturb" : "[ ] do not disturb") : "[ clear all ]"
+                        width: bl.implicitWidth; height: center.lh
+                        color: bm.containsMouse ? root.fgColor : "transparent"
                         Label {
-                            visible: ["app", "sum", "body", "empty", "more"].includes(row.d.k) && center.contentP(row.index) > 0
+                            id: bl
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: root.scramble(parent.label, Math.min(ctl.p, modelData === "dnd" ? center.dndP : 1))
+                            color: bm.containsMouse ? "#000000" : (modelData === "dnd" && root.dnd ? root.warnColor : root.fgColor)
+                        }
+                        MouseArea {
+                            id: bm
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: modelData === "dnd" ? (root.dnd = !root.dnd) : center.clearAll()
+                        }
+                    }
+                }
+            }
+
+            // ---- список: строк-элементов столько, сколько видно (+1 на неполную); ушедшая за край
+            // переезжает на другой конец, поэтому 50 уведомлений стоят столько же, сколько 8 ----
+            Item {
+                id: listBox
+                y: center.headRows * center.lh
+                width: parent.width
+                height: Math.max(0, Math.min(center.viewRows * center.lh, center.drawH - y - center.lh))
+                clip: true
+                Repeater {
+                    id: pool
+                    model: center.viewRows + (center.scrollable ? 1 : 0)
+                    Item {
+                        id: row
+                        required property int index
+                        readonly property int n: Math.max(1, pool.count)
+                        readonly property int r: center.firstRow + ((index - center.firstRow) % n + n) % n   // какую строку списка показывает
+                        readonly property int at: center.headRows + r - center.firstRow                      // место в окне — для анимаций
+                        readonly property var d: center.rows[r] || { k: "gap" }
+                        readonly property real cp: center.contentP(at)
+                        y: r * center.lh - center.drawY
+                        width: center.width
+                        height: center.lh
+                        visible: center.progress(at) > 0 && d.k !== "gap"
+
+                        // подсветка уведомления под курсором (все его строки)
+                        Rectangle {
+                            x: center.cw; width: parent.width - 2 * center.cw; height: parent.height
+                            color: "#1fffffff"
+                            visible: !!row.d.e && listMa.e === row.d.e
+                        }
+                        Label {
+                            visible: row.cp > 0
                             x: 2 * center.cw
                             height: center.lh; verticalAlignment: Text.AlignVCenter
                             color: row.d.k === "app" || row.d.k === "sum" ? root.fgColor : root.dimColor
-                            readonly property real cp: center.contentP(row.index)
                             text: {
                                 const k = row.d.k;
-                                if (k === "app") return root.scramble("> " + row.d.e.app.toUpperCase(), cp);
-                                if (k === "empty") return root.scramble("no notifications", cp);
-                                return root.scramble(row.d.t || "", cp);
+                                if (k === "app") return root.scramble("> " + row.d.e.app.toUpperCase(), row.cp);
+                                if (k === "empty") return root.scramble("no notifications", row.cp);
+                                return root.scramble(row.d.t || "", row.cp);
                             }
                         }
                         Label {   // время справа в строке приложения
@@ -857,55 +952,26 @@ Scope {
                             x: (root.cols - 2) * center.cw - width
                             height: center.lh; verticalAlignment: Text.AlignVCenter
                             color: root.dimColor
-                            text: row.d.k === "app" ? root.scramble(Qt.formatTime(row.d.e.t, "HH:mm"), center.contentP(row.index)) : ""
+                            text: row.d.k === "app" ? root.scramble(Qt.formatTime(row.d.e.t, "HH:mm"), row.cp) : ""
                         }
-
-                        // кнопки: [ dnd ] и [ clear ]
-                        Row {
-                            visible: row.d.k === "ctl"
-                            x: 2 * center.cw
-                            height: center.lh
-                            spacing: center.cw * 2
-                            Repeater {
-                                // модель постоянная: при переключении меняется только текст, кнопки не пересоздаются
-                                model: ["dnd", "clear"]
-                                Rectangle {
-                                    required property var modelData
-                                    readonly property string label: modelData === "dnd"
-                                        ? (root.dnd ? "[x] do not disturb" : "[ ] do not disturb") : "[ clear all ]"
-                                    width: bl.implicitWidth; height: center.lh
-                                    color: bm.containsMouse ? root.fgColor : "transparent"
-                                    Label {
-                                        id: bl
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        text: root.scramble(parent.label, Math.min(row.p, modelData === "dnd" ? center.dndP : 1))
-                                        color: bm.containsMouse ? "#000000" : (modelData === "dnd" && root.dnd ? root.warnColor : root.fgColor)
-                                    }
-                                    MouseArea {
-                                        id: bm
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: modelData === "dnd" ? (root.dnd = !root.dnd) : center.clearAll()
-                                    }
-                                }
-                            }
-                        }
-
-                        // ЛКМ по уведомлению — открыть приложение, ПКМ — убрать
-                        MouseArea {
-                            anchors.fill: parent
-                            enabled: row.entry
-                            hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            cursorShape: Qt.PointingHandCursor
-                            onEntered: center.hoverE = row.d.e
-                            onExited: if (center.hoverE === row.d.e) center.hoverE = null
-                            onClicked: mouse => {
-                                if (mouse.button === Qt.LeftButton) root.openEntry(row.d.e);
-                                else { try { row.d.e.n.dismiss(); } catch (err) {} root.removeHistory(row.d.e); }
-                            }
-                        }
+                    }
+                }
+                // ЛКМ по уведомлению — открыть приложение, ПКМ — убрать
+                MouseArea {
+                    id: listMa
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    // уведомление под курсором: считаем по месту, чтобы при прокрутке подсветка не отставала
+                    readonly property var e: containsMouse ? (center.rows[Math.floor((mouseY + center.drawY) / center.lh)] || {}).e || null : null
+                    property var pressE: null
+                    cursorShape: e ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onPressed: pressE = e
+                    onClicked: mouse => {
+                        const e = pressE;
+                        if (!e || e !== listMa.e) return;   // пока жали, под курсор приехало другое
+                        if (mouse.button === Qt.LeftButton) root.openEntry(e);
+                        else root.removeHistory(e);
                     }
                 }
             }
@@ -933,6 +999,43 @@ Scope {
                     startX: frame.tx1; startY: frame.y0
                     // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
                     PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
+                }
+            }
+            // ---- ползунок прокрутки: утолщение правой линии рамки, с уголками как в настройках ----
+            Item {
+                id: sbar
+                readonly property bool hot: sbMa.containsMouse || sbMa.pressed
+                readonly property real over: Math.max(1, (center.rows.length - center.viewRows) * center.lh)
+                readonly property real thumbH: Math.max(24, Math.round(height * center.viewRows / center.rows.length))
+                readonly property real thumbY: Math.round((height - thumbH) * Math.min(1, center.scrollY / over))
+                x: (root.cols - 1.75) * center.cw
+                y: listBox.y; width: parent.width - x; height: listBox.height
+                opacity: center.scrollable ? center.morph : 0
+                Behavior on opacity { enabled: root.centerOpen && center.morph === 1; NumberAnimation { duration: 200 } }
+                visible: opacity > 0.01
+                Item {
+                    x: Math.floor(frame.x1) - 3 - sbar.x; y: sbar.thumbY
+                    width: 7; height: sbar.thumbH
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: sbar.hot ? 5 : 3; height: parent.height
+                        color: center.lineAnim
+                    }
+                    Rectangle { width: parent.width; height: 1; color: center.lineAnim }
+                    Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: center.lineAnim }
+                }
+                MouseArea {
+                    id: sbMa
+                    anchors.fill: parent
+                    enabled: center.scrollable
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    property real grabY: -1       // где схватили ползунок; -1 — клик мимо, листаем страницу
+                    onPressed: m => {
+                        if (m.y >= sbar.thumbY && m.y <= sbar.thumbY + sbar.thumbH) grabY = m.y - sbar.thumbY;
+                        else { grabY = -1; center.scrollBy((m.y < sbar.thumbY ? -1 : 1) * (center.viewRows - 2) * center.lh); }
+                    }
+                    onPositionChanged: m => { if (pressed && grabY >= 0) center.jump((m.y - grabY) / Math.max(1, sbar.height - sbar.thumbH) * sbar.over); }
                 }
             }
             Rectangle {
