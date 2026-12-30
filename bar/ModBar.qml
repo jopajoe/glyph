@@ -32,7 +32,10 @@ Scope {
     // "same as bar" — как текст бара
     readonly property int menuFontSize: { const v = Number(Settings.get("bar", "menuSize")); return v >= 10 && v <= 32 ? v : fontSize; }
     readonly property int barHeight: fontSize + 16
-    readonly property int iconSize: Math.round(15 * fontSize / 12)
+    readonly property int iconSize: sz(15)
+    // все размеры бара заданы для шрифта 12 px: значки, отступы и счётчики растут вместе с текстом
+    function sz(px) { return Math.round(px * fontSize / 12); }
+    readonly property int pic: Math.min(sz(18), fontSize + 6)   // картинки (трей) — не выше бара
     readonly property int popupGap: 12   // отступ всех всплывающих окон от бара
     // фон ~60% чёрного; в светлой теме плотнее — шейдер темы делает его белым (common/Theme.qml)
     readonly property color bgColor: Theme.bgBar(0.6)
@@ -43,7 +46,7 @@ Scope {
     readonly property color warnColor: "#ff7a7a"
     // разделитель между группами (Settings > bar > separator); none — без знака, только зазор
     readonly property string sep: { const v = Settings.get("bar", "separator"); return !v || v === "none" ? "" : String(v); }
-    readonly property int sepGap: sep ? 16 : 10   // без знака — такой же зазор, как внутри группы
+    readonly property int sepGap: sep ? sz(16) : sz(10)   // без знака — такой же зазор, как внутри группы
     // тайминги из Fx для inline-компонентов (синглтон из папки в них не резолвится)
     readonly property int fxReveal: Fx.revealMs
     readonly property int fxClose: Fx.closeMs
@@ -2056,7 +2059,7 @@ Scope {
         id: ng
         property string glyph: ""
         property color color: root.fgColor
-        property int size: 15
+        property int size: root.iconSize
         property int idlePhase: 0        // сдвиг искорки в тиках (см. IdleSpark)
         implicitWidth: ngIcon.implicitWidth
         implicitHeight: ngIcon.implicitHeight
@@ -2073,7 +2076,7 @@ Scope {
             Behavior on color { ColorAnimation { duration: 120 } }
             font.family: root.iconFont; font.pixelSize: ng.size; font.bold: false
         }
-        IdleSpark { x: ngIcon.width - 2; y: -4; phase: ng.idlePhase }
+        IdleSpark { x: ngIcon.width - 2; y: -root.sz(4); phase: ng.idlePhase }
     }
     // idle-анимация значков слева: раз в 9 с у правого верхнего угла мигает ASCII-искорка ". + * + ."
     component IdleSpark: Text {
@@ -2085,7 +2088,7 @@ Scope {
         text: k < seq.length ? seq[k] : ""
         color: root.dimColor
         font.family: "JetBrainsMono Nerd Font"
-        font.pixelSize: 9
+        font.pixelSize: root.sz(9)
         font.bold: true
     }
     // шкала из точек, которая выезжает при изменении value и уезжает через 1.5 сек
@@ -2323,7 +2326,7 @@ Scope {
                     Row {
                         id: pillRow
                         anchors.centerIn: parent
-                        spacing: 10
+                        spacing: root.sz(10)
                         BarText { anchors.verticalCenter: parent.verticalCenter; text: bar.pillText }
                         Glyph { anchors.verticalCenter: parent.verticalCenter; visible: bar.pillWx && text !== ""; text: root.weatherGlyph }
                         BarText { anchors.verticalCenter: parent.verticalCenter; visible: bar.pillWx; text: root.weatherText }
@@ -4383,8 +4386,8 @@ Scope {
                     idle: true
                     text: ""
                     font.family: root.iconFont
-                    font.pixelSize: 16
-                    Layout.rightMargin: 11
+                    font.pixelSize: root.sz(16)
+                    Layout.rightMargin: root.sz(11)
                     onClicked: bar.popupAt("power", null, archBtn)
                 }
                 // словарь / переводчик (Super+D)
@@ -4396,10 +4399,10 @@ Scope {
                     idlePhase: 19
                     text: String.fromCodePoint(0xF05DA)
                     font.family: root.iconFont
-                    font.pixelSize: 15
+                    font.pixelSize: root.iconSize
                     font.bold: false
                     color: bar.dictOpen ? Theme.ink("#ffffff") : root.fgColor
-                    Layout.rightMargin: 13
+                    Layout.rightMargin: root.sz(13)
                     onClicked: bar.popupAt("dict", null, dictBtn)
                 }
 
@@ -4412,7 +4415,7 @@ Scope {
                     opacity: pomoBtn_hv.hovered ? 1 : root.restOp
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: 12
+                    Layout.rightMargin: root.sz(12)
                     implicitWidth: pomoRow.implicitWidth
                     implicitHeight: pomoRow.implicitHeight
                     readonly property bool brk: root.pomoPhase === "short" || root.pomoPhase === "long"
@@ -4429,13 +4432,13 @@ Scope {
                         }
                         Item {   // время выезжает, когда таймер запущен
                             anchors.verticalCenter: parent.verticalCenter
-                            width: root.pomoOn ? pomoTime.implicitWidth + 6 : 0
+                            width: root.pomoOn ? pomoTime.implicitWidth + root.sz(6) : 0
                             height: pomoTime.implicitHeight
                             clip: true
                             Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                             BarText {
                                 id: pomoTime
-                                x: 6
+                                x: root.sz(6)
                                 text: root.pomoFmt(root.pomoSec)
                                 color: pomoBtn.brk ? root.dimColor : root.fgColor
                                 // на паузе мигает
@@ -4465,7 +4468,7 @@ Scope {
                     Layout.row: 0; Layout.column: root.lcol("screen")
                     visible: Settings.shown("left", "screen")
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: 12
+                    Layout.rightMargin: root.sz(12)
                     implicitWidth: stGlyph.implicitWidth
                     implicitHeight: stGlyph.implicitHeight
                     IconGlyph {
@@ -4489,7 +4492,7 @@ Scope {
                     Layout.row: 0; Layout.column: root.lcol("theme")
                     visible: Settings.shown("left", "theme")
                     Layout.alignment: Qt.AlignVCenter
-                    Layout.rightMargin: 12
+                    Layout.rightMargin: root.sz(12)
                     implicitWidth: themeRow.implicitWidth
                     implicitHeight: themeRow.implicitHeight
                     Row {
@@ -4656,7 +4659,8 @@ Scope {
                                             required property bool dying
                                             property real g: 0      // ширина
                                             property real r: 0      // 0 шум -> 1 значок
-                                            readonly property real fullW: 6 + aiGlyph.implicitWidth + (count > 1 ? aiCount.implicitWidth + 1 : 0)
+                                            readonly property int pad: root.sz(6)
+                                            readonly property real fullW: pad + aiGlyph.implicitWidth + (count > 1 ? aiCount.implicitWidth + 1 : 0)
                                             width: fullW * g
                                             // переезд при перестановке окон: значок едет со старого места на новое по дуге —
                                             // кто вправо, тот поверх (вверх), кто влево — понизу, как перекладывают карты
@@ -4686,7 +4690,7 @@ Scope {
                                                 onTriggered: ai.noise = root.glitchChar()
                                             }
                                             BarText {   // шум, пока значок не проявился
-                                                x: 6
+                                                x: ai.pad
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 visible: ai.r < 1
                                                 opacity: Math.min(1, ai.r * 4)
@@ -4695,29 +4699,32 @@ Scope {
                                             }
                                             Text {
                                                 id: aiGlyph
-                                                x: 6
+                                                x: ai.pad
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 visible: ai.r >= 1
                                                 text: ai.glyph
                                                 color: wr.col
                                                 font.family: root.iconFont
-                                                font.pixelSize: 15
+                                                font.pixelSize: root.iconSize
                                                 renderType: Text.NativeRendering
                                             }
                                             PixNum {   // несколько окон одного приложения: пиксельные цифры 3×5 (bar/PixNum.qml)
                                                 id: aiCount
                                                 visible: ai.count > 1 && ai.r >= 1
                                                 x: aiGlyph.x + aiGlyph.implicitWidth + 1
-                                                y: 2
+                                                y: root.sz(2)
+                                                // «пиксель» целый: 4×7 → 3×5 вдвое крупнее → 4×7 вдвое крупнее
+                                                font: root.fontSize >= 18 && root.fontSize < 24 ? "3x5" : "4x7"
+                                                px: root.fontSize >= 18 ? 2 : 1
                                                 value: ai.count
                                                 col: wr.col
                                                 opacity: 0.85
                                             }
                                             Rectangle {   // окно в фокусе: черта под значком
-                                                x: 6
+                                                x: ai.pad
                                                 anchors.bottom: parent.bottom
                                                 anchors.bottomMargin: 1
-                                                height: 1
+                                                height: root.sz(1)
                                                 color: wr.col
                                                 width: ai.focused && ai.r >= 1 ? aiGlyph.implicitWidth : 0
                                                 Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
@@ -4777,7 +4784,7 @@ Scope {
                 // активное окно: иконка и заголовок, анимация смены — Settings > Look > bar > window title
                 WinTitle {
                     Layout.row: 0; Layout.column: root.lcol("title")
-                    Layout.leftMargin: 15
+                    Layout.leftMargin: root.sz(15)
                     Layout.alignment: Qt.AlignVCenter
                     visible: Settings.shown("left", "title")
                     implicitHeight: root.barHeight - 8
@@ -4865,9 +4872,12 @@ Scope {
                     spacing: 0
                     opacity: 1 - 0.82 * marquee.p   // cava тускнеет синхронно с появлением строки
                     // брайль — только в стиле dots; в остальных строки пустые, место держит пробел той же ширины
-                    BarText { textFormat: Text.StyledText; text: root.cavaStyle === "dots" ? cavaBox.rowText(1) : cavaBox.blank; height: 11; verticalAlignment: Text.AlignBottom }
-                    BarText { textFormat: Text.StyledText; text: root.cavaStyle === "dots" ? cavaBox.rowText(0) : cavaBox.blank; height: 11; verticalAlignment: Text.AlignBottom }
+                    BarText { textFormat: Text.StyledText; font.pixelSize: cavaBox.dotFont; text: root.cavaStyle === "dots" ? cavaBox.rowText(1) : cavaBox.blank; height: cavaBox.rowH; verticalAlignment: Text.AlignBottom }
+                    BarText { textFormat: Text.StyledText; font.pixelSize: cavaBox.dotFont; text: root.cavaStyle === "dots" ? cavaBox.rowText(0) : cavaBox.blank; height: cavaBox.rowH; verticalAlignment: Text.AlignBottom }
                 }
+                // две строки — по высоте бара; брайлю нужен шрифт, у которого четыре точки влезают в строку
+                readonly property int rowH: Math.floor((root.barHeight - 6) / 2)
+                readonly property int dotFont: root.cavaStyle === "dots" ? Math.min(root.fontSize, 2 * Math.floor(rowH * 6 / 11)) : root.fontSize
                 readonly property string blank: "\u2800".repeat(Math.floor(root.cava.length / 2))
                 // ---- стили из прямоугольников: та же ширина, что у брайля; яркость — от громкости, пауза — красным ----
                 function barColor(v) {
@@ -5011,7 +5021,7 @@ Scope {
                 visible: width > 0.5
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: liveChips.left
-                anchors.rightMargin: liveChips.width > 0.5 ? 14 : 0
+                anchors.rightMargin: liveChips.width > 0.5 ? root.sz(14) : 0
                 implicitHeight: privRow.implicitHeight
                 implicitWidth: privRow.implicitWidth   // слоты сами анимируют ширину
                 clip: true
@@ -5128,14 +5138,14 @@ Scope {
                 visible: width > 0.5
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.right: privBox.left
-                anchors.rightMargin: privBox.width > 0.5 || liveChips.width > 0.5 ? 14 : 0
+                anchors.rightMargin: privBox.width > 0.5 || liveChips.width > 0.5 ? root.sz(14) : 0
                 implicitWidth: root.nextTimer ? timerRow.implicitWidth : 0
                 implicitHeight: timerRow.implicitHeight
                 clip: true
                 Behavior on implicitWidth { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
                 Row {
                     id: timerRow
-                    spacing: 6
+                    spacing: root.sz(6)
                     BarText {
                         anchors.verticalCenter: parent.verticalCenter
                         text: String.fromCodePoint(0xF051F)
@@ -5162,9 +5172,9 @@ Scope {
                 id: liveChips
                 readonly property int gap: 18
                 anchors.right: right.left
-                anchors.rightMargin: root.sep ? 24 : root.sepGap
+                anchors.rightMargin: root.sep ? root.sz(24) : root.sepGap
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: 14
+                spacing: root.sz(14)
                 // идёт запись: мигающая точка и время, клик — остановить
                 Item {
                     id: recBox
@@ -5217,7 +5227,7 @@ Scope {
                         readonly property int kind: root.gapAfter(index)    // 0 нет, 1 зазор, 2 разделитель
                         Layout.row: 0; Layout.column: 3 + 2 * index
                         visible: kind > 0
-                        implicitWidth: kind === 2 ? (root.sep ? gapSep.implicitWidth : 0) + root.sepGap : 10
+                        implicitWidth: kind === 2 ? (root.sep ? gapSep.implicitWidth : 0) + root.sepGap : root.sz(10)
                         implicitHeight: gapSep.implicitHeight
                         Layout.alignment: Qt.AlignVCenter
                         BarText { id: gapSep; x: root.sepGap / 2; visible: parent.kind === 2; text: root.sep; color: root.dimColor }
@@ -5321,8 +5331,8 @@ Scope {
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.row: 0; Layout.column: root.col("net")
                     visible: Settings.bar("net")
-                    implicitWidth: 14
-                    implicitHeight: 22
+                    implicitWidth: root.sz(14)
+                    implicitHeight: root.barHeight - 6
                     Glyph {
                         readonly property var m: root.netMain
                         readonly property int sig: root.wifiCur ? root.wifiCur.signal : 0
@@ -5330,7 +5340,7 @@ Scope {
                             : m ? (sig > 75 ? 0xF0928 : sig > 50 ? 0xF0925 : sig > 25 ? 0xF0922 : 0xF091F)
                             : root.wifiDev && !root.wifiRadio ? 0xF05AA : 0xF092E
                         anchors.centerIn: parent
-                        font.pixelSize: 14
+                        font.pixelSize: root.sz(14)
                         text: String.fromCodePoint(cp)
                         color: !m ? root.dimColor : netMouse.containsMouse ? Theme.ink("#ffffff") : root.fgColor
                         Behavior on color { ColorAnimation { duration: 200 } }
@@ -5358,8 +5368,8 @@ Scope {
                     Layout.row: 0; Layout.column: root.col("bluetooth")
                     visible: root.btAdapter !== null && Settings.bar("bluetooth")
                     // ширина постоянная: значки «вкл/выкл/подключено» разной ширины — бар не должен сдвигаться
-                    implicitWidth: 12
-                    implicitHeight: 22
+                    implicitWidth: root.sz(12)
+                    implicitHeight: root.barHeight - 6
                     property real pulse: 1
                     SequentialAnimation on pulse {
                         running: root.btAdapter !== null && root.btAdapter.discovering
@@ -5373,11 +5383,11 @@ Scope {
                         // у значков вкл/выкл/подключено разная ширина рисунка при одной ширине символа:
                         // центрируем по самому рисунку, иначе значок прыгает при переключении
                         readonly property int cp: !root.btOn ? 0xF00B2 : root.btConnected.length ? 0xF00B1 : 0xF00AF
-                        readonly property real inkW: cp === 0xF00B2 ? 11 : cp === 0xF00B1 ? 12 : 9
+                        readonly property real inkW: (cp === 0xF00B2 ? 11 : cp === 0xF00B1 ? 12 : 9) * root.fontSize / 12
                         fat: true
                         anchors.verticalCenter: parent.verticalCenter
                         x: Math.round((parent.width - inkW) / 2)
-                        font.pixelSize: 14
+                        font.pixelSize: root.sz(14)
                         opacity: btBtn.pulse
                         text: String.fromCodePoint(cp)
                         color: !root.btOn ? root.dimColor
@@ -5406,8 +5416,8 @@ Scope {
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.row: 0; Layout.column: root.col("mic")
                     visible: Settings.bar("mic")
-                    implicitWidth: 14 + micMeter.width + micLine.width + (micLine.width > 0 ? 4 : 0)
-                    implicitHeight: 22
+                    implicitWidth: micRing.width + micMeter.width + micLine.width + (micLine.width > 0 ? 4 : 0)
+                    implicitHeight: root.barHeight - 6
                     // уровень микрофона одной линией: только пока микрофон пишет кто-то ещё
                     readonly property bool live: root.priv.mic.length > 0 && !root.micMuted && Settings.fx("micLine") !== false
                     property real lvl: 0
@@ -5430,12 +5440,12 @@ Scope {
                         onRunningChanged: if (!running) { micBtn.lvl = 0; micBtn.hold = 0 }
                     }
 
-                    Item { id: micRing; width: 14; height: 22; anchors.verticalCenter: parent.verticalCenter }
+                    Item { id: micRing; width: root.sz(14); height: root.barHeight - 6; anchors.verticalCenter: parent.verticalCenter }
                     Glyph {
                         id: micGlyph
                         anchors.centerIn: micRing
                         fat: true
-                        font.pixelSize: 14
+                        font.pixelSize: root.sz(14)
                         text: String.fromCodePoint(root.micMuted ? 0xF036D : 0xF036C)
                         color: bar.keepCol(root.micMuted ? root.warnColor : micMouse.containsMouse ? Theme.ink("#ffffff") : root.fgColor, micGlyph)
                     }
@@ -5573,7 +5583,7 @@ Scope {
                     property real openP: open ? 1 : 0
                     Behavior on openP { NumberAnimation { duration: 380; easing.type: Easing.OutCubic } }
                     implicitWidth: trayRow.implicitWidth
-                    implicitHeight: 18
+                    implicitHeight: root.pic
                     visible: all.length > 0 && Settings.bar("tray")
 
                     HoverHandler { id: trayHover }
@@ -5586,8 +5596,8 @@ Scope {
                     component TrayIcon: MouseArea {
                         id: trayItem
                         required property var modelData
-                        implicitWidth: 18
-                        implicitHeight: 18
+                        implicitWidth: root.pic
+                        implicitHeight: root.pic
                         cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
                         onClicked: mouse => {
@@ -5690,13 +5700,13 @@ Scope {
                             id: drawer
                             visible: width > 0.5
                             // целые пиксели: дробная ширина двигала весь бар левее трея на полпикселя каждый кадр
-                            width: Math.round((drawerRow.implicitWidth + 6) * trayBox.openP)
-                            height: 18
+                            width: Math.round((drawerRow.implicitWidth + root.sz(6)) * trayBox.openP)
+                            height: root.pic
                             clip: true
                             Row {
                                 id: drawerRow
                                 anchors.right: parent.right
-                                spacing: 6
+                                spacing: root.sz(6)
                                 Repeater {
                                     model: ScriptModel { values: trayBox.hiddenItems }
                                     TrayIcon {
@@ -5719,8 +5729,8 @@ Scope {
                             Item {
                                 required property var modelData
                                 required property int index
-                                readonly property int lead: index > 0 || trayToggle.visible ? 6 : 0
-                                width: lead + 18; height: 18
+                                readonly property int lead: index > 0 || trayToggle.visible ? root.sz(6) : 0
+                                width: lead + root.pic; height: root.pic
                                 TrayIcon { x: parent.lead; modelData: parent.modelData }
                             }
                         }
@@ -5741,7 +5751,7 @@ Scope {
                     WeatherBarFx {
                         x: -16
                         width: Math.max(0, clockBtn.x + clockBtn.width - weatherBtn.x + 32)
-                        height: 28
+                        height: root.barHeight
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !!root.wData && Settings.fx("weatherBar") !== false
                         gain: Settings.fx("weatherBarGain")
@@ -5754,7 +5764,7 @@ Scope {
                     RowLayout {
                         id: weatherRow
                         anchors.fill: parent
-                        spacing: 6
+                        spacing: root.sz(6)
                         Glyph { id: weatherGlyphItem; text: root.weatherGlyph; visible: text !== ""; font.pixelSize: Math.round(root.iconSize * 0.87) }
                         BarText { text: root.weatherText }
                     }
@@ -5774,12 +5784,12 @@ Scope {
                     Layout.row: 0; Layout.column: root.col("clock")
                     visible: Settings.bar("clock")
                     // RowLayout не вычитает отрицательный отступ пустого notifBox из своей ширины — убираем лишние 14 px сами
-                    implicitWidth: clockRow.implicitWidth - (notifBox.w > 0 ? 0 : 14)
+                    implicitWidth: clockRow.implicitWidth - (notifBox.w > 0 ? 0 : root.sz(14))
                     implicitHeight: clockRow.implicitHeight
                     RowLayout {
                         id: clockRow
                         anchors.fill: parent
-                        spacing: 14
+                        spacing: root.sz(14)
                         BarText { text: root.en.toString(clock.date, "ddd MMM dd yyyy") }
                         Row {   // HH:mm, каждая цифра перещёлкивается отдельно
                             readonly property string hm: Qt.formatTime(clock.date, "HH:mm")
@@ -5798,16 +5808,16 @@ Scope {
                         Item {
                             id: notifBox
                             readonly property bool on: root.notifDnd || root.notifCount > 0
-                            property real w: on ? 14 + Math.ceil(notifProbe.implicitWidth) + 1 : 0
+                            property real w: on ? root.sz(14) + Math.ceil(notifProbe.implicitWidth) + 1 : 0
                             Behavior on w { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                            Layout.leftMargin: -14
+                            Layout.leftMargin: -root.sz(14)
                             Layout.preferredWidth: w
                             Layout.minimumWidth: w
                             Layout.maximumWidth: w
                             Layout.fillHeight: true
                             clip: true
                             BarText {
-                                x: 14
+                                x: root.sz(14)
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.StyledText
                                 opacity: Math.min(1, notifBox.w / 30)
@@ -5854,11 +5864,11 @@ Scope {
                     // непрочитанные: маленькая цифра сверху справа; пришло новое — коротко подпрыгивает
                     BarText {
                         id: unreadNum
-                        x: bellGlyph.implicitWidth - 3
-                        y: -3 + bump
+                        x: bellGlyph.implicitWidth - root.sz(3)
+                        y: bump - (root.fontSize === 12 ? 3 : 0)   // крупный значок почти во всю высоту бара — выше некуда
                         property real bump: 0
                         text: root.notifUnread > 99 ? "99+" : String(root.notifUnread)
-                        font.pixelSize: 11
+                        font.pixelSize: root.fontSize === 12 ? 11 : Math.max(12, 2 * Math.round(root.fontSize * 0.4))   // чётный: Terminus чёткий
                         font.bold: true
                         color: root.notifDnd ? root.dimColor : root.fgColor
                         opacity: root.notifUnread > 0 ? 1 : 0

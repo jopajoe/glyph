@@ -20,8 +20,8 @@ Item {
     property real screenW: 2560
     property string style: "roll"
     readonly property int maxW: 300
-    readonly property int iconSize: 16
-    readonly property int iconGap: 5
+    readonly property int iconSize: Math.min(Math.round(16 * fontSize / 12), fontSize + 6)   // растёт с текстом, но не выше бара
+    readonly property int iconGap: Math.round(5 * fontSize / 12)
 
     // ---- что показывать ----
     readonly property var win: ToplevelManager.activeToplevel
