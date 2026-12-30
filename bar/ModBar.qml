@@ -384,7 +384,11 @@ Scope {
     property real dndPhase: 0
     property real notifP: 1
     NumberAnimation { id: notifPAnim; target: root; property: "notifP"; from: 0; to: 1; duration: 350 }
-    onNotifCountChanged: notifPAnim.restart()
+    property int notifWas: 0
+    onNotifCountChanged: {   // само число листается (FlipNum), шум — только когда надпись появляется
+        if (!notifDnd && !notifWas !== !notifCount) notifPAnim.restart();
+        notifWas = notifCount;
+    }
     onNotifDndChanged: notifPAnim.restart()
     Timer {
         interval: 90; repeat: true
@@ -400,10 +404,9 @@ Scope {
             const g = Math.round(70 + b * 185);
             const hex = g.toString(16).padStart(2, "0");
             let ch = big ? "Z" : "z";
-            if (notifP < 1 && Fx.glitchOn && i / word.length >= notifP) ch = glitchChar();
+            if (notifP < 1 && Fx.glitchOn && i / word.length >= notifP) ch = glitchChar().replace("<", "&lt;");   // текст с разметкой
             out += "<font color=\"" + Theme.ink("#" + hex + hex + hex) + "\">" + ch + "</font>";
         }
-        if (notifCount > 0) out += "<font color=\"" + Theme.ink("#8a8a8a") + "\"> " + notifCount + "</font>";
         return out;
     }
     // ---- окна не перекрывают друг друга: новое сверху, старое съезжает под него (common/PushDown.qml) ----
@@ -5806,20 +5809,27 @@ Scope {
                             property real w: on ? root.sz(14) + Math.ceil(notifProbe.implicitWidth) + 1 : 0
                             Behavior on w { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
                             // пока место схлопывается, в нём прежняя надпись, а не «[0]»
-                            readonly property string live: !on ? "" : root.notifDnd ? root.dndText : root.scramble("[" + root.notifCount + "]", root.notifP)
-                            property string held: ""
-                            onLiveChanged: if (live !== "") held = live
+                            readonly property var live: !on ? null : { dnd: root.notifDnd, n: root.notifCount,
+                                pre: root.notifDnd ? root.dndText : root.scramble("[", root.notifP) }
+                            property var held: ({ dnd: false, n: 0, pre: "" })
+                            onLiveChanged: if (live) held = live
                             Layout.preferredWidth: w
                             Layout.minimumWidth: w
                             Layout.maximumWidth: w
                             Layout.fillHeight: true
                             clip: true
-                            BarText {
+                            Row {
                                 x: root.sz(14)
                                 anchors.verticalCenter: parent.verticalCenter
-                                textFormat: Text.StyledText
                                 opacity: Math.min(1, notifBox.w / 30)
-                                text: notifBox.held
+                                BarText { textFormat: Text.StyledText; text: notifBox.held.pre }
+                                Item { width: notifBox.held.dnd ? notifProbe.implicitWidth / notifProbe.text.length : 0; height: 1 }   // пробел после zzzz
+                                FlipNum {
+                                    font: notifProbe.font
+                                    color: notifBox.held.dnd ? root.dimColor : root.fgColor
+                                    text: notifBox.held.n > 0 ? String(notifBox.held.n) : ""
+                                }
+                                BarText { visible: !notifBox.held.dnd; text: root.scramble("]", root.notifP) }
                             }
                         }
                     }
@@ -5848,8 +5858,7 @@ Scope {
                     visible: Settings.bar("bell")
                     Layout.alignment: Qt.AlignVCenter
                     // место под цифру появляется вместе с ней
-                    implicitWidth: bellIcon.implicitWidth + (root.notifUnread > 0 ? unreadNum.implicitWidth - 1 : 0)
-                    Behavior on implicitWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+                    implicitWidth: bellIcon.implicitWidth + Math.max(0, unreadNum.implicitWidth - 1)
                     implicitHeight: bellIcon.implicitHeight
                     BellIcon {
                         id: bellIcon
@@ -5859,32 +5868,15 @@ Scope {
                         onColor: root.fgColor; offColor: root.dimColor
                         fontFamily: root.iconFont; size: root.iconSize
                     }
-                    // непрочитанные: маленькая цифра сверху справа; пришло новое — коротко подпрыгивает
-                    BarText {
+                    // непрочитанные: маленькая цифра сверху справа
+                    FlipNum {
                         id: unreadNum
                         x: bellIcon.implicitWidth - root.sz(3)
-                        y: bump - (root.fontSize === 12 ? 3 : 0)   // крупный значок почти во всю высоту бара — выше некуда
-                        property real bump: 0
-                        text: root.notifUnread > 99 ? "99+" : String(root.notifUnread)
+                        y: root.fontSize === 12 ? -3 : 0   // крупный значок почти во всю высоту бара — выше некуда
+                        text: root.notifUnread > 99 ? "99+" : root.notifUnread > 0 ? String(root.notifUnread) : ""
+                        font.family: root.fontName; font.bold: true; font.hintingPreference: Font.PreferFullHinting
                         font.pixelSize: root.fontSize === 12 ? 11 : Math.max(12, 2 * Math.round(root.fontSize * 0.4))   // чётный: Terminus чёткий
-                        font.bold: true
                         color: root.notifDnd ? root.dimColor : root.fgColor
-                        opacity: root.notifUnread > 0 ? 1 : 0
-                        Behavior on opacity { NumberAnimation { duration: 180 } }
-                        SequentialAnimation on bump {
-                            id: unreadBump
-                            running: false
-                            NumberAnimation { to: -3; duration: 90; easing.type: Easing.OutQuad }
-                            NumberAnimation { to: 0; duration: 160; easing.type: Easing.OutBounce }
-                        }
-                    }
-                    property int lastUnread: root.notifUnread
-                    Connections {
-                        target: root
-                        function onNotifUnreadChanged() {
-                            if (root.notifUnread > bellBtn.lastUnread) unreadBump.restart();
-                            bellBtn.lastUnread = root.notifUnread;
-                        }
                     }
                     // новое уведомление — колокольчик качается
                     property int lastCount: root.notifCount
