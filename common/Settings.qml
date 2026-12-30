@@ -55,10 +55,10 @@ Singleton {
             // светлая тема — своя прозрачность (белое полупрозрачное над обоями серое): плотнее
             opacityModeLight: "auto", autoMaxLight: 1, barOpacityLight: 0.9, winOpacityLight: 0.9,   // autoMax — предел авто-плотности; auto — фон плотнее, когда под ним светло (ползунки — минимум); manual — как на ползунках
             barOpacity: 0.6,   // плотность фона бара (0 — прозрачный, 1 — сплошной)
-            // оттенок фона бара: пресет или custom (hue 0..360); яркость (с 0.5 — светлый цвет, светлая тема), насыщенность
-            barTint: "none", barTintHue: 200, barTintL: 0.25, barTintLLight: 0.75, barTintSat: 0.75,
+            // оттенок фона бара: пресет или custom (hue 0..360); яркость (с 0.5 — светлый цвет, светлая тема; там по умолчанию 1: бледнее фон выходил серым), насыщенность
+            barTint: "none", barTintHue: 200, barTintL: 0.25, barTintLLight: 1, barTintSat: 0.75,
             barTintLight: "none", barTintHueLight: 200, barTintSatLight: 0.75,   // светлая тема — свой тинт
-            winTint: "none", winTintHue: 200, winTintL: 0.25, winTintLLight: 0.75, winTintSat: 0.75,
+            winTint: "none", winTintHue: 200, winTintL: 0.25, winTintLLight: 1, winTintSat: 0.75,
             winTintLight: "none", winTintHueLight: 200, winTintSatLight: 0.75,   // то же для окон; "same as bar" — как у бара
             // оттенок текста, значков и рамок (обе темы сразу): none / wallpaper / contrast (непохожий на фон бара) / пресет / custom
             textTint: "none", textTintHue: 40, textTintSat: 0.6,

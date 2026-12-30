@@ -173,7 +173,7 @@ Singleton {
                   : tintHues[t] !== undefined ? tintHues[t] : -1;
         const on = hue >= 0;
         // яркость — своя у тёмной и светлой (…TintL / …TintLLight) и всегда на стороне текущей темы
-        const pos0 = Math.max(0, Math.min(1, num("TintL", lt ? 0.75 : 0.25)));
+        const pos0 = Math.max(0, Math.min(1, num("TintL", lt ? 1 : 0.25)));
         const pos = fromWall ? pos0 : lt ? Math.max(0.5, pos0) : Math.min(0.45, pos0);
         const sp = Math.max(0, Math.min(1, num("TintSat", 0.75)));
         // по обоям — сам цвет обоев (оттенок, насыщенность, яркость); 0.5 — как на обоях (или ближайшее, что пускает тема:
