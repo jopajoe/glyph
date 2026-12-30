@@ -5783,15 +5783,15 @@ Scope {
                     Behavior on opacity { NumberAnimation { duration: 120 } }
                     Layout.row: 0; Layout.column: root.col("clock")
                     visible: Settings.bar("clock")
-                    // RowLayout не вычитает отрицательный отступ пустого notifBox из своей ширины — убираем лишние 14 px сами
-                    implicitWidth: clockRow.implicitWidth - (notifBox.w > 0 ? 0 : root.sz(14))
+                    implicitWidth: clockRow.implicitWidth
                     implicitHeight: clockRow.implicitHeight
                     RowLayout {
                         id: clockRow
                         anchors.fill: parent
-                        spacing: root.sz(14)
+                        spacing: 0   // отступы — у самих частей: с отрицательным отступом notifBox ширина прыгала на последнем кадре
                         BarText { text: root.en.toString(clock.date, "ddd MMM dd yyyy") }
                         Row {   // HH:mm, каждая цифра перещёлкивается отдельно
+                            Layout.leftMargin: root.sz(14)
                             readonly property string hm: Qt.formatTime(clock.date, "HH:mm")
                             Repeater { model: 5; FlipDigit { required property int index; ch: parent.hm[index] || ""; color: root.fgColor; fontFamily: root.fontName; fontSize: root.fontSize } }
                         }
@@ -5804,13 +5804,16 @@ Scope {
                                                 : "[" + root.notifCount + "]"
                         }
                         // контейнер плавно меняет ширину: бар съезжает влево, когда индикатор появляется,
-                        // и возвращается, когда пропадает. Отступ строки (14) входит в ширину и компенсируется leftMargin.
+                        // и возвращается, когда пропадает. Отступ (14) входит в ширину.
                         Item {
                             id: notifBox
                             readonly property bool on: root.notifDnd || root.notifCount > 0
                             property real w: on ? root.sz(14) + Math.ceil(notifProbe.implicitWidth) + 1 : 0
-                            Behavior on w { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-                            Layout.leftMargin: -root.sz(14)
+                            Behavior on w { NumberAnimation { duration: 420; easing.type: Easing.InOutCubic } }
+                            // пока место схлопывается, в нём прежняя надпись, а не «[0]»
+                            readonly property string live: !on ? "" : root.notifDnd ? root.dndText : root.scramble("[" + root.notifCount + "]", root.notifP)
+                            property string held: ""
+                            onLiveChanged: if (live !== "") held = live
                             Layout.preferredWidth: w
                             Layout.minimumWidth: w
                             Layout.maximumWidth: w
@@ -5821,7 +5824,7 @@ Scope {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.StyledText
                                 opacity: Math.min(1, notifBox.w / 30)
-                                text: root.notifDnd ? root.dndText : root.scramble("[" + root.notifCount + "]", root.notifP)
+                                text: notifBox.held
                             }
                         }
                     }
@@ -5927,6 +5930,7 @@ Scope {
         function cycle(): void { Theme.cycle(); }
         function state(): string { return Theme.mode + " light=" + Theme.light + " hour=" + Theme.hour.toFixed(2)
             + " opacity=" + (Theme.autoOpacity ? "auto" : "manual") + " autoBar=" + Theme.autoBar.toFixed(2) + " autoWin=" + Theme.autoWin.toFixed(2)
+            + Object.keys(Theme.spots).map(k => " " + k + "=" + Theme.spots[k].auto.toFixed(2)).join("")
             + " barA=" + Theme.bgBar(0.6).a.toFixed(2) + " barTint=" + Theme.barTintRgb + " winTint=" + Theme.winTintRgb; }
     }
 
