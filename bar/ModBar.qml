@@ -5837,7 +5837,7 @@ Scope {
                 }
 
                 // колокольчик уведомлений: клик — центр уведомлений.
-                // нет уведомлений — контур серым, есть — звенящий белый, «не беспокоить» — перечёркнутый
+                // вид и анимации значка — BellIcon.qml
                 Item {
                     id: bellBtn
                     HoverHandler { id: bellBtn_hv }
@@ -5848,21 +5848,21 @@ Scope {
                     visible: Settings.bar("bell")
                     Layout.alignment: Qt.AlignVCenter
                     // место под цифру появляется вместе с ней
-                    implicitWidth: bellGlyph.implicitWidth + (root.notifUnread > 0 ? unreadNum.implicitWidth - 1 : 0)
+                    implicitWidth: bellIcon.implicitWidth + (root.notifUnread > 0 ? unreadNum.implicitWidth - 1 : 0)
                     Behavior on implicitWidth { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-                    implicitHeight: bellGlyph.implicitHeight
-                    Glyph {
-                        id: bellGlyph
+                    implicitHeight: bellIcon.implicitHeight
+                    BellIcon {
+                        id: bellIcon
                         anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
-                        text: String.fromCodePoint(root.notifDnd ? 0xF009B : root.notifCount > 0 ? 0xF009E : 0xF009A)
-                        color: root.notifDnd || root.notifCount === 0 ? root.dimColor : root.fgColor
-                        transformOrigin: Item.Top   // качается от "петельки"
+                        dnd: root.notifDnd; count: root.notifCount
+                        onColor: root.fgColor; offColor: root.dimColor
+                        fontFamily: root.iconFont; size: root.iconSize
                     }
                     // непрочитанные: маленькая цифра сверху справа; пришло новое — коротко подпрыгивает
                     BarText {
                         id: unreadNum
-                        x: bellGlyph.implicitWidth - root.sz(3)
+                        x: bellIcon.implicitWidth - root.sz(3)
                         y: bump - (root.fontSize === 12 ? 3 : 0)   // крупный значок почти во всю высоту бара — выше некуда
                         property real bump: 0
                         text: root.notifUnread > 99 ? "99+" : String(root.notifUnread)
@@ -5891,17 +5891,9 @@ Scope {
                     Connections {
                         target: root
                         function onNotifCountChanged() {
-                            if (root.notifCount > bellBtn.lastCount && !root.notifDnd) bellShake.restart();
+                            if (root.notifCount > bellBtn.lastCount && !root.notifDnd) bellIcon.ring(1);
                             bellBtn.lastCount = root.notifCount;
                         }
-                    }
-                    SequentialAnimation {
-                        id: bellShake
-                        NumberAnimation { target: bellGlyph; property: "rotation"; to: 18; duration: 70; easing.type: Easing.OutQuad }
-                        NumberAnimation { target: bellGlyph; property: "rotation"; to: -15; duration: 120; easing.type: Easing.InOutQuad }
-                        NumberAnimation { target: bellGlyph; property: "rotation"; to: 10; duration: 110; easing.type: Easing.InOutQuad }
-                        NumberAnimation { target: bellGlyph; property: "rotation"; to: -6; duration: 100; easing.type: Easing.InOutQuad }
-                        NumberAnimation { target: bellGlyph; property: "rotation"; to: 0; duration: 90; easing.type: Easing.OutQuad }
                     }
                     MouseArea {
                         anchors.fill: parent
