@@ -32,6 +32,8 @@ FAST_FOR = 3.0
 CONFIRM = 0.07     # с: яркость прыгнула — тут же второй кадр: проезжающее под баром окно не считаем
 SPOT_EVERY = 0.5   # с: под открытыми окнами оболочки
 AFTER_EVENT = 0.1  # с: после смены окна
+SETTLE = 0.7       # с: окна доезжают и гаснут — замер посреди этого не последний, перемеряем
+BLOCK = 48         # px: место под раскрытым окном меряем квадратами
 
 params = {"barH": 34, "skip": None, "poke": 0, "spots": {}}
 inbuf = b""
@@ -129,6 +131,22 @@ def at(vals, *q):
     return [vals[min(len(vals) - 1, int(f * len(vals)))] for f in q]
 
 
+def blocks(img, st, keep):
+    """под раскрытым окном: [яркие, тёмные] места по квадратам. Свои текст, значки и выделенная строка в кадре
+    неотличимы от фона, когда окно почти прозрачное (белый текст принимали за яркие обои, и окно темнело само от
+    себя). Но квадрат они целиком не закрывают: в тёмной теме фон — его тёмная часть, в светлой — светлая"""
+    w, h, px = img
+    cell = {}
+    for y in range(0, h, st):
+        for x in range(0, w, st):
+            i = (y * w + x) * 3
+            v = keep((0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255)
+            if v is not None:
+                cell.setdefault((x // BLOCK, y // BLOCK), []).append(v)
+    pairs = [at(v, 0.25, 0.75) for v in cell.values() if len(v) >= 6]
+    return [at([p[0] for p in pairs], 0.9)[0], at([p[1] for p in pairs], 0.1)[0]] if len(pairs) >= 3 else None
+
+
 def bar_lum(img):
     vals = lums(img, 12, 2, params.get("skip"))
     return at(vals, 0.5)[0] if vals else None
@@ -137,7 +155,7 @@ def bar_lum(img):
 def spot_lum(spot, fresh):
     """яркие и тёмные места под окном: до отрисовки — как есть, потом — за вычетом его фона:
     на экране C = A*Lb + (1-A)*B, отсюда B. Текст и рамки окна ярче (тёмная тема) или темнее (светлая)
-    любого возможного фона — их отбрасываем"""
+    любого возможного фона — их отбрасываем; что не отбросилось — см. blocks()"""
     x, y, w, h = spot["r"]
     A, Lb = float(spot["A"]), float(spot.get("Lb") or 0)
     if not fresh and A > 0.95:
@@ -146,11 +164,12 @@ def spot_lum(spot, fresh):
     if not img:
         return None
     st = max(2, round((img[0] * img[1] / 4000) ** 0.5))
-    vals = lums(img, st, st)
-    if not fresh:
-        lo, hi = A * Lb, A * Lb + (1 - A)
-        vals = [max(0.0, min(1.0, (c - lo) / (1 - A))) for c in vals if lo - 0.02 <= c <= hi + 0.02]
-    return [round(v, 4) for v in at(vals, 0.9, 0.1)] if len(vals) >= 20 else None
+    if fresh:
+        vals = lums(img, st, st)
+        return [round(v, 4) for v in at(vals, 0.9, 0.1)] if len(vals) >= 20 else None
+    lo, hi = A * Lb, A * Lb + (1 - A)
+    out = blocks(img, min(st, BLOCK // 5), lambda c: max(0.0, min(1.0, (c - lo) / (1 - A))) if lo - 0.02 <= c <= hi + 0.02 else None)
+    return [round(v, 4) for v in out] if out else None
 
 
 def say(**out):
@@ -162,6 +181,7 @@ def main():
     buf = b""
     mon, full, dirty = None, False, True
     next_bar = next_spot = last_poll = 0.0
+    settle = 0.0       # до этого момента окна на экране ещё доезжают после смены
     ws_until = 0.0     # до этого момента едет смена воркспейса: кадры посреди неё не берём
     fast_until = 0.0
     prev, tries = None, 0
@@ -178,6 +198,8 @@ def main():
             if seen.get(k) != s["n"]:
                 seen[k] = s["n"]
                 changed.discard(k)
+                if time.monotonic() < settle:
+                    changed.add(k)   # под ним ещё едут или гаснут окна — потом перемерить
                 v = spot_lum(s, True)
                 if v:
                     got[k] = [*v, s["n"], 1]
@@ -220,7 +242,8 @@ def main():
                 v = spot_lum(s, False)
                 if v:
                     got[k] = [*v, s["n"], 2 if k in changed else 0]
-                    changed.discard(k)
+                    if now >= settle:
+                        changed.discard(k)
             if got:
                 say(spots=got)
         # ждём до следующего замера, просыпаясь на параметры от QML и события Hyprland
@@ -246,8 +269,10 @@ def main():
                     ws_wait = ws_time()
                 if name in (b"workspacev2", b"focusedmon"):
                     ws_until = now + ws_wait
+                    settle = max(settle, ws_until)
                 if name in (b"workspacev2", b"focusedmon", b"openwindow", b"closewindow", b"fullscreen", b"activewindowv2"):
-                    changed.update(spots)
+                    changed.update(params.get("spots") or {})
+                    settle = max(settle, now + SETTLE)
                     prev, fast_until = None, now + FAST_FOR
                     next_bar = max(ws_until, min(next_bar, now + AFTER_EVENT))
                     next_spot = max(ws_until, min(next_spot, now + AFTER_EVENT))
