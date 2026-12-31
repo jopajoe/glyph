@@ -2397,6 +2397,11 @@ Scope {
             }
             function menuOf(kind) { return menuList().find(m => m.menuKind === kind) || null; }
             function closeAllMenus() { for (const m of menuList()) m.hide(); }
+            // Esc закрывает всё открытое из бара, как и клик мимо. Пока открыто меню, клавиатуру держит grab (ниже):
+            // она у бара или у того меню, над которым мышь, — поэтому Esc ловят и бар, и сами меню.
+            // Ввод пароля Wi-Fi: первый Esc отменяет ввод, второй закрывает
+            function escMenus() { if (netPwActive) root.netPwFor = ""; else closeAllMenus(); }
+            Item { id: escKeys; focus: true; Keys.onEscapePressed: bar.escMenus() }
             function dropMenu(uid) {
                 for (let i = 0; i < menuModel.count; i++) {
                     if (menuModel.get(i).uid !== uid) continue;
@@ -2500,7 +2505,7 @@ Scope {
                     ev.accepted = false;   // клавишу пропускаем в поле
                 }
                 onCursorPositionChanged: { dictBlink.restart(); bar.blinkOn = true; }
-                Keys.onEscapePressed: { const m = bar.menuOf("dict"); if (m) m.hide(); }
+                Keys.onEscapePressed: bar.escMenus()
                 Keys.onTabPressed: root.dictCycleTarget()
                 Keys.onBacktabPressed: root.dictCycleSource()
                 Keys.onReturnPressed: bar.dictCopy()
@@ -2600,6 +2605,7 @@ Scope {
             }
             onDictOpenChanged: {
                 if (!dictOpen) {
+                    escKeys.forceActiveFocus();   // иначе набранное при других меню уходит в невидимое поле словаря
                     if (root.dictState === "ok") root.dictRemember(root.dictQuery);
                     return;
                 }
@@ -2643,7 +2649,7 @@ Scope {
             // пароль Wi-Fi: невидимое поле, как у словаря; в меню — точками
             readonly property bool netPwActive: netMenuOpen && root.netPwFor !== ""
             property int netPwLen: 0
-            onNetPwActiveChanged: { netPwInput.text = ""; if (netPwActive) netPwInput.forceActiveFocus(); }
+            onNetPwActiveChanged: { netPwInput.text = ""; (netPwActive ? netPwInput : escKeys).forceActiveFocus(); }
             function netPwSubmit() { const pw = netPwInput.text; netPwInput.text = ""; if (pw) root.wifiConnectPw(root.netPwFor, pw); }
             TextInput {
                 id: netPwInput
@@ -2654,7 +2660,7 @@ Scope {
                 onTextChanged: bar.netPwLen = text.length
                 Keys.onReturnPressed: bar.netPwSubmit()
                 Keys.onEnterPressed: bar.netPwSubmit()
-                Keys.onEscapePressed: root.netPwFor = ""
+                Keys.onEscapePressed: bar.escMenus()
             }
 
             GlobalShortcut { appid: "qs"; name: "dict"; onPressed: bar.popupAt("dict", null, dictBtn) }
@@ -2832,12 +2838,13 @@ Scope {
                     // клики ловит только само меню, пустое место над ним — насквозь
                     mask: Region { y: Math.round(menuPush.value); width: menuPopup.implicitWidth; height: menuH.value }
 
-                    // при наведении мыши Hyprland отдаёт клавиатуру поверхности popup, а поле словаря
-                    // живёт в окне бара — пересылаем клавиши туда, иначе ввод "умирает"
+                    // при наведении мыши Hyprland отдаёт клавиатуру поверхности popup, а поля словаря и пароля Wi-Fi
+                    // живут в окне бара — пересылаем клавиши туда, иначе ввод "умирает"
                     Item {
-                        focus: menuPopup.menuKind === "dict"
-                        enabled: menuPopup.menuKind === "dict" && menuPopup.visible
-                        Keys.forwardTo: [dictInput]
+                        focus: true
+                        enabled: menuPopup.visible
+                        Keys.forwardTo: menuPopup.menuKind === "dict" ? [dictInput] : menuPopup.menuKind === "net" && bar.netPwActive ? [netPwInput] : []
+                        Keys.onEscapePressed: bar.escMenus()
                     }
 
                     // ширина символа: меряем реально отрисованный текст, метрики шрифта врут при нативном рендере
@@ -5951,6 +5958,10 @@ Scope {
                              root.menuAreas.reduce((v, a) => Math.max(v, root.pushBelow(a, lx, lyricsWin.implicitWidth, top)), 0))
         }
         mask: Region { y: Math.round(lyrPush.value); width: lyricsWin.implicitWidth; height: lyricsWin.drawH }
+        // текст висит рядом с работой, поэтому клавиатуру берёт только под мышью: навёл — Esc закрывает
+        WlrLayershell.keyboardFocus: lyrHover.hovered && root.lyricsOpen ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+        HoverHandler { id: lyrHover }
+        Item { focus: true; Keys.onEscapePressed: root.lyricsOpen = false }
         onVisibleChanged: publishDelay.restart()
         onDrawHChanged: publishDelay.restart()
         Connections { target: lyrPush; function onTargetChanged() { publishDelay.restart(); } }

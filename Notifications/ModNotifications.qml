@@ -874,6 +874,8 @@ Scope {
 
         Item {
             id: body
+            focus: true                                       // клавиатуру центру отдаёт grab
+            Keys.onEscapePressed: root.closeCenter()
             y: centerStill.pad
             width: parent.width; height: parent.height - y
 
