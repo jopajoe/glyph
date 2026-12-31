@@ -3,6 +3,16 @@
 ASCII-style desktop shell for Hyprland, built on Quickshell: bar, launcher, dictionary,
 window overview, notifications, screenshots, screen-share picker and a settings window.
 
+![Bar and launcher, dark theme](docs/launcher-dark.webp)
+
+| | |
+|:-:|:-:|
+| ![Dictionary](docs/dictionary.webp)<br>Dictionary and translator | ![Weather](docs/weather.webp)<br>Weather |
+| ![Notification centre](docs/notifications.webp)<br>Notification centre | ![Text from the screen](docs/text.webp)<br>Text from the screen |
+| ![Light theme](docs/launcher-light.webp)<br>Light theme | ![Settings](docs/settings.webp)<br>Settings |
+
+The pictures show the real windows with made-up data.
+
 **Install (Arch), one command inside Hyprland:**
 
 ```sh
@@ -23,7 +33,7 @@ Run it without sudo. It downloads the shell, installs missing packages, adds the
 ### All dependencies in one command (Arch)
 
 ```sh
-sudo pacman -S --needed git quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder cava wtype cliphist bluez bluez-utils papirus-icon-theme python-pillow ffmpeg matugen
+sudo pacman -S --needed git quickshell hyprland xdg-desktop-portal-hyprland pipewire wireplumber libpulse networkmanager jq wl-clipboard libnotify python psmisc ttf-jetbrains-mono-nerd grim imagemagick wf-recorder tesseract tesseract-data-eng cava wtype cliphist bluez bluez-utils papirus-icon-theme python-pillow ffmpeg matugen
 ```
 
 Everything is in the official repositories, no AUR needed. You can skip this: the installer checks the packages and offers to install missing ones.
@@ -44,6 +54,7 @@ What each is for:
 | Optional | Without it you lose |
 |---|---|
 | grim, imagemagick, wf-recorder | screenshots and screen recording (Print) |
+| tesseract, tesseract-data-eng | text from the screen (Print, then T); for other languages add their packages, for example `tesseract-data-deu` |
 | cava | audio visualizer in the bar |
 | wtype, cliphist | typing symbols and clipboard history in the launcher |
 | bluez, bluez-utils | bluetooth in the bar |
@@ -100,7 +111,10 @@ Packages stay installed.
 | Super+A | all windows in a grid |
 | Super+W | tiling dwindle ↔ scrolling |
 | Super+X | hide / show the bar |
-| Print | screenshot, screen recording |
+| Print | screenshot, screen recording, text from the screen |
+
+After Print: click a window or drag an area to save it; `E` draws on it, `R` records it. `T` switches to text: the window or area
+is read (tesseract, on your computer) and the text is copied; with Shift it also opens in the translator.
 
 Type `/` in the launcher for the list of prefixes.
 The "Keybinds" app (Super+R → keybinds) lists all your Hyprland keybinds and what each one does, with a filter
