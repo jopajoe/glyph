@@ -21,7 +21,6 @@ Scope {
     readonly property int fontSize: 16
     readonly property int hideAfter: 1300           // мс до скрытия после последнего изменения
     readonly property color fgColor: Theme.ink("#e6e6e6")
-    readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property color warnColor: "#ff7a7a"
     readonly property color overColor: "#ffb347"
     readonly property int cells: 24                 // ширина шкалы в символах (по 2 столбика точек)
@@ -151,7 +150,7 @@ Scope {
     // число докручивается к текущему значению
     property real shownVol: volume
     Behavior on shownVol { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
-    // MUTE / число перепроявляются из шума при переключении
+    // VOL / MUTE перепроявляется из шума при переключении; число при этом не меняется никак
     property real muteP: 1
     NumberAnimation { id: muteFx; target: root; property: "muteP"; from: 0; to: 1; duration: 320 }
 
@@ -351,9 +350,8 @@ Scope {
                     horizontalAlignment: Text.AlignRight
                     verticalAlignment: Text.AlignVCenter
                     text: root.bumpK > 0.5 ? (root.bumpDir > 0 ? "MAX" : "MIN")
-                                           : root.scramble(Math.round(root.shownVol * 100) + "%", Math.min(win.progress(1), root.muteP))
-                    color: root.bumpK > 0.05 ? root.bumpColor : root.muted ? root.dimColor
-                                      : (root.volume > 1 ? root.overColor : root.fgColor)
+                                           : root.scramble(Math.round(root.shownVol * 100) + "%", win.progress(1))
+                    color: root.bumpK > 0.05 ? root.bumpColor : root.volume > 1 ? root.overColor : root.fgColor
                     Behavior on color { ColorAnimation { duration: 200 } }
                 }
             }
