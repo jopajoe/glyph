@@ -239,12 +239,18 @@ Scope {
         id: win
         screen: Quickshell.screens[0]
         anchors { top: true; right: true }
-        margins { top: root.topMargin; right: 10 }
+        margins { top: root.topMargin - winStill.pad; right: 10 }
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-notifications"
         color: "transparent"
-        visible: root.list.length > 0 && !root.centerOpen
+        // высота поверхности постоянная: новая карточка не сплющивает остальные (common/StillSize.qml)
+        StillSize {
+            id: winStill
+            on: root.list.length > 0 && !root.centerOpen
+            need: win.fullH; max: root.maxShown * ((root.maxBody + 4) * win.lh + 8)
+        }
+        visible: winStill.mapped
         // тема (common/Theme.qml): светлая / переход — шейдер на всё окно
         Component { id: winFx; ThemeFx { spot: winSpot; itemX: win.screen.width - win.width - 10; screenW: win.screen.width } }
         Binding { target: win.contentItem.layer; property: "effect"; value: winFx }
@@ -258,9 +264,7 @@ Scope {
         }
         readonly property color bgColor: Theme.bg(0.6, winSpot)   // в светлой теме плотнее, шейдер делает белым
         implicitWidth: Math.ceil(root.cols * cw) + 2
-        // карточка сворачивается анимацией — окно ужимаем один раз в конце, без ресайза на каждом кадре
-        HeldSize { id: winH; target: Math.max(1, stack.implicitHeight) }
-        implicitHeight: winH.value
+        implicitHeight: winStill.height
         mask: Region { item: stack }
         // итоговая высота стопки — без анимации появления/схлопывания карточек
         readonly property real fullH: {
@@ -276,6 +280,7 @@ Scope {
 
         Column {
             id: stack
+            y: winStill.pad
             width: parent.width
             spacing: 0
 
@@ -654,7 +659,7 @@ Scope {
         id: center
         screen: Quickshell.screens[0]
         anchors { top: true; right: true }
-        margins { top: root.topMargin; right: 10 }
+        margins { top: root.topMargin - centerStill.pad; right: 10 }
         exclusionMode: ExclusionMode.Ignore
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.namespace: "qs-notifications"
@@ -665,7 +670,7 @@ Scope {
         Binding { target: center.contentItem.layer; property: "enabled"; value: Theme.fxActive && center.visible }
         // видимость держим сами: иначе в момент закрытия окно на кадр пропадает до старта анимации
         property bool mapped: false
-        visible: mapped
+        visible: centerStill.mapped
         SpotDens {
             id: centerSpot
             key: "center"; screen: center.screen
@@ -677,11 +682,11 @@ Scope {
         readonly property real fullH: frameRows * lh
         // рамку ведёт содержимое: пока строки раздвигаются или сжимаются (flow), она идёт вместе с ними
         readonly property real frameH: Math.min((headRows + maxRows + 1) * lh, (headRows + 1) * lh + flow.contentH)
-        // поверхность окна растёт сразу, ужимается один раз в конце анимации
-        HeldSize { id: centerH; target: Math.max(center.fullH, center.frameH) }
-        implicitHeight: centerH.value
-        // рисуем по реальному окну: поверхность может на кадр отстать от цели — рамка не вылезает за окно
-        readonly property real drawH: Math.max(0, Math.min(frameH, height))
+        // поверхность — сразу под максимум: раскрыли группу или пришло новое — растёт только рамка (common/StillSize.qml)
+        StillSize { id: centerStill; on: center.mapped; need: center.fullH; max: (center.headRows + center.maxRows + 1) * center.lh }
+        implicitHeight: centerStill.height
+        mask: Region { y: centerStill.pad; width: center.width; height: center.drawH }
+        readonly property real drawH: Math.max(0, Math.min(frameH, height - centerStill.pad))
 
         // ---- clear all: строки уходят в шум волной сверху вниз, потом пустой список проявляется ----
         property real clearOut: 0
@@ -760,10 +765,10 @@ Scope {
         }
         // раскрыть / свернуть; own — уведомление "e<номер>" или группа "g:<приложение>"
         function toggle(own) {
-            flow.foldAlign = 0;
+            flow.foldAlign = 0; flow.foldLast = own.startsWith("g:") && !openGroups[own];
             if (own.startsWith("g:")) openGroups = Object.assign({}, openGroups, { [own]: !openGroups[own] });
             else expanded = Object.assign({}, expanded, { [own.slice(1)]: !expanded[own.slice(1)] });
-            flow.foldAlign = 0.5;
+            flow.foldAlign = 0.5; flow.foldLast = false;
             // раскрытое не должно уйти за край: подкручиваем, но начало держим на виду
             const a = rows.findIndex(x => x.own === own);
             if (a < 0) return;
@@ -869,7 +874,8 @@ Scope {
 
         Item {
             id: body
-            anchors.fill: parent
+            y: centerStill.pad
+            width: parent.width; height: parent.height - y
 
             Rectangle {   // фон: разворачивается со строками, потом ужимается до линии
                 x: (frame.x0 - 0.5) * center.morph

@@ -14,6 +14,7 @@ QtObject {
     property bool still: false        // окно закрыто: меняем сразу, без анимации
     property bool blank: false        // «clear all»: строки уже растворились — просто сжать пустое место
     property real foldAlign: 0.5      // куда сжимается убранное: 0 — к верху, 0.5 — к середине, 1 — к низу
+    property bool foldLast: false     // убранное — под новыми строками, а не над ними (раскрытие — зеркально закрытию)
     property int scroll: 0            // прокрутка: всё, что меняется выше неё, меняется сразу и сдвигает прокрутку (shift)
     signal shift(real d)
     signal settled()                  // шторка доиграла
@@ -130,6 +131,7 @@ QtObject {
                     else r.at = place;
                     next.push(r);
                 }
+                if (foldLast && !taken.length) for (const [, r] of shut) r.at = b1;
                 let i = b0;
                 for (const [f, t] of taken.concat([[b1, b1]])) {
                     if (f > i) { const c = make(true, b.slice(i, f), (f - i) * lh, i); next.push(c); fresh.push([c, true]); }
