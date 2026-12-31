@@ -26,6 +26,8 @@ DEPS=(
   "opt|cmd:grim|grim|screenshots, auto opacity"
   "opt|cmd:magick|imagemagick|screenshots"
   "opt|cmd:wf-recorder|wf-recorder|screen recording"
+  "opt|cmd:tesseract|tesseract|text from the screen"
+  "opt|path:/usr/share/tessdata/eng.traineddata,/usr/share/tesseract-ocr/5/tessdata/eng.traineddata,/usr/share/tesseract/tessdata/eng.traineddata|tesseract-data-eng|text from the screen"
   "opt|cmd:cava|cava|audio visualizer"
   "opt|cmd:wtype|wtype|emoji typing"
   "opt|cmd:cliphist|cliphist|clipboard history"

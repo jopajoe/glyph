@@ -7,6 +7,8 @@
 //   Enter / Space — снять текущую рамку, F — весь экран, Esc / ПКМ — отмена
 //   E (или Shift при отпускании выделения) — режим рисования: 1 карандаш, 2 прямоугольник, 3 стрелка,
 //   C цвет, U / Ctrl+Z отмена штриха, Enter сохранить
+//   T — режим текста: клик по окну или область — распознанный текст в буфер обмена (ocr.py, tesseract),
+//   с Shift — ещё и открыть его в переводчике; T ещё раз — обратно к снимкам
 // Результат: ~/Pictures/Screenshots/Screenshot_<дата>.png + буфер обмена + уведомление.
 // Запись (wf-recorder): R — записать рамку (или экран), Shift+R — со звуком системы.
 //   Остановка: Print ещё раз, клик по ● REC в баре или qs ipc call screenshot stopRec.
@@ -257,6 +259,47 @@ Scope {
     }
     Timer { id: flashDone2; interval: 260; onTriggered: shell.finish() }
 
+    // 4) текст с куска снимка: пока tesseract читает, рамка стоит, по ней бежит строка
+    property bool reading: false
+    property bool ocrTranslate: false
+    property string ocrMiss: ""        // «ничего не нашли» — на секунду вместо размера
+    Timer { id: missTimer; interval: 1400; onTriggered: root.ocrMiss = "" }
+    function readText(gx, gy, w, h, translate) {
+        if (busy || reading || w < 4 || h < 4) return;
+        ocrMiss = "";
+        ocrTranslate = translate;
+        ocrProc.command = ["python3", "-I", Quickshell.shellDir + "/screenshot/ocr.py", fullPath,
+                           Math.round(w) + "x" + Math.round(h) + "+" + Math.round(gx) + "+" + Math.round(gy)];
+        reading = true;
+        ocrProc.running = true;
+    }
+    // $1 — текст, $2 — папка оболочки (пусто — не переводить). Словарь при открытии сам берёт выделенный текст (primary)
+    readonly property string textScript:
+        "printf %s \"$1\" | wl-copy; "
+        + "if [ -n \"$2\" ]; then printf %s \"$1\" | tr '\\n' ' ' | wl-copy -p; exec qs -p \"$2\" ipc call bar dict; fi; "
+        + "notify-send -a Screenshot -- 'Text copied' \"$(printf %s \"$1\" | head -c 400 | iconv -c -t utf-8 | sed 's/&/\\&amp;/g; s/</\\&lt;/g')\""
+    Process {
+        id: ocrProc
+        property int code: -1              // выход и конец вывода приходят в любом порядке
+        property bool ended: false
+        onStarted: { code = -1; ended = false; }
+        stdout: StdioCollector { id: ocrOut; onStreamFinished: { ocrProc.ended = true; ocrProc.finish(); } }
+        onExited: c => { code = c; finish(); }
+        function finish() {
+            if (code < 0 || !ended || !root.reading) return;
+            root.reading = false;
+            const t = ocrOut.text.trim();
+            if (code === 0 && t) {
+                Quickshell.execDetached(["sh", "-c", root.textScript, "sh", t, root.ocrTranslate ? Quickshell.shellDir : ""]);
+                shell.finish();
+            } else if (code === 2) {
+                Quickshell.execDetached(["notify-send", "-a", "Screenshot", "Can't read text",
+                    "tesseract is not installed: sudo pacman -S tesseract tesseract-data-eng (and tesseract-data-… for other languages)"]);
+                shell.finish();
+            } else { root.ocrMiss = "no text here"; missTimer.restart(); }
+        }
+    }
+
     component Label: Text {
         color: root.fgColor
         font.family: root.fontName
@@ -346,8 +389,10 @@ Scope {
                 function onClientsChanged() { win.initHover(); }
             }
 
-            function shoot() {
+            property bool texting: false                 // режим текста: рамка читается, а не снимается
+            function shoot(translate) {
                 if (!hasSel) return;
+                if (texting) { root.readText(sx + ox, sy + oy, sw, sh, !!translate); return; }
                 if (editing) root.captureItem(shot);
                 else root.capture(sx + ox, sy + oy, sw, sh);
             }
@@ -436,7 +481,7 @@ Scope {
             // перекрестие за курсором
             Item {
                 anchors.fill: parent
-                visible: win.mx >= 0 && !win.dragging && !root.busy && !win.editing
+                visible: win.mx >= 0 && !win.dragging && !root.busy && !win.editing && !root.reading
                 opacity: 0.35 * win.intro
                 Rectangle { x: win.mx; y: 0; width: 1; height: parent.height; color: root.fgColor }
                 Rectangle { x: 0; y: win.my; width: parent.width; height: 1; color: root.fgColor }
@@ -481,9 +526,10 @@ Scope {
                 layer.enabled: Theme.fxActive
                 layer.effect: ThemeFx { bgKind: ""; itemX: tag.x; screenW: win.width }
                 visible: sel.visible
-                property string full: (win.selName ? win.selName + "  " : "") + Math.round(sel.width) + " x " + Math.round(sel.height)
+                property string full: root.ocrMiss || (root.reading ? "reading" + ".".repeat(scan.dots)
+                    : (win.texting ? "text  " : "") + (win.selName ? win.selName + "  " : "") + Math.round(sel.width) + " x " + Math.round(sel.height))
                 property real p: 1
-                onFullChanged: if (!win.dragging) tagAnim.restart()
+                onFullChanged: if (!win.dragging && !root.reading) tagAnim.restart()
                 NumberAnimation { id: tagAnim; target: tag; property: "p"; from: 0; to: 1; duration: 260 }
                 width: tagText.implicitWidth + 12
                 height: tagText.implicitHeight + 6
@@ -498,6 +544,29 @@ Scope {
                     id: tagText
                     anchors.centerIn: parent
                     text: "[ " + root.scramble(tag.full, tag.p) + " ]"
+                }
+            }
+
+            // чтение текста: по рамке сверху вниз ходит строка символов
+            Item {
+                id: scan
+                x: sel.x; y: sel.y; width: sel.width; height: sel.height
+                visible: root.reading
+                clip: true
+                property int dots: 1
+                property int tick: 0
+                property real pos: 0
+                Timer { running: scan.visible; repeat: true; interval: 60; onTriggered: { scan.tick++; scan.dots = 1 + Math.floor(scan.tick / 5) % 3; } }
+                SequentialAnimation on pos {
+                    running: scan.visible; loops: Animation.Infinite
+                    NumberAnimation { from: 0; to: 1; duration: 700; easing.type: Easing.InOutSine }
+                    NumberAnimation { from: 1; to: 0; duration: 700; easing.type: Easing.InOutSine }
+                }
+                Rectangle { width: parent.width; y: scanLine.y; height: scanLine.height; color: "#b3000000" }
+                Label {
+                    id: scanLine
+                    y: Math.round(scan.pos * Math.max(0, scan.height - height))
+                    text: { scan.tick; let o = ""; const n = Math.ceil(scan.width / 6) + 1; for (let i = 0; i < n; i++) o += root.glitch[Math.floor(Math.random() * root.glitch.length)]; return o; }
                 }
             }
 
@@ -601,7 +670,9 @@ Scope {
                     anchors.centerIn: parent
                     text: win.editing
                         ? "draw inside the frame   enter: save   u: undo   esc: cancel"
-                        : "click: window   drag: area   enter: shoot   e / shift+drag: draw   f: screen   r: record   shift+r: + sound   esc: cancel"
+                        : win.texting
+                        ? "copy text   click: window   drag: area   + shift: open in the translator   t: back to screenshots   esc: cancel"
+                        : "click: window   drag: area   enter: shoot   e / shift+drag: draw   t: text   f: screen   r: record   shift+r: + sound   esc: cancel"
                     color: root.dimColor
                 }
             }
@@ -622,7 +693,7 @@ Scope {
             MouseArea {
                 anchors.fill: parent
                 hoverEnabled: true
-                enabled: !root.busy
+                enabled: !root.busy && !root.reading
                 cursorShape: Qt.CrossCursor
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 property bool moved: false
@@ -660,7 +731,8 @@ Scope {
                         return;
                     }
                     win.dragging = false;
-                    if (mouse.modifiers & Qt.ShiftModifier) win.enterEdit();   // Shift: в режим рисования
+                    if (win.texting) win.shoot(mouse.modifiers & Qt.ShiftModifier);   // Shift: сразу в переводчик
+                    else if (mouse.modifiers & Qt.ShiftModifier) win.enterEdit();     // Shift: в режим рисования
                     else win.shoot();   // и окно по клику, и область после перетаскивания
                 }
             }
@@ -670,8 +742,9 @@ Scope {
                 focus: true
                 Keys.onPressed: ev => {
                     if (ev.key === Qt.Key_Escape) shell.finish();
+                    else if (root.reading) return;
                     else if (ev.key === Qt.Key_Return || ev.key === Qt.Key_Enter || ev.key === Qt.Key_Space) {
-                        if (win.hasSel) win.shoot(); else win.shootScreen();
+                        if (win.hasSel) win.shoot(ev.modifiers & Qt.ShiftModifier); else if (!win.texting) win.shootScreen();
                     }
                     else if (win.editing) {
                         if (ev.key === Qt.Key_1) win.tool = "pen";
@@ -680,6 +753,8 @@ Scope {
                         else if (root.keyIs(ev, "C")) win.colorIdx = (win.colorIdx + 1) % win.palette.length;
                         else if (root.keyIs(ev, "U") || (root.keyIs(ev, "Z") && (ev.modifiers & Qt.ControlModifier))) win.undo();
                     }
+                    else if (root.keyIs(ev, "T")) win.texting = !win.texting;
+                    else if (win.texting) return;
                     else if (root.keyIs(ev, "E")) win.enterEdit();
                     else if (root.keyIs(ev, "F")) win.shootScreen();
                     else if (root.keyIs(ev, "R")) {   // запись рамки (нет рамки — весь экран), Shift — со звуком
