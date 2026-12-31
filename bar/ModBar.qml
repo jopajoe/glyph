@@ -2766,6 +2766,9 @@ Scope {
                         if (m) {
                             const x = Number(m[1]) - bar.screen.x, y = Number(m[2]) - bar.screen.y;
                             if (y >= 0 && y < bar.height) keep = true;                                   // клик по бару
+                            // курсор над самим меню — grab сняла не мышь: Hyprland сбрасывает его, когда бар берёт клавиатуру (пароль Wi-Fi)
+                            if (bar.menuList().some(q => q.visible && !q.closing && x >= q.anchor.rect.x && x < q.anchor.rect.x + q.implicitWidth
+                                                         && y >= q.anchor.rect.y + q.pushY && y < q.anchor.rect.y + q.pushY + q.contentH)) keep = true;
                             if (a && x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h) keep = true;   // по уведомлениям
                         }
                         if (keep) {
