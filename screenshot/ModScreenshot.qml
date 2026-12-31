@@ -259,7 +259,7 @@ Scope {
     }
     Timer { id: flashDone2; interval: 260; onTriggered: shell.finish() }
 
-    // 4) текст с куска снимка: пока tesseract читает, рамка стоит, по ней бежит строка
+    // 4) текст с куска снимка: пока tesseract читает, рамка стоит, по ней ходит линия
     property bool reading: false
     property bool ocrTranslate: false
     property string ocrMiss: ""        // «ничего не нашли» — на секунду вместо размера
@@ -547,26 +547,25 @@ Scope {
                 }
             }
 
-            // чтение текста: по рамке сверху вниз ходит строка символов
+            // чтение текста: по рамке вверх-вниз ходит белая линия (с тенью по краям — чтобы было видно и на белом)
             Item {
                 id: scan
                 x: sel.x; y: sel.y; width: sel.width; height: sel.height
                 visible: root.reading
                 clip: true
                 property int dots: 1
-                property int tick: 0
                 property real pos: 0
-                Timer { running: scan.visible; repeat: true; interval: 60; onTriggered: { scan.tick++; scan.dots = 1 + Math.floor(scan.tick / 5) % 3; } }
+                Timer { running: scan.visible; repeat: true; interval: 300; onTriggered: scan.dots = 1 + scan.dots % 3 }
                 SequentialAnimation on pos {
                     running: scan.visible; loops: Animation.Infinite
                     NumberAnimation { from: 0; to: 1; duration: 700; easing.type: Easing.InOutSine }
                     NumberAnimation { from: 1; to: 0; duration: 700; easing.type: Easing.InOutSine }
                 }
-                Rectangle { width: parent.width; y: scanLine.y; height: scanLine.height; color: "#b3000000" }
-                Label {
-                    id: scanLine
+                Rectangle {
                     y: Math.round(scan.pos * Math.max(0, scan.height - height))
-                    text: { scan.tick; let o = ""; const n = Math.ceil(scan.width / 6) + 1; for (let i = 0; i < n; i++) o += root.glitch[Math.floor(Math.random() * root.glitch.length)]; return o; }
+                    width: parent.width; height: 4
+                    color: "#59000000"
+                    Rectangle { y: 1; width: parent.width; height: 2; color: "#ffffff" }
                 }
             }
 
