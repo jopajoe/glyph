@@ -53,6 +53,7 @@ Scope {
     // меню, у которых после развёртки ASCII-рамка превращается в белую линию (пусто = выключено)
     // трей: эти значки видны всегда (id или его часть, без учёта регистра), остальные — в выдвижном ящике
     readonly property var trayPinned: ["telegram", "vesktop"]
+    readonly property var picKinds: ["audio", "weather"]   // окна-картинки (bar/PicMenu.qml), остальные меню — строками
     readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "sleep", "privacy"]
     readonly property real cavaHeadroom: Math.max(0.2, Math.min(1, Number(Settings.get("cava", "height")) || 0.95))
 
@@ -794,7 +795,6 @@ Scope {
     // проверка фона погоды: qs ipc call bar weatherFx <код WMO> <1 день|0 ночь>; -1 — настоящая погода
     property int wFxCode: -1
     property bool wFxDay: true
-    property string wFxSnap: ""
 
     // у XMLHttpRequest в QML нет timeout: через ms обрываем сами, обработчик получит DONE со статусом 0
     function xhrLimit(x, ms) {
@@ -861,7 +861,7 @@ Scope {
         const go = loc => getJson("https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon
             + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"
             + "&hourly=temperature_2m,weather_code,precipitation_probability"
-            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
+            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
             + "&timezone=auto&forecast_days=7",
             d => { root.wData = d; root.wError = false; root.wStage = ""; },
             () => { root.wError = true; root.wStage = "forecast"; });
@@ -2397,6 +2397,37 @@ Scope {
             }
             function menuOf(kind) { return menuList().find(m => m.menuKind === kind) || null; }
             function closeAllMenus() { for (const m of menuList()) m.hide(); }
+
+            // ---- окна-картинки (bar/PicMenu.qml) ----
+            function menuLeft(x, w) { return Math.max(4, Math.min(x - 8, bar.width - w - 6)); }
+            readonly property var picBtns: ({ audio: volText, weather: weatherBtn })
+            function picBtnW(k) { const b = picBtns[k]; return b && b.visible ? b.width + 16 : 60; }
+            function openPic() { return menuList().find(m => m.pic && m.visible && !m.closing) || null; }
+            // поверхность окна: от самого левого места, куда оно может переехать, до самого правого
+            function picSpan(x, w) {
+                let a = menuLeft(x, w), b = a + w;
+                for (const k in picBtns) {
+                    const q = picBtns[k]; if (!q || !q.visible) continue;
+                    const l = menuLeft(q.mapToItem(null, 0, 0).x, w);
+                    a = Math.min(a, l); b = Math.max(b, l + w);
+                }
+                return [Math.round(a), Math.ceil(b - a)];
+            }
+            // окно открыто, мышь пришла на соседнюю кнопку и задержалась — окно едет к ней
+            property real picSwitched: 0
+            property string picHot: volText_hv.hovered ? "audio" : weatherBtn_hv.hovered ? "weather" : ""
+            onPicHotChanged: picHotT.restart()
+            Timer {
+                id: picHotT
+                interval: 130
+                onTriggered: {
+                    const m = bar.picHot ? bar.openPic() : null, q = bar.picBtns[bar.picHot];
+                    if (!m || m.menuKind === bar.picHot || !q) return;
+                    bar.picSwitched = Date.now();
+                    if (bar.picHot === "weather" && !root.wData) root.fetchWeather();
+                    m.slideTo(bar.picHot, q.mapToItem(null, 0, 0).x);
+                }
+            }
             // Esc закрывает всё открытое из бара, как и клик мимо. Пока открыто меню, клавиатуру держит grab (ниже):
             // она у бара или у того меню, над которым мышь, — поэтому Esc ловят и бар, и сами меню.
             // Ввод пароля Wi-Fi: первый Esc отменяет ввод, второй закрывает
@@ -2412,8 +2443,12 @@ Scope {
             }
             // открыть меню; повторный вызов для того же меню — закрыть только его, остальные не трогаем
             function openPopup(kind, item, x) {
-                // audio и mixer — одно окно, переключаются на месте
-                const fam = k => (k === "audio" || k === "mixer") ? "audio" : k === "sleep" ? "power" : k;
+                if (kind === "mixer") kind = "audio";   // приложения теперь в том же окне, что и громкость
+                const fam = k => k === "sleep" ? "power" : k;
+                // открыто другое окно-картинка — оно переезжает сюда и меняет содержимое
+                const pc = root.picKinds.includes(kind) ? openPic() : null;
+                if (pc && pc.menuKind !== kind) { if (kind === "weather" && !root.wData) root.fetchWeather(); pc.slideTo(kind, x); return; }
+                if (pc && Date.now() - picSwitched < 500) return;   // только что переехало от наведения — щелчок не закрывает
                 const ex = menuList().find(m => fam(m.menuKind) === fam(kind)) || null;
                 if (ex && ex.visible && !ex.closing && ex.menuKind !== kind) { ex.switchKind(kind); return; }
                 if (ex && ex.visible && !ex.closing && (kind !== "tray" || menuTray === item)) { ex.hide(); return; }
@@ -2455,7 +2490,7 @@ Scope {
                 const top0 = bar.height + root.popupGap;
                 const placed = [];
                 for (const m of vis.slice().sort((a, b) => b.order - a.order)) {
-                    const x = m.anchor.rect.x, w = m.implicitWidth;
+                    const x = m.boxX, w = m.boxW;
                     let push = root.pushBelow(root.notifArea, x, w, top0);
                     for (const a of placed) push = Math.max(push, root.pushBelow(a, x, w, top0));
                     m.pushY = push;
@@ -2675,7 +2710,7 @@ Scope {
                 function foldTest(on: bool): void { bar.foldTest = on; }
                 // открыть, не переключая: если уже открыто — ничего не делать
                 function reveal(kind: string): void { const m = bar.menuOf(kind); if (!m || !m.visible || m.closing) bar.openPopup(kind, null, bar.width - 420); }
-                function mixer(): void { bar.openPopup("mixer", null, bar.width - 420); }
+                function mixer(): void { bar.openPopup("audio", null, bar.width - 420); }
                 // что распознано: сырое из MPRIS -> разбор -> подтверждено источником
                 function trackInfo(): string {
                     const p = root.player;
@@ -2697,7 +2732,6 @@ Scope {
         function lyricsTrState(): string { return root.lyricsTrLang + " " + root.lyricsTrState + " " + root.lyricsTr.filter(x => x).length + "/" + root.lyrics.length; }
                 function trayDrawer(): void { trayBox.open = !trayBox.open; }
                 function weatherFx(code: int, day: int): void { root.wFxCode = code; root.wFxDay = day !== 0; }
-                function weatherFxSnap(path: string): void { root.wFxSnap = ""; root.wFxSnap = path; }
                 function dict(): void { bar.popupAt("dict", null, dictBtn); }
                 function pomo(): void { root.pomoToggle(); }
                 function pomoMenu(): void { bar.popupAt("pomo", null, pomoBtn); }
@@ -2767,7 +2801,7 @@ Scope {
                             const x = Number(m[1]) - bar.screen.x, y = Number(m[2]) - bar.screen.y;
                             if (y >= 0 && y < bar.height) keep = true;                                   // клик по бару
                             // курсор над самим меню — grab сняла не мышь: Hyprland сбрасывает его, когда бар берёт клавиатуру (пароль Wi-Fi)
-                            if (bar.menuList().some(q => q.visible && !q.closing && x >= q.anchor.rect.x && x < q.anchor.rect.x + q.implicitWidth
+                            if (bar.menuList().some(q => q.visible && !q.closing && x >= q.boxX && x < q.boxX + q.boxW
                                                          && y >= q.anchor.rect.y + q.pushY && y < q.anchor.rect.y + q.pushY + q.contentH)) keep = true;
                             if (a && x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h) keep = true;   // по уведомлениям
                         }
@@ -2796,6 +2830,18 @@ Scope {
                     property real menuX: model.x
                     property int calOffset: 0                  // смещение месяца в календаре
                     property string armed: ""                  // опасный пункт меню питания, ждущий подтверждения
+                    // окно-картинка (bar/PicMenu.qml): звук, погода. Поверхность сразу занимает место под все кнопки
+                    // таких окон (span), а едет внутри неё только рисунок
+                    readonly property bool pic: root.picKinds.includes(menuKind)
+                    property var span: [0, 340]                // левый край и ширина поверхности
+                    readonly property real boxW: pic ? picBox.fullW : Math.ceil(cols * cw)
+                    readonly property real boxX: bar.menuLeft(menuX, boxW)      // где окно встанет (в координатах бара)
+                    property real slideX: boxX
+                    Behavior on slideX { enabled: menuPopup.pic && menuPopup.visible && menuPopup.picP >= 1 && !menuPopup.closing
+                                         NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
+                    property real picP: 0                      // раскрытие картинки
+                    NumberAnimation { id: picShow; target: menuPopup; property: "picP"; from: 0; to: 1; duration: Fx.revealMs }
+                    function slideTo(k, x) { menuX = x; menuKind = k; armed = ""; }
                     property real pushY: 0                     // насколько съехать вниз (считает bar.layoutMenus)
                     readonly property bool closing: closeAnim.running
                     visible: false
@@ -2805,6 +2851,7 @@ Scope {
                         closeAnim.stop();
                         if (menuKind === "calendar") calOffset = 0;
                         armed = "";
+                        if (pic) span = bar.picSpan(menuX, boxW);
                         visible = true;
                         play();
                         bar.menusChanged();
@@ -2822,7 +2869,7 @@ Scope {
                         id: menuSpot
                         key: "menu" + menuPopup.uid; screen: bar.screen
                         on: menuPopup.visible && !menuPopup.closing
-                        rect: [menuPopup.anchor.rect.x, menuPopup.anchor.rect.y + menuPopup.pushY, menuPopup.implicitWidth, menuPopup.contentH]
+                        rect: [menuPopup.boxX, menuPopup.anchor.rect.y + menuPopup.pushY, menuPopup.boxW, menuPopup.contentH]
                     }
                     readonly property color bgColor: Theme.bg(0.6, menuSpot)
                     Component { id: menuFx; ThemeFx { spot: menuSpot; itemX: menuPopup.anchor.rect.x; screenW: bar.width } }
@@ -2830,7 +2877,7 @@ Scope {
                     // слой включаем только у показанного меню: на ещё не показанном окне эффект ломает первый показ
                     Binding { target: menuPopup.contentItem.layer; property: "enabled"; value: Theme.fxActive && menuPopup.visible && menuPopup.width > 0 }
                     anchor.window: bar
-                    anchor.rect.x: Math.max(4, Math.min(menuPopup.menuX - 8, bar.width - implicitWidth - 6))
+                    anchor.rect.x: pic ? span[0] : boxX
                     anchor.rect.y: bar.height + root.popupGap
                     // уведомление или более новое меню над этим — плавно съезжаем под них
                     PushDown {
@@ -2839,7 +2886,7 @@ Scope {
                         target: menuPopup.pushY
                     }
                     // клики ловит только само меню, пустое место над ним — насквозь
-                    mask: Region { y: Math.round(menuPush.value); width: menuPopup.implicitWidth; height: menuH.value }
+                    mask: Region { x: menuPopup.pic ? Math.round(picBox.x) : 0; y: Math.round(menuPush.value); width: menuPopup.boxW; height: menuH.value }
 
                     // при наведении мыши Hyprland отдаёт клавиатуру поверхности popup, а поля словаря и пароля Wi-Fi
                     // живут в окне бара — пересылаем клавиши туда, иначе ввод "умирает"
@@ -2871,10 +2918,7 @@ Scope {
                         case "tray":
                             return (bar.menuStack.length ? clean(bar.menuStack[bar.menuStack.length - 1].text)
                                     : (bar.menuTray ? (bar.menuTray.title || bar.menuTray.id) : "")).toUpperCase();
-                        case "audio": return "AUDIO";
-                        case "mixer": return "MIXER";
                         case "calendar": return "CALENDAR";
-                        case "weather": return root.wLoc && root.wLoc.city ? root.wLoc.city.toUpperCase() : "WEATHER";
                         case "cpu": return "CPU";
                         case "gpu": return "GPU";
                         case "ram": return "MEMORY";
@@ -2895,12 +2939,10 @@ Scope {
                     }
 
                     readonly property var rows: {
+                        if (pic) return [];
                         switch (menuPopup.menuKind) {
                         case "tray": return trayRows();
-                        case "audio": return audioRows();
-                        case "mixer": return mixerRows();
                         case "calendar": return calendarRows();
-                        case "weather": return weatherRows();
                         case "cpu": return cpuRows();
                         case "gpu": return gpuRows();
                         case "ram": return ramRows();
@@ -2926,72 +2968,6 @@ Scope {
                             out.push({ kind: "entry", label: clean(e.text), mark: mark(e), sub: e.hasChildren,
                                        enabled: e.enabled, entry: e, act: () => e.triggered() });
                         }
-                        return out;
-                    }
-
-                    function audioRows() {
-                        const out = [];
-                        const s = root.sink, m = root.source;
-                        out.push({ kind: "text", label: "OUTPUT", dim: true });
-                        out.push({ kind: "slider", label: root.muted ? "MUTE" : "VOL",
-                                   value: s && s.audio ? s.audio.volume : 0, set: v => root.setVol(s, v) });
-                        for (const n of root.sinks) {
-                            const node = n;
-                            out.push({ kind: "entry", mark: node === s ? "(*) " : "( ) ", label: root.nodeName(node), keep: true,
-                                       act: () => Pipewire.preferredDefaultAudioSink = node });
-                        }
-                        out.push({ kind: "entry", mark: root.muted ? "[x] " : "[ ] ", label: "mute output", keep: true,
-                                   act: () => root.toggleMute(s) });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "text", label: "INPUT", dim: true });
-                        out.push({ kind: "slider", label: root.micMuted ? "MUTE" : "MIC",
-                                   value: m && m.audio ? m.audio.volume : 0, set: v => root.setVol(m, v) });
-                        out.push({ kind: "level", label: "LVL" });   // живой уровень голоса (micPeakMon ниже)
-                        for (const n of root.sources) {
-                            const node = n;
-                            out.push({ kind: "entry", mark: node === m ? "(*) " : "( ) ", label: root.nodeName(node), keep: true,
-                                       act: () => Pipewire.preferredDefaultAudioSource = node });
-                        }
-                        out.push({ kind: "entry", mark: root.micMuted ? "[x] " : "[ ] ", label: "mute microphone", keep: true,
-                                   act: () => root.toggleMute(m) });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: "mixer  >", keep: true, act: () => menuPopup.switchKind("mixer") });
-                        return out;
-                    }
-
-                    // микшер: общая громкость + по секции на каждое играющее приложение.
-                    // ЛКМ/колесо по полоске — громкость, ПКМ — mute
-                    function mixerRows() {
-                        const out = [];
-                        const s = root.sink;
-                        out.push({ kind: "slider", label: root.muted ? "MUTE" : "OUT",
-                                   value: s && s.audio ? s.audio.volume : 0, set: v => root.setVol(s, v), mute: () => root.toggleMute(s) });
-                        if (s) out.push({ kind: "text", label: clip(root.nodeName(s), 40), dim: true });
-                        // потоки одного приложения (у vesktop их несколько) — одной секцией, ползунок двигает все
-                        const groups = {};
-                        for (const n of root.streams) {
-                            const k = root.streamName(n);
-                            (groups[k] = groups[k] || []).push(n);
-                        }
-                        const names = Object.keys(groups).sort((a, b) => a.localeCompare(b));
-                        if (!names.length) {
-                            out.push({ kind: "head", label: "apps" });
-                            out.push({ kind: "text", label: "nothing is playing", dim: true });
-                        }
-                        for (const name of names) {
-                            const g = groups[name], first = g[0];
-                            const muted = g.every(n => n.audio && n.audio.muted);
-                            out.push({ kind: "head", label: clip(name.toLowerCase(), 28) + (g.length > 1 ? " ×" + g.length : "") });
-                            out.push({ kind: "slider", label: muted ? "MUTE" : "VOL",
-                                       value: first.audio ? first.audio.volume : 0,
-                                       set: v => { for (const n of g) root.setVol(n, v); },
-                                       mute: () => { const m = !muted; for (const n of g) if (n.audio) n.audio.muted = m; } });
-                            const media = g.map(n => root.streamMedia(n)).find(t => t && !/^(playback|recordstream)$/i.test(t));
-                            if (media) out.push({ kind: "text", label: clip(media, 40), dim: true });
-                        }
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: "back", keep: true, act: () => menuPopup.switchKind("audio") });
-                        out.push({ kind: "text", label: "rmb: mute   wheel: volume", dim: true });
                         return out;
                     }
 
@@ -3467,36 +3443,6 @@ Scope {
                         return out;
                     }
 
-                    function weatherRows() {
-                        const d = root.wData;
-                        if (!d) return [{ kind: "text", label: !root.wError ? "loading..."
-                                              : root.wStage === "location" ? (root.wCity ? "city not found: " + root.wCity : "can't detect location, set weather.city in settings.json")
-                                              : "no forecast from open-meteo.com" },
-                                        { kind: "sep" },
-                                        { kind: "entry", label: "refresh", keep: true, act: () => root.fetchWeather() }];
-                        const c = d.current, out = [];
-                        out.push({ kind: "text", label: "NOW   " + root.deg(c.temperature_2m) + "  " + root.wDesc(c.weather_code) });
-                        out.push({ kind: "text", label: "feels " + root.deg(c.apparent_temperature) + "   hum " + c.relative_humidity_2m
-                                   + "%   wind " + Math.round(c.wind_speed_10m) + " km/h", dim: true });
-                        out.push({ kind: "sep" });
-                        const h = d.hourly;
-                        let i0 = h.time.findIndex(t => t.slice(0, 13) === c.time.slice(0, 13));
-                        if (i0 < 0) i0 = 0;
-                        for (let i = i0 + 1; i <= i0 + 12 && i < h.time.length; i += 2)
-                            out.push({ kind: "text", label: h.time[i].slice(11, 16) + "  " + root.deg(h.temperature_2m[i]).padStart(5)
-                                       + "  " + String(h.precipitation_probability[i]).padStart(3) + "%  " + root.wDesc(h.weather_code[i]) });
-                        out.push({ kind: "sep" });
-                        const dl = d.daily;
-                        for (let i = 0; i < dl.time.length; i++) {
-                            const dt = new Date(dl.time[i] + "T12:00:00");
-                            out.push({ kind: "text", label: root.en.toString(dt, "ddd dd") + "  "
-                                       + (Math.round(dl.temperature_2m_min[i]) + ".." + root.deg(dl.temperature_2m_max[i])).padStart(9)
-                                       + "  " + String(dl.precipitation_probability_max[i]).padStart(3) + "%  " + root.wDesc(dl.weather_code[i]),
-                                       hl: i === 0 ? { start: 2, len: 6 } : null });
-                        }
-                        return out;
-                    }
-
                     // строка из цветных сегментов
                     // tail — сегменты, прижатые к правому краю (значения выстраиваются в одну колонку)
                     function rich(segs, dim, tail) {
@@ -3667,7 +3613,7 @@ Scope {
                             else if (r.kind === "text" || r.kind === "rich") need = Math.max(need, r.label.length + 6);
                             else if (r.kind === "nav") need = Math.max(need, r.label.length + 12);
                             else if (r.kind === "head") need = Math.max(need, r.label.length + 10);
-                            else if (r.kind === "slider" || r.kind === "level") need = Math.max(need, 38);
+                            else if (r.kind === "slider") need = Math.max(need, 38);
                         }
                         return Math.max(need, 20);
                     }
@@ -3695,14 +3641,6 @@ Scope {
                             return "  " + r.label.padEnd(4).slice(0, 4) + "[" + "#".repeat(n) + "-".repeat(Math.max(0, sw - n)) + "] "
                                    + (Math.round(r.value * 100) + "%").padStart(4);
                         }
-                        case "level": {   // уровень микрофона: [####|----] -18dB, | — недавний пик
-                            const sw = Math.max(0, sliderW);
-                            const n = Math.round(menuPopup.micLvl * sw), hk = Math.round(menuPopup.micHold * sw);
-                            let b = "";
-                            for (let i = 0; i < sw; i++) b += i < n ? "#" : (i === hk - 1 && hk > n ? "|" : "-");
-                            const db = menuPopup.micPeak > 0.001 ? Math.round(20 * Math.log10(menuPopup.micPeak)) + "" : "-∞";
-                            return "  " + r.label.padEnd(4).slice(0, 4) + "[" + b + "] " + (root.micMuted ? "mute" : db.padStart(4));
-                        }
                         case "nav": {
                             const w = mid - 6, l = r.label;
                             const left = Math.max(0, Math.floor((w - l.length) / 2));
@@ -3721,7 +3659,7 @@ Scope {
                         a.push(y);
                         return a;
                     }
-                    readonly property real contentH: rowY[rowY.length - 1] + lh
+                    readonly property real contentH: pic ? picBox.fullH : rowY[rowY.length - 1] + lh
                     function lineY(k) { return k <= 0 ? 0 : k > rows.length ? contentH : rowY[k - 1]; }
                     function sepLine(r) {
                         if (r.kind === "head") {
@@ -3731,7 +3669,7 @@ Scope {
                         return "|" + "-".repeat(cols - 2) + "|";
                     }
 
-                    implicitWidth: Math.ceil(cols * cw)
+                    implicitWidth: pic ? span[1] : boxW
                     // высота: в словаре, после полного раскрытия, рамка плавно растёт/сжимается под ответ.
                     // Анимируется только рисунок (visH); само окно сразу берёт max(цель, visH) — без ресайза
                     // поверхности на каждом кадре, иначе Wayland дёргается
@@ -3743,7 +3681,7 @@ Scope {
                         NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing }
                     }
                     // рост — сразу, сжатие поверхности — один раз после анимации (common/HeldSize.qml)
-                    HeldSize { id: menuH; target: Math.ceil(Math.max(menuPopup.contentH, menuPopup.visH)) }
+                    HeldSize { id: menuH; target: Math.ceil(Math.max(menuPopup.contentH, menuPopup.pic ? picBox.boxH : menuPopup.visH)) }
                     // рисуем по реальному окну: поверхность может отстать от цели (ресайз — через раунд-трип
                     // к Hyprland) или упереться в край экрана — тогда рамка не уходит за окно, а замыкается по нему
                     readonly property real drawH: Math.max(0, Math.min(visH, height - menuPush.room))
@@ -3751,26 +3689,22 @@ Scope {
 
                     // ---- анимация: строки разворачиваются сверху вниз, каждая сначала "шумит" символами ----
                     property real shown: 0
-                    // уровень микрофона для строки «LVL» в меню звука: монитор пиков PipeWire включён, только пока меню открыто
+                    // уровень микрофона для окна звука (bar/PicSound.qml): монитор пиков PipeWire включён, только пока меню открыто
                     PwNodePeakMonitor {
                         id: micPeakMon
                         node: root.source
                         enabled: menuPopup.visible && menuPopup.menuKind === "audio" && !root.micMuted
                     }
-                    property real micPeak: 0
                     property real micLvl: 0      // 0..1 по шкале -60..0 дБ, быстро растёт, плавно спадает
-                    property real micHold: 0     // пик, держится и медленно опускается
                     Timer {
                         interval: 33; repeat: true
                         running: micPeakMon.enabled
                         onTriggered: {
                             const p = micPeakMon.peak || 0;
-                            menuPopup.micPeak = p;
                             const v = p > 0.001 ? Math.max(0, Math.min(1, (20 * Math.log10(p) + 60) / 60)) : 0;
                             menuPopup.micLvl = Math.max(v, menuPopup.micLvl * 0.82);
-                            menuPopup.micHold = Math.max(v, menuPopup.micHold - 0.012);
                         }
-                        onRunningChanged: if (!running) { menuPopup.micPeak = 0; menuPopup.micLvl = 0; menuPopup.micHold = 0; }
+                        onRunningChanged: if (!running) menuPopup.micLvl = 0
                     }
                     readonly property int scrambleRows: 4
                     property int hovered: -1
@@ -3798,7 +3732,7 @@ Scope {
                     Connections { target: root; function onDictHoldChanged() { menuPopup.dStart(); } }
                     Timer {
                         interval: 16; repeat: true
-                        running: menuPopup.opening && menuPopup.shown < menuPopup.target && !menuPopup.launcherStyle
+                        running: menuPopup.opening && menuPopup.shown < menuPopup.target && !menuPopup.launcherStyle && !menuPopup.pic
                         onTriggered: menuPopup.shown = Math.min(menuPopup.target,
                             menuPopup.shown + Fx.revealStep(menuPopup.target))
                     }
@@ -3810,13 +3744,14 @@ Scope {
                             NumberAnimation { target: menuPopup; property: "borderMorph"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
                             NumberAnimation { target: menuPopup; property: "dRoll"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
                             NumberAnimation { target: menuPopup; property: "dRv"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
+                            NumberAnimation { target: menuPopup; property: "picP"; to: 0; duration: Fx.closeMs }
                         }
                         ScriptAction { script: { menuPopup.visible = false; const u = menuPopup.uid; Qt.callLater(() => bar.dropMenu(u)); } }
                     }
-                    function play() { hovered = -1; closeAnim.stop(); morphAnim.stop(); dShow.stop(); borderMorph = 0; shown = 0; dRoll = 0; dRv = 0; opening = true; dStart(); }
+                    function play() { hovered = -1; closeAnim.stop(); morphAnim.stop(); dShow.stop(); borderMorph = 0; shown = 0; dRoll = 0; dRv = 0; opening = true; dStart(); if (pic) picShow.restart(); }
 
                     // ---- ASCII-рамка -> белая линия (для меню из root.lineBorderKinds) ----
-                    readonly property bool lineMode: root.lineBorderKinds.includes(menuPopup.menuKind)
+                    readonly property bool lineMode: !pic && root.lineBorderKinds.includes(menuPopup.menuKind)
                     property real borderMorph: 0                 // 0 ASCII .. 1 линия
                     readonly property real borderFade: lineMode ? borderMorph : 0
                     // ASCII-рамка гаснет с задержкой: линия уже бежит, а шум успевает доиграть
@@ -3834,6 +3769,7 @@ Scope {
                         if (!visible || closeAnim.running) return;
                         opening = false;
                         morphAnim.stop();
+                        picShow.stop();
                         closeAnim.start();
                     }
 
@@ -3844,6 +3780,19 @@ Scope {
                     // высота видимой части при выезде (словарь); остальным меню — без ограничения
                     readonly property real rollH: launcherStyle && (opening || closing) && dRoll < 1 ? dRoll * drawH : 1e9
                     function scramble(str, p) { return Fx.scramble(str, p, "barMenu"); }
+
+                    PicMenu {
+                        id: picBox
+                        visible: menuPopup.pic
+                        x: Math.round(menuPopup.slideX) - menuPopup.anchor.rect.x
+                        host: root; menu: menuPopup
+                        kind: menuPopup.pic ? menuPopup.menuKind : ""
+                        bgColor: menuPopup.bgColor
+                        p: menuPopup.picP
+                        btnX: menuPopup.menuX - menuPopup.boxX
+                        btnW: bar.picBtnW(menuPopup.menuKind)
+                        live: menuPopup.visible && !menuPopup.closing
+                    }
 
                     // белая линия по периметру. Пять прямоугольников, а не Shape: Shape иногда оставлял
                     // линию на старой высоте, когда окно словаря вырастало после ответа
@@ -4006,32 +3955,9 @@ Scope {
                         height: (menuPopup.launcherStyle ? Math.min(menuPopup.drawH, menuPopup.rollH)
                                  : Math.min(menuPopup.drawH, menuPopup.lineY(Math.ceil(menuPopup.shown)))) - 2 * y
                         color: menuPopup.bgColor
+                        visible: !menuPopup.pic
                         radius: frameLine.rr * m   // фон скругляется вместе с рамкой
-                        clip: wxLoader.active
 
-                        // погода: ASCII-анимация под строками (bar/WeatherFx.qml).
-                        // Холст создаётся только в меню погоды: раньше он жил (невидимым) в каждом меню бара
-                        // и на каждом кадре раскрытия пересоздавал буфер под новый размер — меню лагали.
-                        // Размер — от всего меню и не меняется, пока рамка ужимается: фон просто обрезает его.
-                        Loader {
-                            id: wxLoader
-                            active: menuPopup.menuKind === "weather" && !!root.wData && Settings.fx("weatherMenu") !== false
-                            x: -parent.x; y: -parent.y
-                            width: menuPopup.implicitWidth
-                            height: Math.ceil(menuPopup.contentH)
-                            sourceComponent: WeatherFx {
-                                gain: Settings.fx("weatherMenuGain")
-                                running: menuPopup.visible
-                                opacity: menuPopup.closing ? 0 : 1
-                                Behavior on opacity { NumberAnimation { duration: Fx.closeMs } }
-                                code: root.wFxCode >= 0 ? root.wFxCode : (root.wData ? root.wData.current.weather_code : 0)
-                                day: root.wFxCode >= 0 ? root.wFxDay : (root.wData ? !!root.wData.current.is_day : true)
-                                wind: root.wData ? root.wData.current.wind_speed_10m : 0
-                                fg: root.fgColor
-                                font: root.fontName
-                                snapPath: root.wFxSnap
-                            }
-                        }
                     }
 
                     // колесо в календаре листает месяцы
@@ -4041,6 +3967,7 @@ Scope {
                     }
 
                     Column {
+                        visible: !menuPopup.pic
                         // словарь выезжает, как лаунчер: ниже края выезда ничего не видно
                         height: menuPopup.launcherStyle ? Math.min(implicitHeight, menuPopup.rollH) : implicitHeight
                         clip: menuPopup.launcherStyle && menuPopup.rollH < implicitHeight

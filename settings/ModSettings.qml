@@ -241,8 +241,7 @@ Scope {
             hd("effects"),
             { kind: "sw", sect: "fx", key: "weatherBar", label: "weather in the bar", tip: "animated ASCII weather behind the bar" },
             { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
-            { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather menu backdrop", tip: "animated sky behind the weather menu" },
-            { kind: "sl", sect: "fx", key: "weatherMenuGain", label: "  brightness", from: 0.1, to: 3, step: 0.05, dep: "weatherMenu" },
+            { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather window: moving picture", tip: "off = the same picture, standing still" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line", tip: "a thin level line next to the microphone while it is in use" },
             { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation", tip: "text appears out of noise; off = plain fade" } ] },
         { label: "Apps", hint: "launcher and dictionary", rows: [
