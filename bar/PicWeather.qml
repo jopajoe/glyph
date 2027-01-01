@@ -168,6 +168,12 @@ Item {
             return out;
         }
         function yAt(x) { const a = ys; return a.length ? w.k(18) + 2 * a[Math.max(0, Math.min(a.length - 1, Math.floor(x / 2)))] : 0; }
+        // верх кривой под отрезком: подпись шире точки и на склоне налезала бы на холм
+        function topOver(x, wd) {
+            const a = ys; let m = a.length ? 1e9 : 0;
+            for (let i = Math.max(0, Math.floor((x - 4) / 2)); i < a.length && i * 2 <= x + wd + 4; i++) m = Math.min(m, a[i]);
+            return w.k(18) + 2 * (m < 1e9 ? m : 0);
+        }
         Canvas {
             id: cv
             y: w.k(18); width: parent.width; height: 2 * day24.rows
@@ -194,7 +200,7 @@ Item {
             property int i: 0
             readonly property real px: w.hx(i)
             x: Math.round(Math.max(w.m, Math.min(w.width - w.m - implicitWidth, px - implicitWidth / 2)))
-            y: Math.round(day24.yAt(px) - implicitHeight - 3)
+            y: Math.round(day24.topOver(x, implicitWidth) - implicitHeight - 3)
             text: w.hours[i] ? Math.round(w.hours[i].t) + "°" : ""
             font.family: w.root ? w.root.fontName : ""; font.pixelSize: w.fs; color: w.fg
             opacity: w.hot < 0 ? 1 : 0
@@ -214,7 +220,7 @@ Item {
             property var q: null
             Connections { target: w; function onHotChanged() { if (w.hot >= 0) hotText.q = w.hours[w.hot]; } }
             x: Math.round(Math.max(w.m, Math.min(w.width - w.m - implicitWidth, day24.dotX - implicitWidth / 2)))
-            y: Math.round(day24.yAt(day24.dotX) - implicitHeight - 5)
+            y: Math.round(Math.min(day24.topOver(x, implicitWidth), day24.yAt(day24.dotX) - 3) - implicitHeight - 2)
             text: q ? q.h + ":00  " + Math.round(q.t) + "°  rain " + q.r + "%" : ""
             font.family: w.root ? w.root.fontName : ""; font.pixelSize: w.fs; color: w.fg
         }
