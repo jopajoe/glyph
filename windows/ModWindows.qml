@@ -484,6 +484,7 @@ Scope {
                 opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
+                Corners { x0: frame.x0; y0: frame.y0; x1: frame.x1; y1: frame.y1; on: root.intro }
                 readonly property real x0: 0.5
                 readonly property real y0: 0.5
                 readonly property real x1: width - 0.5

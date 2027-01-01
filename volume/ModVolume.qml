@@ -388,6 +388,7 @@ Scope {
                 anchors.leftMargin: -root.bumpL
                 visible: win.morph > 0
                 preferredRendererType: Shape.CurveRenderer
+                Corners { x0: frame.x0; y0: frame.y0; x1: frame.x1; y1: frame.y1; on: win.morph; col: root.muted ? root.warnColor : Theme.ink("#ffffff") }
                 readonly property real x0: Math.round(win.cw / 2) + 0.5
                 readonly property real y0: Math.round(win.lh / 2) + 0.5
                 readonly property real x1: Math.round(width - win.cw / 2) - 0.5

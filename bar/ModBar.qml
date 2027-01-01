@@ -3271,7 +3271,6 @@ Scope {
                         btnW: bar.picBtnW(menuPopup.menuKind)
                         live: menuPopup.visible && !menuPopup.closing
                         // словарь: статья лежит прямо здесь, а не в Pic*.qml — она связана с полем ввода бара
-                        corners: menuPopup.isDict
                         extW: dictLayer.width + 2 * dictLayer.x
                         extH: menuPopup.dictH
                         Column {

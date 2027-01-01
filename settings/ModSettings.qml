@@ -236,7 +236,8 @@ Scope {
               tip: "Qt6 / KDE apps through Kvantum and the KDE colour scheme (Dolphin, qBittorrent…); off = your own theme. Restart the apps after changing" },
             { kind: "txt", sect: "fx", key: "matugenSkip", label: "  keep own colours", placeholder: "app names, comma separated", dep: () => Settings.fx("matugen") === "on" && Settings.fx("matugenQt") !== false,
               tip: "Qt apps that keep their own theme (only light/dark changes), e.g. qbittorrent; restart the app after changing" },
-            { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner brackets" },
+            { kind: "sl", sect: "fx", key: "frameOpacity", label: "frames opacity", from: 0, to: 1, step: 0.05, tip: "the white outline and corner marks" },
+            { kind: "sw", sect: "fx", key: "corners", label: "corner marks", tip: "thicker corners on every window; only while Hyprland windows have square corners" },
             { kind: "sl", sect: "fx", key: "animSpeed", label: "animation speed", from: 0.5, to: 2, step: 0.1, tip: "2 = twice as fast, 0.5 = twice as slow" },
             hd("fonts"),
             { kind: "ch", sect: "look", key: "mono", label: "main (monospace)", opts: root.monoFonts, tip: "only monospace fonts: the ASCII grid needs equal-width letters" },
@@ -546,7 +547,7 @@ Scope {
                 }
                 // уголки-скобки
                 Repeater {
-                    model: root.tui || Theme.hyprRounding > 0 ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
+                    model: root.tui || Theme.hyprRounding > 0 || Settings.fx("corners") !== true ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                     Item {
                         required property int index
                         readonly property bool r: index % 2 === 1

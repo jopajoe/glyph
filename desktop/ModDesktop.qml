@@ -100,6 +100,7 @@ Scope {
             width: parent.width - 2 * x; height: parent.height - 2 * y
             opacity: card.morph
             preferredRendererType: Shape.CurveRenderer
+            Corners { on: card.morph }
             readonly property real gapA: 2 * card.cw - 3 - x
             readonly property real gapB: gapA + card.title.length * card.cw + 6   // шрифт моноширинный
             // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок

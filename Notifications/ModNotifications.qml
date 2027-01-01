@@ -558,6 +558,7 @@ Scope {
                         height: card.lineCount * win.lh
                         visible: card.morph > 0
                         preferredRendererType: Shape.CurveRenderer
+                        Corners { x0: frame.x0; y0: frame.y0; x1: frame.x1; y1: frame.y1; on: card.morph }
                         readonly property real x0: Math.round(win.cw / 2) + 0.5
                         readonly property real y0: Math.round(win.lh / 2) + 0.5
                         readonly property real x1: Math.round(width - win.cw / 2) - 0.5
@@ -1060,6 +1061,7 @@ Scope {
                 height: center.drawH
                 visible: center.morph > 0
                 preferredRendererType: Shape.CurveRenderer
+                Corners { x0: frame.x0; y0: frame.y0; x1: frame.x1; y1: frame.y1; on: center.morph }
                 readonly property real x0: Math.round(center.cw / 2) + 0.5
                 readonly property real y0: Math.round(center.lh / 2) + 0.5
                 readonly property real x1: Math.round(width - center.cw / 2) - 0.5

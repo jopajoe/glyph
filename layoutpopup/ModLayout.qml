@@ -372,6 +372,7 @@ Scope {
                 anchors.fill: parent
                 visible: osd.morph > 0
                 preferredRendererType: Shape.CurveRenderer
+                Corners { x0: osdLine.x0; y0: osdLine.y0; x1: osdLine.x1; y1: osdLine.y1; on: osd.morph }
                 readonly property real x0: Math.round(osd.cw / 2) + 0.5
                 readonly property real y0: Math.round(osd.lh / 2) + 0.5
                 readonly property real x1: osd.width - x0
@@ -542,6 +543,7 @@ Scope {
                 id: frameShape
                 anchors.fill: parent
                 preferredRendererType: Shape.CurveRenderer
+                Corners { on: popup.frame }
                 readonly property real w: width - 1
                 readonly property real h: height - 1
                 readonly property real per: 2 * (w + h)

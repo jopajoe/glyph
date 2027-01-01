@@ -21,7 +21,6 @@ Item {
     readonly property bool isExt: cur === "dict"
     property real extW: 340
     property real extH: 300
-    property bool corners: false         // уголки-скобки, как у лаунчера
     readonly property real fullW: isExt ? extW : load.item ? load.item.implicitWidth : 340
     readonly property real fullH: isExt ? extH : load.item ? load.item.implicitHeight : 300
     readonly property var content: load.item
@@ -128,18 +127,7 @@ Item {
                 PathPolyline { path: Theme.roundRectPath(0.5, 0.5, frame.width - 0.5, frame.height - 0.5, pm.rr, frame.g0, frame.g1) }
             }
         }
-        Repeater {      // уголки — только у квадратных окон: при скруглении Hyprland их нет
-            model: pm.corners && pm.rr < 0.5 ? 4 : 0
-            Item {
-                required property int index
-                readonly property bool r: index % 2 === 1
-                readonly property bool b: index > 1
-                x: r ? frame.width - 14 : 0; y: b ? frame.height - 14 : 0
-                width: 14; height: 14; opacity: frame.t; visible: frame.t > 0
-                Rectangle { x: parent.r ? 12 : 0; width: 2; height: 14; color: Theme.ink("#ffffff") }
-                Rectangle { y: parent.b ? 12 : 0; width: 14; height: 2; color: Theme.ink("#ffffff") }
-            }
-        }
+        Corners { on: frame.t }
         Item {
             id: name
             x: Math.round(pm.cw * 2); y: -pm.head

@@ -2299,7 +2299,7 @@ Scope {
                 visible: box.visible
                 // уголки-скобки, как у окна настроек
                 Repeater {
-                    model: root.tui || Theme.hyprRounding > 0 ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
+                    model: root.tui || Theme.hyprRounding > 0 || Settings.fx("corners") !== true ? 0 : 4   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
                     Item {
                         required property int index
                         readonly property bool r: index % 2 === 1
