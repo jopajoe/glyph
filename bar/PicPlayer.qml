@@ -110,41 +110,11 @@ PicBase {
             }
         }
         // ---- перемотка: во всю ширину ----
-        Item {
+        PicSeek {
             id: seek
-            visible: pw.has && pw.len > 0
-            width: parent.width; height: pw.k(20)
-            property bool dragging: ma.pressed
-            property real hoverV: ma.containsMouse || ma.pressed ? Math.max(0, Math.min(1, ma.mouseX / width)) : -1
-            readonly property real v: ma.pressed ? hoverV : Math.max(0, Math.min(1, pw.pos / Math.max(1, pw.len)))
-            // бегунок: мышь на полоске — подрос, на нём самом — ещё, нажат — самый большой
-            property bool over: ma.containsMouse || ma.pressed
-            property bool held: ma.pressed
-            property bool near: held || ma.containsMouse && Math.abs(ma.mouseX - knob.cx) < pw.k(12)
-            property real sv: v                             // догоняет настоящее место: щелчок по полоске — скользит туда
-            Behavior on sv { enabled: pw.live; NumberAnimation { duration: seek.held ? Fx.ms(60) : Fx.ms(180); easing.type: Easing.OutCubic } }
-            property real thick: over ? 4 : 2
-            Behavior on thick { NumberAnimation { duration: Fx.ms(140); easing.type: Easing.OutCubic } }
-            readonly property int mid: pw.k(8) + 1
-            Rectangle { y: seek.mid - height / 2; width: parent.width; height: seek.thick; color: pw.fg; opacity: 0.28 }
-            Rectangle { y: seek.mid - height / 2; width: Math.round(parent.width * seek.sv); height: seek.thick; color: pw.fg }
-            Rectangle {
-                id: knob
-                readonly property real cx: 4 + (seek.width - 8) * seek.sv
-                property real s: seek.held ? 18 : seek.near ? 14 : seek.over ? 10 : 8
-                Behavior on s { NumberAnimation { duration: Fx.ms(200); easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
-                width: 2 * Math.round(s / 2); height: width      // у краёв окна не вылезает за рамку
-                x: Math.round(Math.max(1, Math.min(seek.width - width - 1, cx - width / 2))); y: seek.mid - width / 2
-                color: pw.fg
-            }
-            Rectangle { visible: seek.hoverV >= 0 && !seek.near; x: Math.round((parent.width - 2) * seek.hoverV); y: pw.k(8) - 5; width: 2; height: 12; color: pw.fg; opacity: 0.6 }
-            MouseArea {
-                id: ma
-                anchors.fill: parent; hoverEnabled: true; enabled: !!pw.p && pw.p.canSeek; cursorShape: Qt.PointingHandCursor
-                function to(v) { pw.pos = Math.max(0, Math.min(1, v)) * pw.len; pw.p.position = pw.pos; }
-                onReleased: m => to(m.x / width)
-                onWheel: e => to((pw.pos + (e.angleDelta.y > 0 ? 5 : -5)) / pw.len)
-            }
+            w: pw; visible: pw.has && pw.len > 0
+            width: parent.width; pos: pw.pos; len: pw.len; usable: !!pw.p && pw.p.canSeek
+            onMoved: to => { pw.pos = to; pw.p.position = to; }
         }
         // ---- кнопки ----
         Row {

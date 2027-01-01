@@ -33,7 +33,7 @@ Item {
     // вид -> [имя на рамке, файл]; у трея и плеера имя — от программы
     readonly property var kinds: ({ audio: ["AUDIO", "PicSound"], weather: ["WEATHER", "PicWeather"], calendar: ["CALENDAR", "PicCalendar"], power: ["SYSTEM", "PicSystem"],
         player: ["", "PicPlayer"], cpu: ["CPU", "PicCpu"], gpu: ["GPU", "PicGpu"], ram: ["MEMORY", "PicRam"], pomo: ["POMODORO", "PicPomo"], screen: ["SCREEN TIME", "PicScreen"],
-        privacy: ["PRIVACY", "PicPrivacy"], theme: ["THEME", "PicTheme"], net: ["NETWORK", "PicNet"], bluetooth: ["BLUETOOTH", "PicBt"], tray: ["", "PicTray"], dict: ["", ""] })
+        privacy: ["PRIVACY", "PicPrivacy"], theme: ["THEME", "PicTheme"], net: ["NETWORK", "PicNet"], bluetooth: ["BLUETOOTH", "PicBt"], tray: ["", "PicTray"], dict: ["", ""], lyrics: ["", "PicLyrics"] })
     property string own: ""
     readonly property string ownNow: menu && menu.menuKind === cur ? String(menu.title || "") : ""
     onOwnNowChanged: if (ownNow) own = ownNow

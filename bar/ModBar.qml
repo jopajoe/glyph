@@ -20,6 +20,7 @@ import Quickshell.Bluetooth
 import "../common"
 import "../common/pxtimes.js" as Px
 import "distros.js" as Distros
+import "words.js" as Words
 
 Scope {
     id: root
@@ -1729,7 +1730,8 @@ Scope {
     // трек распознаём всегда (не только при открытом тексте): название сменилось — через паузу ищем
     onTrackKeyChanged: { lastTrackChange = Date.now(); trackCanon = null; trackIdTimer.restart(); }
     Timer { id: trackIdTimer; interval: 700; onTriggered: root.fetchLyrics() }
-    onLyricsOpenChanged: if (lyricsOpen) fetchLyrics()
+    onLyricsOpenChanged: if (lyricsOpen) { fetchLyrics(); fetchWords(); }
+    onLyricsStateChanged: fetchWords()
     function parseLrc(txt) {
         const out = [];
         for (const line of (txt || "").split("\n")) {
@@ -1849,9 +1851,10 @@ Scope {
             synced.sort((x, y) => diff(x) - diff(y));
             const best = synced[0];
             if (best && (len === 0 || diff(best) <= 8)) {
+                trackCanon = canonOf(best.artistName, best.trackName);
+                lyricsDur = best.duration || len;
                 lyrics = parseLrc(best.syncedLyrics);
                 lyricsState = "ok";
-                trackCanon = canonOf(best.artistName, best.trackName);
                 return true;
             }
             if (!last) return false;
@@ -1942,6 +1945,36 @@ Scope {
                 search(urls, step3);
             });
         });
+    }
+    // ---- точное время каждого слова (bar/lyricwords.py): ищем, только пока открыто окно с текстом ----
+    property real lyricsDur: 0       // длина записи, от которой текст
+    property string wordsKey: ""     // для какого трека уже искали
+    property string wordsFrom: ""    // откуда: netease | kugou | lrc | none
+    function fetchWords() {
+        if (!lyricsOpen || lyricsState !== "ok" || wordsKey === lyricsKey || wordsProc.running) return;
+        wordsKey = lyricsKey;
+        if (lyrics.some(l => l.marks && l.marks.length)) { wordsFrom = "lrc"; return; }
+        wordsFrom = "";
+        const c = trackCanon || trackParsed.cands[0], len = player && player.length > 0 ? player.length : lyricsDur;
+        if (!c || !len) return;
+        wordsProc.key = lyricsKey; wordsProc.len = len;
+        wordsProc.command = ["python3", "-I", Quickshell.shellDir + "/bar/lyricwords.py", c.artist, c.title, String(len)];
+        wordsProc.running = true;
+    }
+    Process {
+        id: wordsProc
+        property string key
+        property real len
+        stdout: StdioCollector {
+            onStreamFinished: {
+                if (wordsProc.key !== root.lyricsKey || root.lyricsState !== "ok") return;
+                let r = null;
+                try { r = Words.best(root.lyrics, JSON.parse(text), wordsProc.len, root.lyricsDur); } catch (e) { console.warn("lyrics: слова — " + e); }
+                root.wordsFrom = r ? r.src : "none";
+                if (r) root.lyrics = r.lines;
+            }
+        }
+        onExited: root.fetchWords()      // пока искали, сменился трек
     }
     // ================= перевод текста песни =================
     // Google Translate (тот же, что в словаре), весь текст одним POST-запросом; строки остаются на своих местах
@@ -2708,9 +2741,7 @@ Scope {
                 function dictTest(q: string): void { root.dictLookup(q); }
                 function dictResult(): string { return root.dictState + " " + root.dictPair + " " + JSON.stringify(root.dictData ? root.dictData[0] : null) + (root.dictGoogleOffUntil > Date.now() ? " (via MyMemory)" : ""); }
         function lyricsTr(): void { root.lyricsTrToggle(); }
-        function lyricsScroll(rows: int): void { lyricsWin.browseBy(rows); }
-        function lyricsHover(style: string): void { lyricsWin.hoverStyle = style; }
-        function lyricsHoverPreview(row: int): void { lyricsWin.hoverPreview = row < 0 ? -1 : Math.max(0, root.lyricIdx) + row; }
+        function lyricsScroll(rows: int): void { if (lyrView.content) lyrView.content.browseBy(rows); }
         function lyricsTrState(): string { return root.lyricsTrLang + " " + root.lyricsTrState + " " + root.lyricsTr.filter(x => x).length + "/" + root.lyrics.length; }
                 function trayDrawer(): void { trayBox.open = !trayBox.open; }
                 function weatherFx(code: int, day: int): void { root.wFxCode = code; root.wFxDay = day !== 0; }
@@ -2743,7 +2774,7 @@ Scope {
                     const p = root.player;
                     if (!p) return "no player";
                     return p.identity + " pos=" + p.position.toFixed(2) + " len=" + p.length.toFixed(1) + " state=" + root.lyricsState
-                        + " n=" + root.lyrics.length + " idx=" + root.lyricIdx
+                        + " n=" + root.lyrics.length + " words=" + root.wordsFrom + ":" + root.lyrics.filter(l => l.marks && l.marks.length).length + " idx=" + root.lyricIdx
                         + " line=" + (root.lyrics[root.lyricIdx] ? root.lyrics[root.lyricIdx].t.toFixed(2) + " " + root.lyrics[root.lyricIdx].s.slice(0, 40) : "-");
                 }
             }
@@ -4916,7 +4947,8 @@ Scope {
     }
 
     // ================= окно текста песни =================
-    // открыть: СКМ по плееру в баре или пункт lyrics в его меню. Клик по заголовку — закрыть.
+    // открыть: СКМ по плееру в баре или пункт lyrics в его меню. Щелчок по имени на рамке или Esc под мышью — закрыть.
+    // Рисунок — bar/PicLyrics.qml в общей раме окон бара (bar/PicMenu.qml)
     PanelWindow {
         id: lyricsWin
         screen: Quickshell.screens[0]
@@ -4931,18 +4963,17 @@ Scope {
             id: lyricsSpot
             key: "lyrics"; kind: "bar"; screen: lyricsWin.screen
             on: root.lyricsOpen
-            rect: [lyrPush.lx, lyrPush.top + lyrPush.target, lyricsWin.implicitWidth, lyricsWin.visRows * lyricsWin.rowH + 3 * lyricsWin.lh]
+            rect: [lyrPush.lx, lyrPush.top + lyrPush.target, lyricsWin.implicitWidth, lyrView.totalH]
         }
-        readonly property color bgColor: Theme.bgBar(0.6, lyricsSpot)
         Component { id: lyricsFx; ThemeFx { bgKind: "bar"; spot: lyricsSpot; itemX: (lyricsWin.screen.width - lyricsWin.width) / 2; screenW: lyricsWin.screen.width } }
         Binding { target: lyricsWin.contentItem.layer; property: "effect"; value: lyricsFx }
         Binding { target: lyricsWin.contentItem.layer; property: "enabled"; value: Theme.fxActive && lyricsWin.visible }
         property bool mapped: false
         visible: mapped
-        implicitWidth: 720   // строки до ~85 символов
-        // окно сразу под максимальный размер (при листании рамка растёт внутри него, без ресайза поверхности);
-        // клики ниже нарисованной рамки проходят насквозь
-        implicitHeight: maxRows * rowHTr + 3 * lh + lyrPush.room   // всегда под максимум: без ресайза поверхности
+        implicitWidth: lyrView.fullW
+        // поверхность сразу под самый высокий вид (список): при прокрутке растёт только рисунок, щелчки ниже него проходят насквозь
+        implicitHeight: lyrView.head + (lyrView.content ? lyrView.content.tall : 300) + lyrPush.room
+        readonly property real drawH: lyrView.height
         // уведомление или меню бара над окном — окно плавно съезжает под них
         PushDown {
             id: lyrPush
@@ -4961,61 +4992,11 @@ Scope {
         onDrawHChanged: publishDelay.restart()
         Connections { target: lyrPush; function onTargetChanged() { publishDelay.restart(); } }
 
-        BarText { id: lprobe; visible: false; font.pixelSize: 16; text: "M".repeat(50) }
-        readonly property real cw: lprobe.implicitWidth / 50
-        readonly property int lh: lprobe.implicitHeight + 8
-        readonly property int visRows: 7
-        readonly property int maxRows: 12
-        // шум — только когда приходит текст нового трека (и перевод): волна сверху вниз от текущей строки
-        property real reveal: 1
-        property real trReveal: 1
-        NumberAnimation { id: revealAnim; target: lyricsWin; property: "reveal"; from: 0; to: 1; duration: 700; easing.type: Easing.OutCubic }
-        NumberAnimation { id: trRevealAnim; target: lyricsWin; property: "trReveal"; from: 0; to: 1; duration: 600; easing.type: Easing.OutCubic }
-        Connections {
-            target: root
-            function onLyricsChanged() { lyricsWin.staticRow = 0; if (root.lyrics.length) revealAnim.restart(); }   // новый трек — с начала
-            function onLyricsTrChanged() { if (root.lyricsTr.length) trRevealAnim.restart(); }
-        }
-        // подсветка строки под курсором: plate | brackets | underline | cursor (ipc: lyricsHover)
-        property string hoverStyle: "brackets"
-        property int hoverPreview: -1   // для скриншотов: подсветить строку без мыши
-        // листание колесом: окно растёт, текст едет за колесом; 4 с без прокрутки — назад к текущей строке
-        property bool browsing: false
-        property real browseRow: 0
-        // текст без таймингов: после листания остаётся там, где остановились (окно только сворачивается)
-        property real staticRow: 0
-        Timer { id: browseTimer; interval: 4000; onTriggered: {
-            lyricsWin.staticRow = Math.max(0, Math.min(Math.max(0, lyricsWin.lines.length - lyricsWin.visRows), lyricsWin.browseRow));
-            lyricsWin.browsing = false;
-        } }
-        property real shownRows: browsing ? maxRows : visRows
-        Behavior on shownRows { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
-        // высота нарисованного: строки текста + строка заголовка + строка подписей + поля
-        readonly property real drawH: shownRows * rowH + 3 * lh
-        function browseBy(d) {
-            if (!browsing) { browseRow = Math.round(scrollRow); browsing = true; }
-            browseRow = Math.max(0, Math.min(Math.max(0, lines.length - maxRows), browseRow + d));
-            browseTimer.restart();
-        }
-        // с переводом строка выше: под оригиналом — перевод мелким шрифтом
-        readonly property bool trOn: root.lyricsTrState === "ok"
-        BarText { id: lprobeTr; visible: false; font.pixelSize: 12; text: "M" }
-        // иероглифы/кана рисуются запасным шрифтом и выше Terminus — место под строку берём по самому высокому
-        BarText { id: lprobeCjk; visible: false; font.pixelSize: 16; text: "繋あ한" }
-        readonly property int textH: Math.max(lprobe.implicitHeight, lprobeCjk.implicitHeight)
-        readonly property int rowHTr: textH + 6 + lprobeTr.implicitHeight + 2
-        // высота строки плавно растёт при включении перевода; прокрутка считается в строках,
-        // поэтому текущая строка остаётся на месте, а текст просто раздвигается
-        property real rowH: trOn ? rowHTr : lh
-        Behavior on rowH { NumberAnimation { duration: 300; easing.type: Easing.InOutCubic } }
-        readonly property int maxChars: Math.floor((implicitWidth - 4 * cw) / cw)
-
-        // открытие: рамка прорисовывается, строки проявляются; закрытие — назад
         property real openP: 0
-        NumberAnimation { id: lOpen; target: lyricsWin; property: "openP"; to: 1; duration: 500; easing.type: Easing.OutCubic }
+        NumberAnimation { id: lOpen; target: lyricsWin; property: "openP"; to: 1; duration: Fx.morphMs }
         SequentialAnimation {
             id: lClose
-            NumberAnimation { target: lyricsWin; property: "openP"; to: 0; duration: 280; easing.type: Easing.InQuad }
+            NumberAnimation { target: lyricsWin; property: "openP"; to: 0; duration: Fx.closeMs }
             ScriptAction { script: if (!root.lyricsOpen) lyricsWin.mapped = false }
         }
         Connections {
@@ -5025,392 +5006,16 @@ Scope {
                 else { lOpen.stop(); lClose.restart(); }
             }
         }
-
-        // строки для показа
-        readonly property var lines: {
-            if (root.lyricsState === "loading") return [{ s: "loading..." }];
-            if (root.lyricsState === "none" || !root.lyrics.length) return [{ s: root.hasTrack ? "no lyrics found" : "nothing is playing" }];
-            return root.lyrics.map(l => ({ s: l.s === "" ? "*" : l.s }));
-        }
-        readonly property int cur: root.lyricsState === "ok" ? root.lyricIdx : -1
-        readonly property var curMarks: cur >= 0 ? root.lineMarks(cur) : []
-
-        // позиция плеера приходит раз в 250 мс; между опросами досчитываем время сами, чтобы заливка шла плавно
-        property real smoothPos: 0
-        property real seenPos: -1
-        property real seenAt: 0
-        FrameAnimation {
-            running: lyricsWin.visible && root.player !== null
-            onTriggered: {
-                const p = root.player, now = Date.now();
-                if (p.position !== lyricsWin.seenPos) { lyricsWin.seenPos = p.position; lyricsWin.seenAt = now; }
-                const est = lyricsWin.seenPos + (p.isPlaying ? (now - lyricsWin.seenAt) / 1000 : 0);
-                // не убегаем дальше 0.4 с от последнего известного значения
-                lyricsWin.smoothPos = Math.min(est, lyricsWin.seenPos + 0.4) + root.lyricsOffset;
-            }
-        }
-        // прокрутка: текущая строка по центру (для текста без таймингов — сверху)
-        property real scrollRow: browsing ? browseRow
-            : root.lyricsState !== "ok" ? staticRow          // без таймингов — где оставили
-            : (Math.max(0, cur) - Math.floor(visRows / 2))   // с таймингами — текущая строка по центру
-        Behavior on scrollRow { NumberAnimation { duration: Fx.scrollMs; easing.type: Fx.scrollEasing } }
-        readonly property real scrollY: scrollRow * rowH
-
-        Rectangle {
-            x: frame.x0 - 0.5
-            y: frame.y0 - 0.5
-            width: parent.width - 2 * x
-            height: (lyricsWin.drawH - 2 * y) * Math.min(1, lyricsWin.openP * 1.4)
-            color: lyricsWin.bgColor
-            radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
-        }
-
-        Item {
-            id: viewport
-            x: 2 * lyricsWin.cw
-            y: lyricsWin.lh
-            width: parent.width - 4 * lyricsWin.cw
-            height: lyricsWin.shownRows * lyricsWin.rowH
-            clip: true
-            Repeater {
-                model: lyricsWin.lines.length
-                Item {
-                    id: lline
-                    required property int index
-                    readonly property string txt: {
-                        const t = (lyricsWin.lines[index] || { s: "" }).s;
-                        return t.length > lyricsWin.maxChars ? t.slice(0, lyricsWin.maxChars - 3) + "..." : t;
-                    }
-                    readonly property bool active: index === lyricsWin.cur
-                    readonly property real dist: Math.abs(index - Math.max(0, lyricsWin.cur))
-                    width: viewport.width
-                    height: lyricsWin.rowH
-                    y: index * lyricsWin.rowH - lyricsWin.scrollY
-                    visible: y > -height && y < viewport.height
-                    // смена строки — без шума: только черта прогресса заезжает слева направо
-                    property real plate: active ? 1 : 0
-                    NumberAnimation { id: plateAnim; target: lline; property: "plate"; from: 0; to: 1; duration: 380; easing.type: Easing.OutCubic }
-                    onActiveChanged: if (active) plateAnim.restart();
-                    // шум: при открытии окна и при новом треке — волной от текущей строки
-                    // задержка волны ограничена (не дальше maxRows), иначе далёкие строки так и остаются в шуме
-                    readonly property real waveDist: Math.min(lline.dist, lyricsWin.maxRows) * 0.15
-                    readonly property real revealP: Math.max(0, Math.min(lyricsWin.openP, lyricsWin.reveal) * 3 - lline.waveDist)
-                    readonly property string shownTxt: root.scramble(lline.txt, revealP)
-                    // наведение: 0..1 с плавным входом/выходом
-                    readonly property bool hov: (lineMouse.containsMouse || index === lyricsWin.hoverPreview) && !lline.active
-                    property real hp: hov ? 1 : 0
-                    Behavior on hp { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    readonly property string hs: lyricsWin.hoverStyle
-                    BarText {
-                        id: ltext
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        // без перевода — по центру строки; с переводом — по центру верхней части (под самый высокий шрифт)
-                        y: Math.round(((lyricsWin.trOn ? lyricsWin.textH + 6 : lyricsWin.lh) - implicitHeight) / 2)
-                        font.pixelSize: 16
-                        text: lline.shownTxt
-                        // активная строка: неспетое серым, спетое закрашивается белым слоем сверху
-                        // под курсором — белая (на плашке — чёрная)
-                        color: lline.active ? Theme.ink("#5a5a5a")
-                             : lline.hs === "plate" && lline.hp > 0.5 ? "#000000"
-                             : lline.hp > 0.5 || lyricsWin.cur < 0 ? root.fgColor : root.dimColor
-                        opacity: lline.active || lyricsWin.cur < 0 ? 1
-                               : Math.max(0.3, 1 - lline.dist * 0.18) + (1 - Math.max(0.3, 1 - lline.dist * 0.18)) * lline.hp
-                        // "cursor": строка чуть уезжает вправо, слева выезжает ">"
-                        transform: Translate { x: lline.hs === "cursor" ? 6 * lline.hp : 0 }
-                    }
-                    // караоке: белый текст под маской, ширина = спетые символы
-                    Item {
-                        visible: lline.active
-                        x: ltext.x
-                        y: ltext.y
-                        height: ltext.height
-                        // доля спетых символов от ширины строки: верно и для широких иероглифов
-                        width: ltext.implicitWidth * Math.min(1, root.karaokeChars(lyricsWin.curMarks, lyricsWin.smoothPos)
-                                                                 / Math.max(1, lline.shownTxt.length))
-                        clip: true
-                        BarText {
-                            font.pixelSize: 16
-                            text: lline.shownTxt
-                            color: Theme.ink("#ffffff")
-                        }
-                    }
-                    // клик по строке — перемотать песню к ней (только для текста с таймингами)
-                    readonly property bool seekable: root.lyricsState === "ok" && root.player !== null && root.player.canSeek
-                                                     && (root.lyrics[index] || { t: -1 }).t >= 0
-                    MouseArea {
-                        id: lineMouse
-                        anchors.fill: parent
-                        enabled: lline.seekable
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            // позиция = время строки с поправкой на ручной сдвиг таймингов (+ чуть вперёд, чтобы строка точно стала текущей)
-                            const t = root.lyrics[lline.index].t - root.lyricsOffset + 0.05;
-                            root.player.position = Math.max(0, t);
-                            lyricsWin.seenPos = -1;
-                            lyricsWin.browsing = false;
-                        }
-                    }
-                    // ---- подсветка строки под курсором ----
-                    // plate: белая плашка заезжает слева направо, текст чёрный (как пункты меню)
-                    Rectangle {
-                        z: -1
-                        visible: lline.hs === "plate" && lline.hp > 0
-                        x: ltext.x - 6
-                        y: ltext.y
-                        height: ltext.height
-                        width: (ltext.implicitWidth + 12) * lline.hp
-                        color: root.fgColor
-                    }
-                    // brackets: [ ] из линий 1px — высота по самой строке, поэтому ровно и для иероглифов
-                    Repeater {
-                        model: 2
-                        Item {
-                            required property int index
-                            readonly property bool isRight: index === 1
-                            visible: lline.hs === "brackets" && lline.hp > 0
-                            opacity: lline.hp
-                            width: 5
-                            height: Math.round(ltext.height * 0.78)
-                            y: ltext.y + Math.round((ltext.height - height) / 2)
-                            x: isRight ? ltext.x + ltext.implicitWidth + 7 + 28 * (1 - lline.hp)
-                                     : ltext.x - width - 7 - 28 * (1 - lline.hp)
-                            Rectangle { x: parent.isRight ? parent.width - 1 : 0; width: 1; height: parent.height; color: root.fgColor }
-                            Rectangle { width: parent.width; height: 1; color: root.fgColor }
-                            Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: root.fgColor }
-                        }
-                    }
-                    // underline: черта вырастает от центра под строкой
-                    Rectangle {
-                        visible: lline.hs === "underline" && lline.hp > 0
-                        anchors.horizontalCenter: ltext.horizontalCenter
-                        y: ltext.y + ltext.height
-                        height: 1
-                        width: ltext.implicitWidth * lline.hp
-                        color: root.fgColor
-                    }
-                    // cursor: ">" выезжает слева, как у пунктов меню
-                    BarText {
-                        visible: lline.hs === "cursor" && lline.hp > 0
-                        font.pixelSize: 16
-                        text: ">"
-                        x: ltext.x - implicitWidth - 4 - 16 * (1 - lline.hp)
-                        y: ltext.y + Math.round((ltext.height - height) / 2)
-                        opacity: lline.hp
-                    }
-                    // перевод под строкой
-                    BarText {
-                        visible: lyricsWin.trOn
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: ltext.y + ltext.height + 1
-                        font.pixelSize: 12
-                        readonly property string tr: {
-                            const t = root.lyricsTr[lline.index] || "";
-                            const max = Math.floor(viewport.width / (lyricsWin.cw * 0.75));
-                            return t.length > max ? t.slice(0, max - 3) + "..." : t;
-                        }
-                        text: root.scramble(tr, Math.min(lline.revealP, Math.max(0, lyricsWin.trReveal * 3 - lline.waveDist)))
-                        color: root.dimColor
-                        opacity: lline.active || lyricsWin.cur < 0 ? 1 : Math.max(0.25, 0.8 - lline.dist * 0.18)
-                    }
-                    // тонкая черта под строкой: сколько строки уже спето
-                    Rectangle {
-                        visible: lline.active
-                        x: ltext.x
-                        y: ltext.y + ltext.height
-                        height: 1
-                        width: ltext.implicitWidth * lline.plate
-                        color: "#33ffffff"
-                    }
-                }
-            }
-        }
-
-        // рамка: белая линия прорисовывается, в разрыве — трек
-        Shape {
-            id: frame
-            opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
-            anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            readonly property real x0: Math.round(lyricsWin.cw / 2) + 0.5
-            readonly property real y0: Math.round(lyricsWin.lh / 2) + 0.5
-            readonly property real x1: Math.round(width - lyricsWin.cw / 2) - 0.5
-            readonly property real y1: Math.round(lyricsWin.drawH - lyricsWin.lh / 2) - 0.5
-            readonly property real tx0: 2 * lyricsWin.cw - 3
-            readonly property real tx1: tx0 + ltitle.width + 6
-            readonly property real per: (x1 - tx1) + 2 * (y1 - y0) + (x1 - x0) + (tx0 - x0)
-            ShapePath {
-                strokeColor: root.fgColor; strokeWidth: 1; fillColor: "transparent"
-                strokeStyle: ShapePath.DashLine
-                dashPattern: [frame.per + 2, frame.per + 2]
-                dashOffset: (frame.per + 2) * (1 - lyricsWin.openP)
-                startX: frame.tx1; startY: frame.y0
-                // контур со скруглением как у окон Hyprland (0 — прямые углы); разрыв под заголовок
-                PathPolyline { path: Theme.roundRectPath(frame.x0, frame.y0, frame.x1, frame.y1, Theme.radiusFor(frame.x1 - frame.x0, frame.y1 - frame.y0), frame.tx0, frame.tx1) }
-            }
-        }
-        Rectangle {
-            id: ltitle
-            x: 2 * lyricsWin.cw
-            y: frame.y0 - height / 2
-            width: lt.implicitWidth
-            height: lt.implicitHeight
-            color: lyricsWin.bgColor
-            opacity: lyricsWin.openP
-            BarText {
-                id: lt
-                text: root.scramble("[ " + (root.hasTrack ? root.trackLabel : "LYRICS") + " ]", lyricsWin.openP)
-            }
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.lyricsOpen = false }
-        }
-        MouseArea {
-            anchors.fill: parent
-            z: -1
-            acceptedButtons: Qt.NoButton
-            // колесо — листать текст; Ctrl+колесо — подстроить тайминги
-            onWheel: wheel => {
-                if (wheel.modifiers & Qt.ControlModifier) {
-                    if (root.lyricsState !== "ok") return;
-                    root.lyricsOffset = Math.round((root.lyricsOffset + (wheel.angleDelta.y > 0 ? 0.25 : -0.25)) * 100) / 100;
-                    return;
-                }
-                lyricsWin.browseBy(wheel.angleDelta.y > 0 ? -2 : 2);
-            }
-        }
-        // ---- низ окна: значок перевода | таймлайн трека | сдвиг таймингов / пометка ----
-        Item {
-            id: lfoot
-            x: 2 * lyricsWin.cw
-            y: lyricsWin.lh + lyricsWin.shownRows * lyricsWin.rowH
-            width: parent.width - 4 * lyricsWin.cw
-            height: lyricsWin.lh
-            opacity: lyricsWin.openP
-
-            // перевод: ЛКМ — вкл/выкл, ПКМ — следующий язык; рядом код языка, пока включён
-            Row {
-                id: trTag
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 4
-                readonly property bool on: root.lyricsTrLang !== "off"
-                readonly property color col: on ? root.fgColor : root.dimColor
-                BarText { anchors.verticalCenter: parent.verticalCenter; text: "["; color: root.dimColor }
-                Glyph { anchors.verticalCenter: parent.verticalCenter; text: String.fromCodePoint(0xF05CA); color: trTag.col }
-                BarText {
-                    anchors.verticalCenter: parent.verticalCenter
-                    visible: trTag.on
-                    color: trTag.col
-                    text: root.dictLangLabel(root.lyricsTrLang)
-                          + (root.lyricsTrState === "loading" ? "..." : root.lyricsTrState === "same" ? " =" : root.lyricsTrState === "error" ? " !" : "")
-                }
-                BarText { anchors.verticalCenter: parent.verticalCenter; text: "]"; color: root.dimColor }
-            }
+        PicMenu {
+            id: lyrView
+            host: root; kind: "lyrics"; live: root.lyricsOpen; p: lyricsWin.openP
+            bgColor: Theme.bgBar(0.6, lyricsSpot)
+            btnW: 200; btnX: (fullW - btnW) / 2          // раскрывается из середины
+            menu: QtObject { readonly property string menuKind: "lyrics"; readonly property string title: { const s = root.hasTrack ? root.trackLabel : "LYRICS"; return s.length > 48 ? s.slice(0, 47) + "..." : s; } }
             MouseArea {
-                x: trTag.x - 3; y: 0
-                width: trTag.implicitWidth + 6; height: parent.height
-                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                cursorShape: Qt.PointingHandCursor
-                onClicked: mouse => mouse.button === Qt.RightButton ? root.lyricsTrCycle() : root.lyricsTrToggle()
-            }
-
-            // сдвиг таймингов (Ctrl+колесо) или пометка о версии — только когда есть что сказать
-            BarText {
-                id: lInfo
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                text: root.lyricsNote !== "" ? root.lyricsNote
-                      : root.lyricsOffset !== 0 ? (root.lyricsOffset > 0 ? "+" : "") + root.lyricsOffset.toFixed(2) + "s" : ""
-                color: root.dimColor
-            }
-
-            // таймлайн: 1:23 ━━━━━━━━■┈┈┈┈┈┈ 4:05; клик/перетаскивание — перемотка,
-            // при наведении слева показывается время под курсором
-            Item {
-                id: tl
-                anchors.verticalCenter: parent.verticalCenter
-                x: trTag.x + trTag.implicitWidth + 2 * lyricsWin.cw
-                width: (lInfo.text !== "" ? lInfo.x - 2 * lyricsWin.cw : parent.width) - x
-                height: parent.height
-                // длина: настоящая или последняя известная для этого трека (root.playerLen); неизвестна — полосу не заливаем
-                readonly property real len: root.playerLen
-                readonly property real pos: Math.max(0, lyricsWin.smoothPos - root.lyricsOffset)
-                property real dragFrac: -1
-                readonly property real frac: dragFrac >= 0 ? dragFrac : len > 0 ? Math.min(1, pos / len) : 0
-                readonly property bool seekable: len > 0 && root.player !== null && root.player.canSeek
-                readonly property real hoverFrac: tlMouse.containsMouse && !tlMouse.pressed ? tlMouse.fracAt(tlMouse.mouseX) : -1
-                BarText {
-                    id: tlCur
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(implicitWidth, tlLen.implicitWidth)   // не прыгает при 9:59 -> 10:00
-                    horizontalAlignment: Text.AlignRight
-                    text: tl.len <= 0 ? root.fmtTime(tl.pos) : root.fmtTime((tl.hoverFrac >= 0 ? tl.hoverFrac : tl.frac) * tl.len)
-                    color: tl.hoverFrac >= 0 || tl.dragFrac >= 0 ? Theme.ink("#ffffff") : root.fgColor
-                }
-                BarText {
-                    id: tlLen
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: tl.len > 0 ? root.fmtTime(tl.len) : "-:--"
-                    color: root.dimColor
-                }
-                Item {
-                    id: tlBar
-                    x: tlCur.width + 1.5 * lyricsWin.cw
-                    width: tlLen.x - 1.5 * lyricsWin.cw - x
-                    height: parent.height
-                    readonly property bool hot: tlMouse.containsMouse || tlMouse.pressed
-                    readonly property real cy: Math.round(height / 2)
-                    readonly property real px: Math.round(width * tl.frac)
-                    // оставшееся — пунктир
-                    Shape {
-                        anchors.fill: parent
-                        ShapePath {
-                            strokeColor: root.dimColor; strokeWidth: 1; fillColor: "transparent"
-                            strokeStyle: ShapePath.DashLine
-                            dashPattern: [1, 3]
-                            startX: tlBar.px; startY: tlBar.cy + 0.5
-                            PathLine { x: tlBar.width; y: tlBar.cy + 0.5 }
-                        }
-                    }
-                    // пройденное — сплошная линия
-                    Rectangle {
-                        y: tlBar.cy - (tlBar.hot ? 1 : 0)
-                        width: tlBar.px; height: tlBar.hot ? 3 : 2
-                        color: root.fgColor
-                    }
-                    // куда перемотаем: тонкая метка под курсором
-                    Rectangle {
-                        visible: tl.hoverFrac >= 0
-                        x: Math.round(tlBar.width * tl.hoverFrac)
-                        y: tlBar.cy - 4; width: 1; height: 9
-                        color: root.dimColor
-                    }
-                    // бегунок — квадрат
-                    Rectangle {
-                        visible: tl.len > 0
-                        readonly property int sz: tlBar.hot ? 7 : 5
-                        x: tlBar.px - Math.floor(sz / 2)
-                        y: tlBar.cy + 1 - Math.ceil(sz / 2)
-                        width: sz; height: sz
-                        color: root.fgColor
-                    }
-                    MouseArea {
-                        id: tlMouse
-                        anchors.fill: parent
-                        anchors.topMargin: -4; anchors.bottomMargin: -4
-                        enabled: tl.seekable
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        function fracAt(mx) { return Math.max(0, Math.min(1, mx / Math.max(1, width))); }
-                        onPressed: mouse => tl.dragFrac = fracAt(mouse.x)
-                        onPositionChanged: mouse => { if (pressed) tl.dragFrac = fracAt(mouse.x); }
-                        onReleased: mouse => {
-                            root.player.position = fracAt(mouse.x) * tl.len;
-                            lyricsWin.seenPos = -1;
-                            tl.dragFrac = -1;
-                        }
-                        onCanceled: tl.dragFrac = -1
-                    }
-                }
+                readonly property var box: lyrView.content ? lyrView.content.nameBox : Qt.vector4d(0, 0, 0, 0)
+                x: box.x; width: box.z; height: lyrView.head * 2
+                cursorShape: Qt.PointingHandCursor; onClicked: root.lyricsOpen = false
             }
         }
     }
