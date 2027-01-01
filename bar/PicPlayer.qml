@@ -17,13 +17,14 @@ PicBase {
     }
     // всё под картинкой съезжает плавно; сама картинка сразу нужной высоты, иначе её сплющило бы на ходу
     property real bodyY: heroH
-    Behavior on bodyY { enabled: pw.live; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
+    Behavior on bodyY { enabled: pw.live && pw.calm; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
     implicitHeight: heroH + k(4) + body.height
     // позиция в MPRIS сама не тикает
     property real pos: 0
     readonly property real len: root && has ? root.playerLen : 0
     function sync() { pos = p ? p.position : 0; }
     onPChanged: sync()
+    Component.onCompleted: sync()
     Timer { interval: 250; repeat: true; triggeredOnStart: true; running: pw.live && !!pw.p && !seek.dragging; onTriggered: pw.sync() }
     readonly property bool playing: !!p && p.isPlaying
     // бас: первые столбики cava
@@ -31,19 +32,11 @@ PicBase {
 
     component Mono: PicText { font.family: pw.mono; font.pixelSize: pw.fs; color: pw.fg }
 
-    // ---- обложка: новая проявляется поверх растаявшей старой ----
-    readonly property string art: has && p.trackArtUrl ? String(p.trackArtUrl) : ""
-    property string shown: ""
-    property real fade: 1
-    onArtChanged: swap.restart()
-    Component.onCompleted: { shown = art; sync(); }
-    SequentialAnimation {
-        id: swap
-        PauseAnimation { duration: 120 }                     // плеер меняет название и обложку не разом
-        NumberAnimation { target: pw; property: "fade"; to: 0; duration: Fx.ms(160) }
-        ScriptAction { script: pw.shown = pw.art }
-        NumberAnimation { target: pw; property: "fade"; to: 1; duration: Fx.ms(360) }
-    }
+    // ---- обложка: новая проявляется, когда загрузилась; пейзаж — только если обложки нет (PicArt.qml) ----
+    PicArt { id: cov; w: pw }
+    // первые мгновения окно ещё узнаёт, что играет: всё встаёт сразу, без анимаций
+    property bool calm: false
+    Timer { interval: 450; running: pw.live; onTriggered: pw.calm = true }
     // картинка в слое: шейдер берёт уже обрезанный кадр, а не весь файл — иначе вертикальную обложку сплющило бы
     Item {
         id: artBox
@@ -53,8 +46,8 @@ PicBase {
     Image {
         id: img
         anchors.fill: parent
-        source: pw.shown; asynchronous: true; cache: true
-        fillMode: Image.PreserveAspectFit; sourceSize.width: 2 * pw.width
+        source: cov.shown; asynchronous: true
+        fillMode: Image.PreserveAspectFit; sourceSize.width: cov.px
         onStatusChanged: pw.measure()
     }
     }
@@ -66,17 +59,17 @@ PicBase {
         property var src: artBox
         property real art: artBox.height
         property real pulse: pw.bass
-        gain: pw.fade * pw.light * okT
+        gain: cov.fade * pw.light * okT
         property real okT: pw.pic ? 1 : 0
-        Behavior on okT { NumberAnimation { duration: Fx.ms(360) } }
+        Behavior on okT { enabled: pw.calm; NumberAnimation { duration: Fx.ms(360) } }
         hole0: pw.nameBox
         fragmentShader: Qt.resolvedUrl("coverart.frag.qsb")
     }
     PicScene {
-        w: pw; height: pw.heroH; visible: !pw.pic && img.status !== Image.Loading
+        w: pw; height: pw.heroH; visible: cov.picked && cov.shown === "" || img.status === Image.Error
         property real pulse: pw.bass
         rate: pw.playing ? 1.4 : 0.5
-        gain: pw.fade * pw.light
+        gain: cov.fade * pw.light
         hole0: pw.nameBox
         fragmentShader: Qt.resolvedUrl("seascene.frag.qsb")
     }
@@ -90,16 +83,18 @@ PicBase {
         Item {
             width: parent.width; height: pw.k(pw.has ? 52 : 44)
             TextMetrics { id: tm; font.family: pw.serif; font.pixelSize: pw.px(2); text: title.text }
-            PicText {
+            PicSoft {
                 id: title
+                soft: pw.calm
                 readonly property bool fits: tm.advanceWidth <= pw.width - 2 * pw.m
                 x: pw.m; cap: pw.k(fits ? 4 : 10); width: pw.width - 2 * pw.m; elide: Text.ElideRight
-                text: pw.has ? pw.root.trackTitleShown || pw.p.trackTitle || "" : "Nothing is playing"
+                say: !pw.root ? "" : pw.has ? pw.root.trackTitleShown || pw.p.trackTitle || "" : "Nothing is playing"
                 font.family: pw.serif; font.pixelSize: fits ? pw.px(2) : pw.px(1); color: pw.fg
             }
-            Mono {
+            PicSoft {
+                soft: pw.calm; font.family: pw.mono; font.pixelSize: pw.fs; color: pw.fg
                 x: pw.m; cap: pw.k(36); width: pw.width - 2 * pw.m - time.implicitWidth - pw.k(12); elide: Text.ElideRight
-                text: pw.has ? pw.root.trackArtistShown || pw.p.trackAlbum || "" : ""; opacity: 0.75
+                say: pw.has ? pw.root.trackArtistShown || pw.p.trackAlbum || "" : ""; full: 0.75
             }
             Mono {
                 id: time
@@ -135,12 +130,21 @@ PicBase {
         Item {
             id: lyr
             readonly property var ls: pw.root ? pw.root.lyrics : []
-            readonly property int i: pw.root && pw.root.lyricsState === "ok" ? pw.root.lyricIdx : -1
-            visible: pw.has && pw.root.lyricsState === "ok" && ls.length > 0
+            // текст уже от этого трека; пока ищем новый — строка остаётся на месте, чтобы окно не прыгало по высоте
+            readonly property string st: !pw.has ? "none" : pw.root.lyricsKey === pw.root.trackKey ? pw.root.lyricsState : "loading"
+            readonly property int i: st === "ok" ? pw.root.lyricIdx : -1
+            property bool kept: false
+            onStChanged: { if (st === "ok") kept = ls.length > 0; else if (st !== "loading") kept = false; set(); }
+            visible: pw.has && kept
             width: parent.width; height: pw.k(54); clip: true
             property string a: ""
             property string b: ""
-            function set() { a = (i >= 0 && ls[i] ? ls[i].s : "") || "..."; b = ls[i + 1] ? ls[i + 1].s : ""; roll.restart(); }
+            function set() {
+                const a1 = (i >= 0 && ls[i] ? ls[i].s : "") || "...", b1 = st === "ok" && ls[i + 1] ? ls[i + 1].s : "";
+                if (a1 === a && b1 === b) return;
+                a = a1; b = b1;
+                if (pw.calm) roll.restart();
+            }
             onIChanged: set()
             onLsChanged: set()
             Component.onCompleted: set()
@@ -154,7 +158,7 @@ PicBase {
             }
             Mono {
                 x: Math.round((parent.width - width) / 2); y: pw.k(32); width: Math.min(implicitWidth, parent.width - 2 * pw.m); elide: Text.ElideRight
-                text: lyr.b; font.pixelSize: pw.fsS; opacity: 0.5
+                text: lyr.b; font.pixelSize: pw.fsS; opacity: 0.5 * lyr.t
             }
         }
         Rectangle { visible: !!pw.p; width: parent.width; height: 2; color: pw.fg; opacity: 0.28 }

@@ -12,11 +12,62 @@ PicBase {
     readonly property int tall: 2 * k(222)
     readonly property var p: root ? root.player : null
     readonly property bool playing: !!p && p.isPlaying
-    readonly property string st: !root ? "" : root.hasTrack ? root.lyricsState : "idle"
     readonly property bool timed: st === "ok"
-    readonly property var ls: root && (timed || st === "plain") ? root.lyrics : []
-    readonly property int cur: timed ? root.lyricIdx : -1
     readonly property real len: root ? root.playerLen : 0
+
+    // ---- что показано: снимок трека ----
+    // Плеер меняет время, название и обложку не разом, потом ещё ищется текст. Поэтому старое один раз рассыпается целиком,
+    // и новое собирается, когда готово; долго нет — честно пишем, что ищем
+    property string st: ""               // loading | ok | plain | none | idle
+    property var ls: []
+    property int cur: -1                 // строка, которую поют
+    property string title: ""            // имя на рамке
+    readonly property string want: !root ? "" : !root.hasTrack ? "|idle" : root.trackKey + "|" + (root.lyricsKey === root.trackKey ? root.lyricsState : "loading")
+    property string got: ""
+    property real txt: 1                 // текст: 0 рассыпался .. 1 на месте
+    readonly property bool lost: want !== got && got !== "" && live      // уже другой трек
+    onWantChanged: if (live) settle.restart()
+    Timer { id: settle; interval: 40; onTriggered: pw.swapTrack() }
+    Timer { id: wait; interval: 900; onTriggered: { pw.apply(); turnIn.restart(); } }
+    NumberAnimation { id: turnOut; target: pw; property: "txt"; to: 0; duration: Fx.ms(200); onFinished: pw.emptied() }
+    NumberAnimation { id: turnIn; target: pw; property: "txt"; to: 1; duration: Fx.ms(420) }
+    function swapTrack() {
+        if (!live) return;
+        if (want === got) { if (txt < 1 && !turnIn.running) { wait.stop(); turnOut.stop(); turnIn.restart(); } return; }
+        if (turnOut.running) return;
+        if (txt > 0) { turnIn.stop(); turnOut.restart(); } else emptied();
+    }
+    function emptied() {
+        if (want.endsWith("|loading") || want === "|idle") { if (!wait.running) wait.restart(); return; }
+        wait.stop(); apply(); turnIn.restart();
+    }
+    function apply() {
+        got = want; st = want.slice(want.lastIndexOf("|") + 1);
+        ls = st === "ok" || st === "plain" ? root.lyrics : [];
+        title = root && root.hasTrack ? root.trackLabel : "";
+        row = 0; browse = false; backLater.stop();
+        cur = timed ? root.lyricIdx : -1;
+        if (p) voice = pos = p.position;
+        now.put();
+    }
+    function follow() {
+        if (!live || !timed || got !== want) return;
+        const i = root.lyricIdx;
+        if (i === cur) backLater.stop();
+        // назад — это перемотка или плеер обнулил время перед новым треком: чуть ждём, чтобы не мелькнуло начало старой песни
+        else if (i < cur && Date.now() - jumpAt > 700) backLater.restart();
+        else { backLater.stop(); cur = i; }
+    }
+    property real jumpAt: 0
+    Timer { id: relabel; interval: 120; onTriggered: if (pw.got === pw.want && pw.root.hasTrack) pw.title = pw.root.trackLabel }
+    Timer { id: backLater; interval: 300; onTriggered: if (pw.got === pw.want && pw.timed) pw.cur = pw.root.lyricIdx }
+    Connections {
+        target: pw.root
+        function onLyricIdxChanged() { pw.follow(); }
+        function onTrackLabelChanged() { relabel.restart(); }
+        // пришло точное время слов, текст тот же
+        function onLyricsChanged() { if (pw.timed && pw.got === pw.want) { pw.ls = pw.root.lyrics; now.remark(); } }
+    }
     component Mono: PicText { font.family: pw.mono; font.pixelSize: pw.fs; color: pw.fg }
 
     // позиция плеера приходит раз в четверть секунды; между опросами досчитываем сами, иначе заливка дёргается
@@ -29,11 +80,13 @@ PicBase {
             const q = pw.p, now = Date.now();
             if (q.position !== pw.seenPos) { pw.seenPos = q.position; pw.seenAt = now; }
             pw.pos = Math.min(pw.seenPos + (q.isPlaying ? (now - pw.seenAt) / 1000 : 0), pw.seenPos + 0.4);
+            if (!backLater.running && !pw.lost) pw.voice = pw.pos;
         }
     }
     readonly property real slow: Math.floor(pos * 4) / 4      // для бегунка и иглы: их анимация не успевает, если дёргать каждый кадр
-    readonly property real at: pos + (root ? root.lyricsOffset : 0)      // место в тексте: с ручным сдвигом
-    function seek(t) { if (!p || !p.canSeek) return; p.position = Math.max(0, t); seenPos = -1; pos = Math.max(0, t); }
+    property real voice: 0               // то же, но замирает, пока плеер переключает трек: старая строка не гаснет раньше времени
+    readonly property real at: voice + (root ? root.lyricsOffset : 0)      // место в тексте: с ручным сдвигом
+    function seek(t) { if (!p || !p.canSeek) return; jumpAt = Date.now(); p.position = Math.max(0, t); seenPos = -1; pos = Math.max(0, t); voice = pos; }
 
     // ---- прокрутка: строка сжимается в список, через 4 с покоя всё возвращается ----
     property bool browse: false
@@ -49,8 +102,11 @@ PicBase {
         calm.restart();
     }
     Timer { id: calm; interval: 4000; onTriggered: pw.browse = false }
-    onLiveChanged: if (!live) browse = false
-    onStChanged: { row = 0; browse = false; }
+    onLiveChanged: {
+        for (const a of [settle, wait, turnOut, turnIn]) a.stop();
+        txt = 1;
+        if (live) apply(); else browse = false;
+    }
 
     MouseArea {
         anchors.fill: parent; acceptedButtons: Qt.NoButton
@@ -62,19 +118,20 @@ PicBase {
     }
 
     // ---- пластинка ----
-    readonly property string art: p && root.hasTrack && p.trackArtUrl ? String(p.trackArtUrl) : ""
+    PicArt { id: cov; w: pw; px: 512; fit: Image.PreserveAspectCrop }
     readonly property int back: 2 * Math.round(k(85) * b)     // на сколько откатилась
     Item {
         id: cover
         width: 256; height: 256; visible: false
         layer.enabled: true; layer.smooth: true; layer.mipmap: true
-        Image { id: img; anchors.fill: parent; source: pw.art; asynchronous: true; fillMode: Image.PreserveAspectCrop; sourceSize.width: 512 }
+        Image { id: img; anchors.fill: parent; source: cov.shown; asynchronous: true; fillMode: cov.fit; sourceSize.width: cov.px }
     }
     PicScene {
         id: rec
         w: pw; x: -pw.back; width: 2 * pw.k(193); height: pw.height
         property var src: cover
         property real has: img.status === Image.Ready ? 1 : 0
+        property real fade: cov.fade
         property real cy: pw.implicitHeight / 4
         Behavior on cy { enabled: pw.live; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
         property vector3d at: Qt.vector3d(pw.k(45), cy, pw.k(120))
@@ -87,8 +144,8 @@ PicBase {
         gain: pw.root && pw.root.hasTrack ? 1 : 0.6
         // рука поворачивается вокруг стойки так, чтобы головка встала на нужный радиус: край — начало песни, у ярлыка — конец
         property real frac: seekBar.dragging ? seekBar.v : pw.len > 0 ? Math.min(1, pw.slow / pw.len) : 0
-        property real needle: at.z * (pw.p ? 0.93 - 0.43 * frac : 1.10)
-        Behavior on needle { NumberAnimation { duration: Fx.ms(500); easing.type: Easing.OutCubic } }
+        property real needle: at.z * (pw.p && !pw.lost ? 0.93 - 0.43 * frac : 1.10)      // смена трека: рука снимается с пластинки
+        Behavior on needle { NumberAnimation { duration: Fx.ms(600); easing.type: Easing.InOutCubic } }
         readonly property var pose: {
             const px = pw.k(176), py = pw.k(13), dx = at.x - px, dy = at.y - py, d = Math.hypot(dx, dy), l = Math.max(pw.k(118), d - at.z * 0.50);
             const f = Math.atan2(dy, dx) - Math.acos(Math.max(-1, Math.min(1, (d * d + l * l - needle * needle) / (2 * d * l))));
@@ -98,7 +155,7 @@ PicBase {
         property vector4d arm: Qt.vector4d(pose[0], pose[1], pose[2], pose[3])
         property vector2d head: Qt.vector2d(pose[4], pose[5])
         hole0: Qt.vector4d(pw.nameBox.x + pw.back, pw.nameBox.y, pw.nameBox.z, pw.nameBox.w)
-        fragmentShader: Qt.resolvedUrl("vinylrec.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("lyricdisc.frag.qsb")
         MouseArea { width: parent.width; height: parent.height; enabled: !!pw.p; cursorShape: Qt.PointingHandCursor; onClicked: pw.p.togglePlaying() }
     }
 
@@ -157,56 +214,91 @@ PicBase {
         }
     }
     function lineAt(i) { return i >= 0 && i < ls.length ? ls[i].s : ""; }
-    readonly property string note: !root || timed || st === "plain" ? "" : st === "loading" ? "Looking for the words" : root.hasTrack ? "No words for this one" : "Nothing is playing"
-    readonly property bool pause: timed && (cur < 0 || lineAt(cur) === "")      // вступление или проигрыш
+    readonly property string note: timed || st === "plain" ? "" : st === "loading" ? "Looking for the words" : st === "none" ? "No words for this one" : st === "idle" ? "Nothing is playing" : ""
+
+    // весь текст рассыпается точками и собирается от пластинки
+    Item {
+        anchors.fill: parent
+        layer.enabled: pw.txt < 1
+        layer.effect: ShaderEffect {
+            readonly property real p: pw.txt
+            readonly property real ox: pw.tx
+            readonly property real rr: 0
+            readonly property size size: Qt.size(width, height)
+            readonly property rect shape: Qt.rect(0, 0, width, height)
+            fragmentShader: Qt.resolvedUrl("picreveal.frag.qsb")
+        }
 
     Item {
         id: now
         x: pw.tx + pw.back; y: 0; width: pw.tw; height: pw.low
         opacity: 1 - pw.b; visible: opacity > 0
-        // смена строки: старая уходит вверх, новая поднимается снизу
+        // смена строки: спетая уходит вверх и мельчает, следующие едут за ней
         property real t: 1
-        property int shown: -2
-        function set() {
-            if (pw.cur === shown && !pw.note) return;
-            old.s = main.s; old.marks = main.marks; old.y = main.y;
+        property int shown: -1
+        function put() {
+            turn.stop(); t = 1; old.s = "";
             shown = pw.cur;
-            main.s = pw.note || pw.lineAt(pw.cur);
-            main.marks = pw.cur >= 0 ? pw.root.lineMarks(pw.cur) : [];
-            if (pw.live) turn.restart();
+            main.s = pw.note || pw.lineAt(pw.cur); remark();
         }
-        Connections { target: pw; function onCurChanged() { now.set(); } function onNoteChanged() { now.shown = -2; now.set(); } function onLsChanged() {
-            // пришло только точное время слов, текст тот же — строку заново не показываем
-            if (now.shown === pw.cur && pw.cur >= 0 && main.s === pw.lineAt(pw.cur)) { main.marks = pw.root.lineMarks(pw.cur); return; }
-            now.shown = -2; now.set();
-        } }
-        Component.onCompleted: set()
-        NumberAnimation { id: turn; target: now; property: "t"; from: 0; to: 1; duration: Fx.ms(320); easing.type: Easing.OutCubic }
+        function remark() { main.marks = pw.cur >= 0 ? pw.root.lineMarks(pw.cur) : []; }
+        function step() {
+            if (pw.cur === shown) return;
+            old.s = main.s; old.marks = main.marks; old.y = main.y;
+            t = 0; shown = pw.cur;
+            main.s = pw.lineAt(pw.cur); remark();
+            turn.restart();
+        }
+        Connections { target: pw; function onCurChanged() { if (pw.live && pw.got === pw.want) now.step(); } }
+        NumberAnimation { id: turn; target: now; property: "t"; from: 0; to: 1; duration: Fx.ms(340); easing.type: Easing.OutCubic }
         readonly property int slide: Math.round((1 - t) * pw.k(22))
 
         readonly property int lh: pw.k(32)
-        readonly property int prevH: pw.timed && pw.cur > 0 ? lh : 0
-        readonly property string tr: pw.root && pw.root.lyricsTrState === "ok" && pw.cur >= 0 ? pw.root.lyricsTr[pw.cur] || "" : ""
-        readonly property int mainH: pw.pause ? pw.k(54) : main.height + (tr ? trT.height + pw.k(4) : 0)
+        readonly property int prevH: pw.timed && shown > 0 ? lh : 0
+        readonly property bool pause: pw.timed && (shown < 0 || pw.lineAt(shown) === "")      // вступление или проигрыш
+        readonly property string tr: pw.root && pw.root.lyricsTrState === "ok" && shown >= 0 ? pw.root.lyricsTr[shown] || "" : ""
+        readonly property int mainH: pause ? pw.k(54) : main.height + (tr ? trT.height + pw.k(4) : 0)
         readonly property int room: height - pw.k(16) - pw.footH
         readonly property int nexts: pw.timed ? Math.max(0, Math.min(4, Math.floor((room - prevH - mainH - pw.k(8)) / lh))) : 0
         readonly property int y0: pw.k(16) + Math.round((room - prevH - mainH - pw.k(8) - nexts * lh) / 2)
+        // перевод пришёл позже строки — она подвигается, а не прыгает
+        property real my: y0 + prevH + pw.k(4)
+        Behavior on my { enabled: pw.live && now.t >= 1 && pw.txt >= 1; NumberAnimation { duration: Fx.ms(260); easing.type: Easing.OutCubic } }
 
-        PicText {
-            visible: now.prevH > 0
-            y: now.y0 + now.slide; width: parent.width; elide: Text.ElideRight
-            text: pw.lineAt(pw.cur - 1) || "..."; font.family: pw.serif; font.pixelSize: pw.px(1); color: pw.fg; opacity: 0.45 * now.t
+        // мелкие строки: у каждой своё место, на смене строки они едут туда, а не появляются заново
+        Repeater {
+            model: pw.timed ? pw.ls.length : 0
+            PicText {
+                id: sm
+                required property int index
+                readonly property int rel: index - now.shown
+                readonly property bool near: rel >= -2 && rel <= 6
+                readonly property bool moves: near && pw.live && pw.txt >= 1
+                y: rel < 0 ? now.y0 + (rel + 1) * now.lh : rel === 0 ? now.y0 + now.prevH + pw.k(8) : now.y0 + now.prevH + now.mainH + pw.k(8) + (rel - 1) * now.lh
+                opacity: rel === -1 ? 0.45 : rel > 0 && rel <= now.nexts ? Math.max(0.15, 0.65 - 0.18 * (rel - 1)) : 0
+                Behavior on y { enabled: sm.moves; NumberAnimation { duration: Fx.ms(340); easing.type: Easing.OutCubic } }
+                Behavior on opacity { enabled: sm.moves; NumberAnimation { duration: Fx.ms(sm.rel === 0 ? 110 : 260) } }
+                visible: near && opacity > 0
+                width: now.width; elide: Text.ElideRight
+                text: near ? pw.lineAt(index) || "..." : ""; font.family: pw.serif; font.pixelSize: pw.px(1); color: pw.fg
+            }
         }
-        Big { id: old; opacity: Math.max(0, 1 - now.t * 2.5); visible: opacity > 0 && !pw.note; transform: Translate { y: -now.t * pw.k(30) } }
-        Big { id: main; y: now.y0 + now.prevH + pw.k(4) + now.slide; opacity: now.t; visible: !pw.pause || !!pw.note; sing: !pw.note }
-        Mono { id: trT; visible: now.tr !== "" && !pw.pause; y: main.y + main.height + pw.k(2); width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: now.tr; opacity: 0.7 * now.t }
+        Big { id: old; opacity: Math.max(0, 1 - now.t * 2.5); visible: opacity > 0 && s !== ""; transform: Translate { y: -now.t * pw.k(30) } }
+        Big { id: main; y: Math.round(now.my) + now.slide; opacity: now.t; visible: !now.pause; sing: !pw.note }
+        Mono {
+            id: trT
+            property real on: now.tr !== "" ? 1 : 0
+            Behavior on on { enabled: pw.live && now.t >= 1; NumberAnimation { duration: Fx.ms(260) } }
+            visible: now.tr !== "" && !now.pause; y: main.y + main.height + pw.k(2); width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; text: now.tr; opacity: 0.7 * now.t * on
+        }
         // проигрыш: три квадрата заполняются до следующей строки
         Row {
-            visible: pw.pause && !pw.note
-            y: now.y0 + now.prevH + pw.k(20); spacing: pw.k(12)
-            readonly property real t0: pw.cur >= 0 && pw.ls[pw.cur] ? pw.ls[pw.cur].t : 0
-            readonly property real t1: pw.ls[pw.cur + 1] ? pw.ls[pw.cur + 1].t : pw.len
-            readonly property real f: Math.max(0, Math.min(1, (pw.at - t0) / Math.max(0.1, t1 - t0)))
+            opacity: now.pause && !pw.note ? 1 : 0; visible: opacity > 0
+            Behavior on opacity { enabled: pw.live && pw.txt >= 1; NumberAnimation { duration: Fx.ms(160) } }
+            y: Math.round(now.my) + pw.k(16); spacing: pw.k(12)
+            readonly property real t0: now.shown >= 0 && pw.ls[now.shown] ? pw.ls[now.shown].t : 0
+            readonly property real t1: pw.ls[now.shown + 1] ? pw.ls[now.shown + 1].t : pw.len
+            readonly property real f: !now.pause ? 1 : Math.max(0, Math.min(1, (pw.at - t0) / Math.max(0.1, t1 - t0)))
             Repeater {
                 model: 3
                 Rectangle {
@@ -214,15 +306,6 @@ PicBase {
                     width: pw.k(20); height: width; color: "transparent"; border.width: 2; border.color: pw.fg
                     Rectangle { width: parent.width; height: Math.round(parent.height * Math.max(0, Math.min(1, parent.parent.f * 3 - parent.index))); y: parent.height - height; color: pw.fg }
                 }
-            }
-        }
-        Repeater {
-            model: now.nexts
-            PicText {
-                required property int index
-                y: now.y0 + now.prevH + now.mainH + pw.k(8) + index * now.lh + now.slide; width: parent.width; elide: Text.ElideRight
-                text: pw.cur + 1 + index < pw.ls.length ? pw.lineAt(pw.cur + 1 + index) || "..." : ""
-                font.family: pw.serif; font.pixelSize: pw.px(1); color: pw.fg; opacity: Math.max(0.15, 0.65 - 0.18 * index) * now.t
             }
         }
     }
@@ -269,6 +352,7 @@ PicBase {
             }
         }
     }
+    }
 
     // ---- низ: перевод, перемотка, время ----
     Item {
@@ -291,8 +375,10 @@ PicBase {
         PicSeek {
             id: seekBar
             w: pw; visible: pw.len > 0; usable: !!pw.p && pw.p.canSeek
-            x: trTag.width + pw.k(14); y: Math.round(parent.height / 2 - mid); width: info.x - pw.k(14) - x
+            x: trW + pw.k(14); y: Math.round(parent.height / 2 - mid); width: info.x - pw.k(14) - x
             pos: pw.slow; len: pw.len
+            property real trW: trTag.width
+            Behavior on trW { enabled: pw.live; NumberAnimation { duration: Fx.ms(200); easing.type: Easing.OutCubic } }
             onMoved: to => pw.seek(to)
         }
         Mono {

@@ -1,6 +1,6 @@
 #version 440
 // Пластинка в окне с текстом песни (bar/PicLyrics.qml): на ярлыке обложка трека, игла стоит там, где песня сейчас
-// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o vinylrec.frag.qsb vinylrec.frag
+// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o lyricdisc.frag.qsb lyricdisc.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -18,6 +18,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 head;      // головка
     float needle;   // радиус, на котором стоит игла
     vec4 hole0;     // место под имя окна, px
+    float fade;     // ярлык: 0 пустой .. 1 виден
 };
 layout(binding = 1) uniform sampler2D src;
 float b2(vec2 a) { return 2.0 * abs(a.x - a.y) + a.y; }
@@ -48,6 +49,7 @@ void main() {
                 v = pow(clamp((s - lo * 0.85) / w, 0.0, 1.0), clamp(log(0.45) / log(m), 0.55, 1.8)) + (s - lum(q + 0.5, 2.5)) / w * 0.9;
             } else v = abs(q.y) < 0.16 ? 0.95 : 0.35 + 0.35 * step(0.0, q.y);      // без обложки — полоса на ярлыке, видно, что крутится
         }
+        if (r < L) v *= fade;
         if (abs(r - L) < 0.9) v = 1.0;
         if (r < 2.6) v = neg;
         g = clamp(neg > 0.5 ? 1.0 - v : v, 0.0, 1.0);

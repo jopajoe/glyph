@@ -37,6 +37,13 @@ Item {
     property string own: ""
     readonly property string ownNow: menu && menu.menuKind === cur ? String(menu.title || "") : ""
     onOwnNowChanged: if (ownNow) own = ownNow
+    // имя сменилось при открытом окне (другой трек): собирается заново, разрыв рамки плавно подстраивается
+    property real nameP: 1
+    onOwnChanged: if (live && p >= 1 && swap >= 1) nameAnim.restart()
+    NumberAnimation { id: nameAnim; target: pm; property: "nameP"; from: 0; to: 1; duration: Fx.ms(360) }
+    TextMetrics { id: nameM; font.family: nameT.font.family; font.pixelSize: nameT.font.pixelSize; text: "[ " + pm.title + " ]" }
+    property real nameW: Math.ceil(nameM.advanceWidth)
+    Behavior on nameW { enabled: pm.live && pm.p >= 1 && pm.swap >= 1; NumberAnimation { duration: Fx.ms(240); easing.type: Easing.OutCubic } }
     readonly property string title: (kinds[cur] || [""])[0] || own || cur.toUpperCase()
 
     property real boxH: fullH
@@ -136,17 +143,17 @@ Item {
         Item {
             id: name
             x: Math.round(pm.cw * 2); y: -pm.head
-            width: nameT.implicitWidth * frame.t; height: nameT.implicitHeight + 3
+            width: pm.nameW * frame.t; height: nameT.implicitHeight + 3
             visible: frame.t > 0
-            clip: frame.t < 1
+            clip: width < nameT.implicitWidth
             PicText {
                 id: nameT
                 anchors.verticalCenter: parent.verticalCenter
-                text: Fx.scramble("[ " + pm.title + " ]", Math.min(frame.t, pm.swap), "barMenu")
+                text: Fx.scramble("[ " + pm.title + " ]", Math.min(frame.t, pm.swap, pm.nameP), "barMenu")
                 font.family: pm.host ? pm.host.fontName : ""; font.pixelSize: pm.host ? pm.host.menuFontSize : 14
                 color: frame.col
             }
         }
     }
-    readonly property real cw: nameT.implicitWidth / Math.max(1, nameT.text.length)     // ширина символа
+    readonly property real cw: nameM.advanceWidth / Math.max(1, nameM.text.length)     // ширина символа
 }

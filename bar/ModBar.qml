@@ -1604,6 +1604,9 @@ Scope {
         return t.length > 34 ? t.slice(0, 31) + "..." : t;
     }
 
+    // обложка текущего трека грузится заранее: плеер открывается сразу с ней (размер — как в PicArt.qml)
+    Image { visible: false; source: root.hasTrack && root.player.trackArtUrl ? root.player.trackArtUrl : ""; asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize.width: 680 }
+
     // ================= распознавание трека =================
     // браузер / YouTube отдают в MPRIS канал вместо артиста и название с мусором:
     // "(106) Song - Artist (Official Video)", "Artist - Topic", "ArtistVEVO"...
@@ -1729,7 +1732,7 @@ Scope {
     readonly property string trackKey: hasTrack ? (player.trackArtist || "") + "|" + player.trackTitle : ""
     // трек распознаём всегда (не только при открытом тексте): название сменилось — через паузу ищем
     onTrackKeyChanged: { lastTrackChange = Date.now(); trackCanon = null; trackIdTimer.restart(); }
-    Timer { id: trackIdTimer; interval: 700; onTriggered: root.fetchLyrics() }
+    Timer { id: trackIdTimer; interval: root.lyricsOpen ? 400 : 700; onTriggered: root.fetchLyrics() }
     onLyricsOpenChanged: if (lyricsOpen) { fetchLyrics(); fetchWords(); }
     onLyricsStateChanged: fetchWords()
     function parseLrc(txt) {
@@ -5011,7 +5014,7 @@ Scope {
             host: root; kind: "lyrics"; live: root.lyricsOpen; p: lyricsWin.openP
             bgColor: Theme.bgBar(0.6, lyricsSpot)
             btnW: 200; btnX: (fullW - btnW) / 2          // раскрывается из середины
-            menu: QtObject { readonly property string menuKind: "lyrics"; readonly property string title: { const s = root.hasTrack ? root.trackLabel : "LYRICS"; return s.length > 48 ? s.slice(0, 47) + "..." : s; } }
+            menu: QtObject { readonly property string menuKind: "lyrics"; readonly property string title: lyrView.content && lyrView.content.title || "LYRICS" }
             MouseArea {
                 readonly property var box: lyrView.content ? lyrView.content.nameBox : Qt.vector4d(0, 0, 0, 0)
                 x: box.x; width: box.z; height: lyrView.head * 2
