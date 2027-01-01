@@ -13,6 +13,31 @@ QtObject {
         if (w) return "open on workspace " + w.workspace.name + (last ? ", " + last : "");
         return n ? "opened " + n + (n === 1 ? " time" : " times") + (last ? ", last one " + last : "") : "";
     }
+    // про выбранное парами [подпись, значение]; more — с подробностями (справа от списка в стиле big)
+    function facts(r, more) {
+        if (!r) return [];
+        if (r.kind === "app") {
+            const e = r.e, u = app.usageView, n = u[e.id] || 0, t = (u._t || {})[e.id] || 0, w = app.findWindows(e);
+            const out = [["opened", n ? n + (n === 1 ? " time" : " times") : "never from here"], ["last", t ? app.ago(t) : "-"],
+                         ["window", w.length > 1 ? w.length + " open" : w.length ? "workspace " + w[0].workspace.name : "not open"]];
+            if (!more) return out;
+            const c = (e.command || []).filter(x => !/^(env|[A-Z_]+=.*)$/.test(x)), bin = String(c[0] || "").split("/").pop();
+            const k = (e.categories || []).filter(x => x && !/^(X-|Qt|KDE|GTK|GNOME|Core|ConsoleOnly)/.test(x)).slice(0, 2).map(x => x.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase());
+            return out.concat(bin ? [["command", bin]] : [], k.length ? [["kind", k.join(", ")]] : []);
+        }
+        // строка «то же в другом месте»: заодно напоминаем, с чего начинать запрос, чтобы попасть туда сразу
+        if (more && (r.kind === "go" || r.kind === "web" && app.appHit)) return [["~", "files"], [";", "clipboard"], [":", "symbols"], [">", "command"], ["> kill", "processes"], ["?", "google"]];
+        if (r.cur) { const f = r.from.toLowerCase(), c = r.cur.toLowerCase(), k = x => String(parseFloat(x.toPrecision(4))); return [["rate", "1 " + f + " = " + k(r.rate) + " " + c], ["back", "1 " + c + " = " + k(1 / r.rate) + " " + f], ["from", r.age]].concat(more ? [10, 50, 100, 500, 1000].map(x => [x + " " + f, k(x * r.rate) + " " + c]) : []); }
+        if (more && (r.kind === "binds" || r.kind === "deps")) return ((spec(r).d || {}).rows || []).slice(0, 6);
+        if (r.kind === "color") return r.col.vals.map(x => [x[0] === "#" ? "hex" : x.split("(")[0], x]).concat([["lightness", Math.round(r.col.l * 100) + "%"]]);
+        return [];
+    }
+    function say(r) {
+        if (!r) return "";
+        if (r.kind === "app") return r.e.comment && r.e.comment !== r.e.genericName && r.e.comment !== r.e.name ? r.e.comment : "";
+        if (r.kind === "update" || r.kind === "updated") return ((r.kind === "update" ? app.upd.log : (app.updDone || {}).log) || []).slice(0, 5).map(x => x.s).join("\n");
+        return r.kind === "go" ? r.say : r.kind === "web" ? "Opens the search in your browser." : r.red && r.kind === "binds" ? "Enter copies the lines for the Hyprland config." : r.red ? "Enter copies the install command." : "";
+    }
     function cardOf(r) { return app.cardCache[String(r.kind === "web" ? r.label : app.ansQ).toLowerCase()] || null; }
     function pic(w) { return w && w.imgs && w.imgs.length ? { pic: "file://" + w.imgs[0].p, shot: w.imgs[0] } : {}; }
     function spec(r) {
@@ -67,6 +92,7 @@ QtObject {
             return put({ key: "file:" + r.full, pic: im && pv ? a.previewImg : "", wide: 0.36, align: 0.4, text: !im && pv ? a.previewText : "" });
         }
         case "guide": { const g = a.guide.find(x => s.title === x.ex.padEnd(10) + x.what) || { ex: "", what: s.title }; return put({ glyph: g.ex, title: g.what, sub: g.say || "", act: g.fill ? "try it" : "" }); }
+        case "go": return put({ glyph: r.sign, nerd: true, at: -1, sub: r.desc, act: "look there" });
         case "update": return put({ title: "Glyph", glyph: "^", sub: "a new version", right: r.desc, act: "update and restart", body: "log", d: { log: a.upd.log || [], n: a.upd.behind, note: a.upd.dirty ? "Local changes in the shell folder may block it." : "" } });
         case "updated": return put({ title: "What's new", glyph: "*", sub: "glyph was updated", right: r.desc, act: "got it", body: "log", d: { log: (a.updDone || {}).log || [], n: ((a.updDone || {}).log || []).length } });
         case "updCheck": return put({ act: "check again" });

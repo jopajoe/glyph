@@ -3,7 +3,7 @@ import Quickshell
 import "../common"
 import "answers.js" as Ans
 
-// Строка списка лаунчера в стиле big: номер, значок точками, имя, точки до описания
+// Строка списка лаунчера (BigList.qml): номер, значок точками, имя, точки до описания
 Item {
     id: q
     property var app: null               // ModLauncher
@@ -11,43 +11,27 @@ Item {
     property int line: 0                 // на какой высоте окна — для появления
     property bool num: true
     property real screenW: 2560
-    property bool slide: false           // стиль card: белая полоса одна на весь список и ездит между строками
-    property real barY: height           // где она относительно этой строки
+    property real barY: height           // где белая полоса списка относительно этой строки
     readonly property var r: app && i >= 0 ? app.results[i] || null : null
-    readonly property bool hot: r !== null && i === app.sel && i !== app.onPlate
     // действия по Shift: строка проступает из шума, каждая следующая чуть позже
     readonly property int xk: app && app.xCount > 0 && i > app.shiftAt && i <= app.shiftAt + app.xCount ? i - app.shiftAt : 0
     readonly property real xp: xk ? Math.max(0, Math.min(1, app.xReveal * (1 + 0.25 * app.xCount) - 0.25 * (xk - 1))) : 1
     property real cut: height            // сколько строки видно сверху, пока она раскрывается
     readonly property real p: app ? Math.min(xp, app.rowP(line)) : 1
     visible: r !== null && p > 0
-    // строка только что ушла с плашки — белая полоса сматывается
-    property real hp: 0
-    property int lastI: -1
-    onIChanged: { if (app && !app.jump && i >= 0 && i === app.homeWas) { hp = 1; fall.restart(); } lastI = i; }
-    NumberAnimation { id: fall; target: q; property: "hp"; to: q.hot ? 1 : 0; duration: Fx.ms(220); easing.type: Easing.OutCubic }
-    onHotChanged: { fall.stop(); hotA.to = hot ? 1 : 0; hotA.restart(); }
-    NumberAnimation { id: hotA; target: q; property: "hp"; duration: Fx.ms(110); easing.type: Easing.OutCubic }
     readonly property bool isApp: r !== null && (r.kind === "app" || r.kind === "appact" || r.kind === "x" && !!r.e)
-    readonly property string name: !r ? "" : r.kind === "app" ? r.e.name : slide && r.kind === "guide" ? r.ex : slide && r.cur ? r.sum + " " + r.cur.toLowerCase() : r.kind === "calc" ? String(r.label).replace(/^= /, "") : String(r.label)
-    readonly property string desc: !r ? "" : r.kind === "app" ? r.e.genericName || r.e.comment || "" : slide && r.kind === "guide" ? r.what : slide && r.cur ? q.i === 0 ? "answer" : "" : String(r.desc || "")
+    readonly property string name: !r ? "" : r.kind === "app" ? r.e.name : r.kind === "guide" ? r.ex : r.cur ? r.sum + " " + r.cur.toLowerCase() : r.kind === "calc" ? String(r.label).replace(/^= /, "") : String(r.label)
+    readonly property string desc: !r ? "" : r.kind === "app" ? r.e.genericName || r.e.comment || "" : r.kind === "guide" ? r.what : r.cur ? q.i === 0 ? "answer" : "" : String(r.desc || "")
     readonly property int x0: num ? 44 : 14
-    readonly property string clip0: slide && r !== null && r.kind === "clip" ? Ans.clipSign(r.label, r.sign === "#") : ""
+    readonly property bool named: r !== null && (["app", "go", "web", "dict", "mean", "wiki", "pkg", "calc", "tz"].includes(r.kind) || !!r.cur)       // имя — шрифтом заголовков, данные — моноширинным
+    readonly property string clip0: r !== null && r.kind === "clip" ? Ans.clipSign(r.label, r.sign === "#") : ""
 
     // строка нарисована один раз светлым, а пока по ней едет белая полоса — ещё раз чёрным, обрезанным по полосе
     Item {
         width: q.width; height: Math.min(q.height, q.cut); clip: q.cut < q.height
         Face { width: q.width; height: q.height }
         Loader {
-            active: !q.slide && q.hp > 0
-            sourceComponent: Rectangle {
-                width: Math.round(q.width * q.hp); height: q.height; clip: true
-                color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
-                Face { width: q.width; height: q.height; hot: true }
-            }
-        }
-        Loader {
-            active: q.slide && q.r !== null && Math.abs(q.barY) < q.height
+            active: q.r !== null && Math.abs(q.barY) < q.height
             sourceComponent: Rectangle {
                 y: Math.max(0, Math.round(q.barY)); width: q.width; height: q.height - Math.abs(Math.round(q.barY)); clip: true
                 opacity: Math.min(1, q.p * 1.5)
@@ -85,7 +69,8 @@ Item {
         BigText {
             id: nm
             x: q.x0 + 32
-            anchors.verticalCenter: parent.verticalCenter
+            s: q.named ? 32 : 14
+            y: q.named ? Math.round(q.height / 2 + 6 - baselineOffset) : Math.round((q.height - height) / 2)
             width: Math.min(implicitWidth, (q.width - x) * (q.desc ? 0.68 : 1) - 12)
             elide: Text.ElideRight
             color: f.fg
@@ -124,7 +109,7 @@ Item {
             if (!a.hoverPos) { a.hoverPos = { x: g.x, y: g.y }; return; }
             if (Math.abs(g.x - a.hoverPos.x) + Math.abs(g.y - a.hoverPos.y) < 4) return;
             a.hoverPos = { x: g.x, y: g.y };
-            a.hoverSel(q.i);
+            a.sel = q.i;
         }
         onClicked: m => { q.app.shiftLaunch = (m.modifiers & Qt.ShiftModifier) !== 0; q.app.launch(q.i); q.app.shiftLaunch = false; }
         onWheel: w => q.app.wheelBy(w.angleDelta.y)

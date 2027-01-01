@@ -33,29 +33,22 @@ Scope {
     readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property int cols: 100         // ширина окна в символах
     readonly property int previewCols: 40   // панель предпросмотра справа (режимы ; и :)
-    readonly property int visRows: paned ? bigSlots : big ? bigSlots + 1 : 10       // строк списка
+    readonly property int visRows: big ? bigSlots : 10       // строк списка
     readonly property int dictCols: 54      // панель словарной статьи (шире: статья длинная)
     readonly property var fxDefaults: ["USD", "EUR", "RUB"]   // во что переводить, если валюта не указана
     function scramble(str, p) { return Fx.scramble(str, p, "launcher"); }
     // вид «TUI в терминале» (Settings → Apps → launcher → style): рамка со скруглением как у окон Hyprland,
     // секции с подписями, приглашение шелла, номера строк, статусная строка с подсказками клавиш,
     // полоса прокрутки на стенке рамки; classic — прежний вид.
-    // big (по умолчанию) — выбранное крупно на белой плашке, остальное под ней (BigView.qml); рамка и приглашение — от tui.
+    // big (по умолчанию) — выбранное крупно на белой плашке, под ней список (BigView.qml); рамка и приглашение — от tui.
     // card — слева список, справа карточка выбранного (CardView.qml); ответы, картинки точками и подробности у них общие
     readonly property bool tui: Settings.launcher("style") !== "classic"
     readonly property bool paned: Settings.launcher("style") === "card"
     readonly property bool big: paned || Settings.launcher("style") === "big"
     property real cardHead: 540             // сколько места у строки поиска в стиле card (задаёт CardView)
-    property int bigSlots: 12               // сколько строк под плашкой (задаёт BigView)
-    property int bigStep: 6                 // на сколько листать: столбец
+    property int bigSlots: 8                // сколько строк списка видно (задаёт BigList)
     property real bigExtra: 0               // насколько окну можно вырасти вниз
     readonly property real headW: 20 + prompt.implicitWidth + qMeasure.implicitWidth + 24
-    // строка на плашке. Мышь её не меняет: иначе список перестраивался бы прямо под курсором
-    property int onPlate: 0
-    property int homeWas: -1
-    property bool byMouse: false
-    function hoverSel(i) { byMouse = true; sel = i; byMouse = false; }
-    onSelChanged: if (!byMouse && !(shiftAt >= 0 && sel > shiftAt && sel <= shiftAt + xCount)) { homeWas = onPlate; onPlate = sel; }
     // колонка номеров строк: всегда под 3 цифры — от числа результатов не зависит, иначе при смене запроса
     // (9 -> 102 результата) колонка расширялась и все строки съезжали вбок
     readonly property real gut: tui ? Math.ceil(4.5 * numProbe.width) : 0
@@ -518,7 +511,7 @@ Scope {
         const desc = "rates " + (h < 1 ? "<1h" : h + "h") + " ago";
         let targets = f.to ? [f.to] : fxDefaults.filter(c => c !== f.from && rates[c] !== undefined);
         // карточка: под ответом та же сумма в других валютах
-        if (paned) targets = targets.concat(["USD", "EUR", "GBP", "JPY", "CHF", "CNY", "TRY", "PLN", "RSD", "RUB"].filter(c => c !== f.from && !targets.includes(c) && rates[c] !== undefined)).slice(0, 8);
+        if (big) targets = targets.concat(["USD", "EUR", "GBP", "JPY", "CHF", "CNY", "TRY", "PLN", "RSD", "RUB"].filter(c => c !== f.from && !targets.includes(c) && rates[c] !== undefined)).slice(0, 8);
         return targets.map(t => {
             const v = f.amount * rates[t] / rates[f.from];
             return { kind: "fx", label: (Number.isInteger(f.amount) ? fmtMoney(f.amount).replace(/\.00$/, "") : fmtMoney(f.amount)) + " " + f.from + " = " + fmtMoney(v) + " " + t,
@@ -555,7 +548,16 @@ Scope {
         { ex: "play",    what: "player",      fill: "play", say: "pause, next, prev, song" },
     ]
     function guideRows() {
-        return guide.map(g => ({ kind: "guide", ex: g.ex, what: g.what, sign: paned ? String.fromCodePoint(0xF018D) : " ", nerd: paned, label: g.ex.padEnd(10) + g.what, desc: big ? g.say : "", fill: g.fill, at: -1, len: 0 }));
+        return guide.map(g => ({ kind: "guide", ex: g.ex, what: g.what, sign: big ? String.fromCodePoint(0xF018D) : " ", nerd: big, label: g.ex.padEnd(10) + g.what, desc: big ? g.say : "", fill: g.fill, at: -1, len: 0 }));
+    }
+    // нашлись программы — внизу списка тот же запрос в других местах: файлы, буфер, команда
+    function goRows(raw) {
+        return [["files", 0xF024B, "~", "with this in the name", "Looks through your home folder by name."],
+                ["clipboard", 0xF014C, ";", "copied text with this in it", "What you copied before, enter pastes it."],
+                ["symbols", 0xF01F2, ":", "emoji and signs by this name", "Enter pastes the symbol where you were typing."],
+                ["processes", 0xF035B, "> kill ", "running now", "Finds a running program, enter ends it."],
+                ["command", 0xF018D, ">", "run this in a terminal", "Opens a terminal with this command."]]
+            .map(g => ({ kind: "go", label: g[0], sign: String.fromCodePoint(g[1]), nerd: true, fill: g[2] + raw, desc: g[3], say: g[4], at: -1, len: 0 }));
     }
     function hint(t) { return [{ kind: "hint", label: t, desc: "", sign: "-", at: -1, len: 0 }]; }
     function oneLine(t, n) { const v = t.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 3) + "..." : v; }
@@ -1618,7 +1620,7 @@ Scope {
         onTriggered: if (root.shiftArmed && root.baseResults[root.sel] && root.extrasFor(root.baseResults[root.sel]).length) {
             root.shiftAt = root.sel; root.shiftHeld = true;
             // строка у нижнего края — подвигаем список, чтобы действия были видны
-            if (root.paned) root.top = Math.max(root.top, Math.min(root.shiftAt, root.shiftAt + root.xCount - root.visRows + 1));
+            if (root.big) root.top = Math.max(root.top, Math.min(root.shiftAt, root.shiftAt + root.xCount - root.visRows + 1));
         }
     }
     function shiftOff() {
@@ -1649,7 +1651,10 @@ Scope {
     function extrasFor(r) {
         if (!r) return [];
         switch (r.kind) {
-        case "app": return appActRows(r.e);   // только то, что объявило само приложение
+        case "app": {   // свои окна, если их несколько, и то, что объявило само приложение
+            const ws = findWindows(r.e);
+            return (ws.length > 1 ? ws.slice(0, 3).map(w => xRow(r, "win", w.title || r.e.name, { desc: "workspace " + w.workspace.name, addr: w.address })) : []).concat(appActRows(r.e));
+        }
         case "file": return [xRow(r, "showfile", "show in folder", { desc: "shift+enter" }), xRow(r, "copypath", "copy path", { desc: r.full.replace(root.home, "~") })]
                             .concat(r.dir ? [] : [xRow(r, "openfolder", "open containing folder")]);
         case "web": {
@@ -1668,6 +1673,7 @@ Scope {
     function doExtra(r) {
         const b = r.base;
         switch (r.op) {
+        case "win": hide(); focusAddr = "address:0x" + r.addr; focusLater.restart(); return;
         case "showfile": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/showfile.sh", b.full]); hide(); return;
         case "openfolder": Quickshell.execDetached(["xdg-open", b.full.slice(0, b.full.lastIndexOf("/")) || "/"]); hide(); return;
         case "copypath": Quickshell.execDetached(["wl-copy", b.full]); hide(); return;
@@ -1700,7 +1706,7 @@ Scope {
         if (!q) {
             const all = apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 })).sort((a, b) => ((u[b.e.id] || 0) - (u[a.e.id] || 0)) || byName(a, b));
             const notes = depsRows("").concat(bindsRows(""));
-            // в стиле big первая строка — плашка во всю ширину: там самая частая программа, замечания идут следом
+            // в стилях big и card первая строка сразу показана крупно: там самая частая программа, замечания идут следом
             return big ? updDoneRows().concat(all.slice(0, 1), notes, updRows(""), all.slice(1)) : notes.concat(updDoneRows(), updRows(""), all);
         }
         const out = [];
@@ -1718,13 +1724,13 @@ Scope {
         const web = top3.length ? [] : sugRows(raw, big ? 9 : 6);
         if (big && ansQ === raw && !top3.length && !out.length)
             return (ansLock.q === ansQ ? ansRows : [{ kind: "wait", sign: String.fromCodePoint(0xF0349), nerd: true, label: raw, desc: "", at: -1, len: 0 }]).concat(web);
-        return top3.concat(out, dr, web);
+        return top3.concat(out, dr, web, big && out.length ? goRows(raw) : []);
     }
     // новый запрос/открытие — список встаёт в начало сразу, без проезда строк
     property bool jump: false
     onQueryChanged: {
         if (!editing) { cur = query.length; anc = -1; }   // запрос сменился не с клавиатуры — курсор в конец
-        jump = true; homeWas = -1; sel = 0; onPlate = 0; homeWas = -1; top = 0; jump = false; selKey = ""; ansLate.stop();
+        jump = true; sel = 0; top = 0; jump = false; selKey = ""; ansLate.stop();
         if (ansLock.q !== query.trim()) ansLock = { q: "", order: [] };
         // ищешь приложение (запрос совпал с чьим-то именем) — в сеть не ходим: ни перевода, ни подсказок Google,
         // ни Википедии. Иначе Google на каждую букву поиска программ считал нас роботом и блокировал IP
@@ -1746,11 +1752,6 @@ Scope {
         if (!n) return;
         sel = wrap === false ? Math.max(0, Math.min(n - 1, sel + d)) : ((sel + d) % n + n) % n;
         selKey = keyOf(results[sel]);
-        if (big && !paned) {   // листаем столбцами
-            while (sel < top) top = Math.max(0, top - bigStep);
-            while (sel > top + bigSlots) top += bigStep;
-            return;
-        }
         if (sel < top) top = sel;
         else if (sel >= top + visRows) top = sel - visRows + 1;
     }
@@ -1761,12 +1762,6 @@ Scope {
         else moveSel(d);
     }
     function scrollBy(d) {
-        if (big && !paned) {
-            const t = d > 0 ? (top + bigStep < results.length - 1 ? top + bigStep : top) : Math.max(0, top - bigStep);
-            if (t === top) return;
-            sel = Math.max(0, Math.min(results.length - 1, sel + t - top)); top = t; selKey = keyOf(results[sel]);
-            return;
-        }
         top = Math.max(0, Math.min(Math.max(0, results.length - visRows), top + d));
         sel = Math.max(top, Math.min(top + visRows - 1, sel));
     }
@@ -1785,7 +1780,7 @@ Scope {
     function show() {
         if (open) return;
         usageView = usage; usageInit = true; updDoneShown = updDone !== null;
-        jump = true; query = ""; sel = 0; onPlate = 0; top = 0; jump = false; hoverPos = null;
+        jump = true; query = ""; sel = 0; top = 0; jump = false; hoverPos = null;
         const at = Hyprland.activeToplevel;
         prevApp = at ? ((at.wayland && at.wayland.appId) || (at.lastIpcObject || {}).class || "") : "";
         live = true;
@@ -1831,6 +1826,7 @@ Scope {
             else Quickshell.execDetached(["xdg-open", webSearch + encodeURIComponent(r.label)]);
             hide(); return;
         }
+        case "go": query = r.fill; return;
         case "guide": query = r.fill; return;   // подставляем префикс и остаёмся в лаунчере
         case "cmd": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold", r.label]); hide(); return;
         case "kill": Quickshell.execDetached(["kill", r.pid]); killRefresh.restart(); return;   // окно не закрываем
@@ -1911,15 +1907,16 @@ Scope {
             + `hl.dispatch(hl.dsp.layout("fit_into_view")) end end`])
     }
     // окно приложения: сверяем appId окна с id ярлыка, его StartupWMClass и названием
-    function findWindow(e) {
+    function findWindow(e) { return findWindows(e)[0] || null; }
+    function findWindows(e) {
         const norm = k => (k || "").toLowerCase().replace(/\.desktop$/, "");
         const keys = [norm(e.id), norm(e.startupClass), norm(e.name)].filter(k => k);
         const match = id => {
             id = norm(id);
             return id !== "" && keys.some(k => id === k || id.endsWith("." + k) || k.endsWith("." + id));
         };
-        return Hyprland.toplevels.values.find(t => t.wayland && t.workspace && t.workspace.id !== -1
-                                                   && match(t.wayland.appId || (t.lastIpcObject || {}).class)) || null;
+        return Hyprland.toplevels.values.filter(t => t.wayland && t.workspace && t.workspace.id !== -1
+                                                     && match(t.wayland.appId || (t.lastIpcObject || {}).class));
     }
 
     // горячая клавиша приходит прямо в процесс (hl.dsp.global), без запуска `qs ipc`
@@ -2246,7 +2243,7 @@ Scope {
             readonly property int pad: Math.round(win.cw * 2)
             width: root.big ? 900 : Math.ceil(root.cols * win.cw) + 2 * pad
             // TUI: поле сверху и снизу по 0.75 pad, подпись над списком — своя строка, перед статусной — 16 px с линией посередине
-            readonly property real baseH: root.big ? 436 : root.tui ? Math.round(1.5 * pad) + header.height + win.lh + root.visRows * win.lh + 16 + footer.height
+            readonly property real baseH: root.paned ? 436 : root.big ? 512 : root.tui ? Math.round(1.5 * pad) + header.height + win.lh + root.visRows * win.lh + 16 + footer.height
                                                    : header.height + root.visRows * win.lh + footer.height + 2 * pad
             readonly property real fullH: baseH + extraH
             // карточка растёт только вниз и только до края экрана: окно не прыгает под курсором

@@ -1,52 +1,50 @@
 import QtQuick
 import Quickshell
 import "../common"
-import "answers.js" as Ans
 
-// Лаунчер в стиле big (Settings > Apps > launcher > style): сверху на белой плашке крупно то, что выбрано, под ней остальное
-// в две колонки; у ответов (перевод, статья, программа) слева подробности, справа остальные строки.
-// Выбранное стрелками улетает на плашку, а то, что на ней было, встаёт в список на его место — сдвигается одна строка
+// Лаунчер в стиле big (Settings > Apps > launcher > style): сверху на белой плашке крупно то, что выбрано, под ней список
+// в один столбец. Список стоит на месте, по нему ездит белая полоса; справа — что известно про выбранное
+// (пока ничего не введено — дерево), у ответов (перевод, статья) — подробности
 Item {
     id: v
     property var app: null               // ModLauncher
     property var win: null
     readonly property int headH: 44
     readonly property int plateH: 148
-    readonly property int baseBody: 204  // высота под плашкой, пока подробности в неё влезают
-    readonly property int footH: 40
-    readonly property color fg: Theme.ink("#e6e6e6")
-    readonly property var cur: {         // что на плашке: у раскрытых по Shift действий — их строка
-        const r = app.results[app.sel];
-        return r && (r.kind === "x" || r.kind === "appact") ? app.results[app.onPlate] || r : r || null;
-    }
-    readonly property var sp: specs.spec(cur)
-    readonly property bool split: !!sp.body
-    readonly property bool toy: app.toyShown
-    readonly property int toyW: toy ? 256 : 0      // дерево стоит под плашкой справа, список слева от него — одной колонкой
-    readonly property int lw: Math.round(width)
-    readonly property int bodyW: !split ? 0 : app.results.length > 1 ? Math.round(lw * 2 / 3) : lw
-    // остальных строк мало — окно ниже, пустого места не остаётся: до двух — одна колонка, дальше поровну в две
-    readonly property int rest: Math.max(0, app.results.length - 1)
-    readonly property int rowsN: toy ? 8 : rest <= 2 ? rest : Math.min(6, Math.ceil(rest / 2))
     readonly property int rowH: 34
-    readonly property real bodyNeed: split ? bd.implicitHeight : rowsN * rowH
+    readonly property int footH: 40
+    readonly property int gap: 8         // между плашкой и списком: полоса на первой строке с ней не сливается
+    readonly property int baseBody: 8 * rowH      // под плашкой: у программ высота всегда такая
+    readonly property color fg: Theme.ink("#e6e6e6")
+    readonly property var cur: {         // у раскрытых по Shift действий на плашке — их строка
+        const rs = app.results;
+        let i = app.sel;
+        while (i > 0 && rs[i] && (rs[i].kind === "x" || rs[i].kind === "appact")) i--;
+        return rs[i] || null;
+    }
+    BigSpec { id: specs; app: v.app }
+    readonly property var sp: specs.spec(cur)
+    readonly property bool toy: app.toyShown
+    readonly property int n: app.results.length
+    readonly property bool progs: app.mode === "" && (app.query === "" || app.appHit)
+    readonly property bool split: !!sp.body && !progs      // среди программ раскладка не меняется: замечания — тоже справа
+    readonly property var facts: !cur || cur.kind === "color" ? [] : specs.facts(cur, true)
+    readonly property bool side: !split && (progs || facts.length > 0)
+    readonly property int listW: split ? (n > 1 ? 300 : 0) : side ? width - 256 : width
+    property real divX: listW            // граница едет, а строки сразу стоят по новой ширине
+    Behavior on divX { enabled: v.app.roll >= 1; NumberAnimation { duration: Fx.ms(190); easing.type: Easing.OutCubic } }
+
+    // ---- высота: у программ постоянная, у остального — по списку и подробностям ----
+    readonly property int capAt: app.mode !== "" ? -1 : app.results.findIndex((r, i) => i > 0 && (r.kind === "web" || r.kind === "go") && !["web", "go"].includes(app.results[i - 1].kind))
+    readonly property int listNeed: n > 1 || side ? (Math.min(8, n) + (capAt > 0 && n < 8 ? 1 : 0)) * rowH : 0
+    readonly property real bodyNeed: progs && !split ? baseBody : Math.max(listNeed, split ? bd.implicitHeight : side ? sidePane.implicitHeight : 0)
     property real bodyWant: bodyNeed     // растёт сразу, сжимается, когда перестали печатать — иначе прыгает на каждой букве
     onBodyNeedChanged: if (bodyNeed >= bodyWant || app.roll < 1) { shrink.stop(); bodyWant = bodyNeed; } else shrink.restart();
-    onToyChanged: { shrink.stop(); bodyWant = bodyNeed; }
     Timer { id: shrink; interval: 200; onTriggered: v.bodyWant = v.bodyNeed }
-    readonly property real bodyH: height - headH - plateH - footH
-    readonly property int sideH: 29
-    readonly property int slotsN: split ? Math.max(4, Math.floor((Math.min(bodyWant, baseBody + app.bigExtra) - 28) / sideH)) : toy ? 8 : 12
-    Binding { target: v.app; property: "bigSlots"; value: v.slotsN }
-    Binding { target: v.app; property: "bigStep"; value: v.split ? v.slotsN : Math.max(1, v.rowsN) }
-    readonly property var slots: {
-        const out = [], n = app.results.length;
-        for (let i = app.top; i < n && out.length < slotsN; i++) if (i !== app.onPlate) out.push(i);
-        return out;
-    }
+    readonly property real fullBody: Math.min(bodyWant, baseBody + app.bigExtra)
+    readonly property real bodyH: height - bodyY - footH
+    readonly property int bodyY: headH + plateH + (bodyWant > 0 ? gap : 0)
     function lineAt(y) { return Math.max(0, Math.floor(y / win.lh)); }
-
-    BigSpec { id: specs; app: v.app }
 
     // ---- рисуем ----
     component Line: Rectangle { height: 1; color: v.fg; opacity: 0.35 * Math.min(1, v.app.intro * 1.5) }
@@ -57,66 +55,60 @@ Item {
         o: 0.45
         text: v.app.scramble(v.app.query === "" ? v.app.apps.length + " apps" : an.length > 1 && v.app.sel < an.length
               ? [an[v.app.sel].desc.replace(/^\w\w > \w\w$/, "translation")].concat(["tab: " + an.filter((x, i) => i !== v.app.sel).map(x => x.desc.replace(/^\w\w > \w\w$/, "translation")).join(", ")]).join(", ")
-              : v.app.results.length + (v.app.results.length === 1 ? " result" : " results"), v.app.reveal)
+              : v.found + (v.found === 1 ? " result" : " results"), v.app.reveal)
     }
-    BigPlate { id: plate; app: v.app; win: v.win; sp: v.sp; y: v.headH; width: v.lw; height: v.plateH; line: v.lineAt(v.headH) }
+    readonly property int found: app.results.filter(r => r.kind !== "go").length
+    BigPlate { app: v.app; win: v.win; sp: v.sp; brief: v.side && !v.toy; y: v.headH; width: v.width; height: v.plateH; line: v.lineAt(v.headH) }
 
-    BigBody {   // подробности
-        id: bd
-        y: v.headH + v.plateH; width: v.bodyW; height: v.bodyH; clip: true
-        visible: v.split; app: v.app; minH: v.baseBody
-        kind: v.sp.body || ""; d: v.sp.d || ({})
-        opacity: v.app.rowP(v.lineAt(y) + 3)
+    BigList {
+        id: list
+        visible: v.n > 1 || v.side
+        y: v.bodyY; width: v.divX; height: v.bodyH; rowW: v.listW; rowH: v.rowH; fullH: v.fullBody; winY: v.bodyY
+        app: v.app; win: v.win; num: !v.split
+        capAt: v.capAt
+        cap: v.capAt < 1 ? "" : v.progs ? "more with \"" + v.app.query.trim() + "\"" : "google"
+        thumb: v.listW > 0
     }
-    Line { visible: v.split; x: v.bodyW; y: v.headH + v.plateH; width: 1; height: v.bodyH }
-    Item {   // остальные строки: две колонки или одна справа от подробностей
-        id: side
-        x: v.split ? v.bodyW + 1 : 0; y: v.headH + v.plateH
-        width: v.lw - x - v.toyW; height: v.bodyH; clip: true
-        readonly property int cols: v.split || v.toy || v.rest <= 2 ? 1 : 2
-        readonly property int rh: v.split ? v.sideH : v.rowH
-        Item {
-            visible: v.split; width: parent.width; height: 26
-            readonly property var first: v.slots.length ? v.app.results[v.slots[0]] : null
-            BigText { id: cap; x: 14; y: 8; o: 0.45; text: v.app.scramble(!parent.first ? "" : parent.first.kind === "web" ? "google" : v.app.ansRows.indexOf(parent.first) >= 0 ? "more answers" : "apps", v.app.rowP(v.lineAt(side.y))) }
-            Line { visible: cap.text !== ""; x: cap.x + cap.implicitWidth + 10; y: 15; width: parent.width - x - 16 }
-        }
-        Repeater {
-            model: v.slotsN
-            BigRow {
-                required property int index
-                app: v.app
-                i: index < v.slots.length ? v.slots[index] : -1
-                num: !v.split
-                screenW: v.win ? v.win.width : 2560
-                readonly property bool second: side.cols === 2 && index >= v.rowsN
-                x: second ? Math.ceil(side.width / 2) : 0
-                y: v.split ? 26 + index * side.rh : (second ? index - v.rowsN : index) * side.rh
-                width: side.cols === 2 ? Math.floor(side.width / 2) : side.width; height: side.rh
-                line: v.lineAt(side.y + y)
-            }
-        }
-        Line { visible: side.cols === 2; x: Math.floor(side.width / 2); width: 1; height: v.rowsN * v.rowH }
-    }
+    Line { visible: v.split || v.side || v.divX < v.width - 1; x: Math.round(v.divX); y: v.bodyY; width: 1; height: v.bodyH }
 
-    // ---- бонсай / корова: справа под плашкой ----
     Item {
-        id: toyBox
-        visible: v.toy
-        x: v.width - width; y: v.headH + v.plateH; width: 256; height: v.bodyH; clip: true
-        Line { width: 1; height: parent.height }
-        Binding { target: v.app; property: "toyCols"; value: 38 }
-        Binding { target: v.app; property: "toyRows"; value: 20 }
-        BigText {
-            id: tree
-            anchors.bottom: parent.bottom; anchors.bottomMargin: v.app.toyKind === "bonsai" ? 0 : 8
-            anchors.horizontalCenter: parent.horizontalCenter; anchors.horizontalCenterOffset: 1
-            s: 12; lineHeightMode: Text.FixedHeight; lineHeight: 12
-            textFormat: v.app.toyKind === "bonsai" ? Text.StyledText : Text.PlainText
-            text: !v.toy ? "" : v.app.toyKind === "bonsai" ? v.app.toyHtml() : v.app.toyCow
-            opacity: v.app.rowP(v.lineAt(200))
+        id: right
+        x: Math.round(v.divX) + 1; y: v.bodyY; width: v.width - x; height: v.bodyH; clip: true
+        BigBody {   // подробности ответа
+            id: bd
+            width: v.width - v.listW - 1; height: v.bodyH
+            visible: v.split; app: v.app; minH: 6 * v.rowH
+            kind: v.sp.body || ""; d: v.sp.d || ({})
+            opacity: v.app.rowP(v.lineAt(v.bodyY) + 3)
         }
-        BigText { visible: v.app.toyKind === "bonsai"; x: 14; y: 10; o: 0.45 * v.app.reveal; text: "bonsai, " + v.app.bonsaiAgeText() }
+        BigSide {
+            id: sidePane
+            width: 255; height: v.fullBody
+            visible: v.side && p > 0
+            p: v.toy ? 0 : v.app.rowP(v.lineAt(v.bodyY) + 3)
+            Behavior on p { enabled: v.app.roll >= 1; NumberAnimation { duration: Fx.ms(160) } }
+            app: v.app; cur: v.cur; facts: v.facts
+            say: specs.say(v.cur)
+            acts: v.cur ? v.app.extrasFor(v.cur) : []
+        }
+        Item {   // бонсай / корова
+            id: toyBox
+            width: 255; height: v.fullBody
+            property real p: v.toy ? 1 : 0
+            Behavior on p { enabled: v.app.roll >= 1; NumberAnimation { duration: Fx.ms(160) } }
+            visible: v.side && p > 0; opacity: p
+            Binding { target: v.app; property: "toyCols"; value: 38 }
+            Binding { target: v.app; property: "toyRows"; value: 20 }
+            BigText {
+                anchors.bottom: parent.bottom; anchors.bottomMargin: v.app.toyKind === "bonsai" ? 0 : 8
+                anchors.horizontalCenter: parent.horizontalCenter; anchors.horizontalCenterOffset: 1
+                s: 12; lineHeightMode: Text.FixedHeight; lineHeight: 12
+                textFormat: v.app.toyKind === "bonsai" ? Text.StyledText : Text.PlainText
+                text: !toyBox.visible ? "" : v.app.toyKind === "bonsai" ? v.app.toyHtml() : v.app.toyCow
+                opacity: v.app.rowP(v.lineAt(200))
+            }
+            BigText { visible: v.app.toyKind === "bonsai"; x: 14; y: 10; o: 0.45 * v.app.reveal; text: "bonsai, " + v.app.bonsaiAgeText() }
+        }
     }
 
     BigFoot { y: v.height - v.footH; width: v.width; height: v.footH; app: v.app; sp: v.sp; cur: v.cur }
