@@ -36,7 +36,8 @@ Item {
                 width: Math.round(cur === "" ? was.implicitWidth * (1 - k)
                     : old === "" && t < 1 ? now.implicitWidth * k : now.implicitWidth)
                 height: fn.height
-                clip: t < 1
+                layer.enabled: t < 1                // у краёв цифра тает, а не режется по линии
+                layer.effect: EdgeFade { band: Math.max(3, (cell.height - fn.font.pixelSize * 0.66) / 2) }
                 Text {
                     id: was
                     text: cell.old; visible: cell.t < 1; opacity: 1 - cell.k

@@ -1,5 +1,6 @@
 // Цифра часов в баре с перещёлкиванием: старая уезжает вверх и гаснет, новая выкатывается снизу (как на табло).
 import QtQuick
+import "../common"
 
 Item {
     id: fd
@@ -12,7 +13,8 @@ Item {
     property real t: 1
     implicitWidth: fdNew.implicitWidth
     implicitHeight: fdNew.implicitHeight
-    clip: true
+    layer.enabled: t !== 1               // у краёв цифра тает, а не режется по линии
+    layer.effect: EdgeFade { band: Math.max(3, (fd.height - fd.fontSize * 0.66) / 2) }
     Component.onCompleted: cur = ch
     onChChanged: {
         if (ch === cur) return;

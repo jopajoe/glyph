@@ -83,3 +83,10 @@ function order(q, d, card, own) {
               : has("wiki") ? "wiki" : h[0];
     return [first].concat(h.filter(function (k) { return k !== first; }));
 }
+
+// буфер обмена: знак Nerd Font по тому, что скопировано: картинка, ссылка, цвет, команда, текст
+function clipSign(label, image) {
+    const t = String(label || "").trim();
+    return String.fromCodePoint(image ? 0xF02E9 : /^(https?:\/\/|www\.)\S+$/i.test(t) ? 0xF0337 : clipColor(t) ? 0xF03D8 : /^[\w.\/~-]+( \S+)* --?[a-z]/i.test(t) ? 0xF018D : 0xF027E);
+}
+function clipColor(label) { return /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(label || "").trim()); }

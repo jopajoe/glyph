@@ -33,16 +33,19 @@ Scope {
     readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property int cols: 100         // ширина окна в символах
     readonly property int previewCols: 40   // панель предпросмотра справа (режимы ; и :)
-    readonly property int visRows: big ? bigSlots + 1 : 10       // строк списка
+    readonly property int visRows: paned ? bigSlots : big ? bigSlots + 1 : 10       // строк списка
     readonly property int dictCols: 54      // панель словарной статьи (шире: статья длинная)
     readonly property var fxDefaults: ["USD", "EUR", "RUB"]   // во что переводить, если валюта не указана
     function scramble(str, p) { return Fx.scramble(str, p, "launcher"); }
     // вид «TUI в терминале» (Settings → Apps → launcher → style): рамка со скруглением как у окон Hyprland,
     // секции с подписями, приглашение шелла, номера строк, статусная строка с подсказками клавиш,
     // полоса прокрутки на стенке рамки; classic — прежний вид.
-    // big (по умолчанию) — выбранное крупно на белой плашке, остальное под ней (BigView.qml); рамка и приглашение — от tui
+    // big (по умолчанию) — выбранное крупно на белой плашке, остальное под ней (BigView.qml); рамка и приглашение — от tui.
+    // card — слева список, справа карточка выбранного (CardView.qml); ответы, картинки точками и подробности у них общие
     readonly property bool tui: Settings.launcher("style") !== "classic"
-    readonly property bool big: Settings.launcher("style") === "big"
+    readonly property bool paned: Settings.launcher("style") === "card"
+    readonly property bool big: paned || Settings.launcher("style") === "big"
+    property real cardHead: 540             // сколько места у строки поиска в стиле card (задаёт CardView)
     property int bigSlots: 12               // сколько строк под плашкой (задаёт BigView)
     property int bigStep: 6                 // на сколько листать: столбец
     property real bigExtra: 0               // насколько окну можно вырасти вниз
@@ -513,11 +516,13 @@ Scope {
         if (rates[f.from] === undefined || (f.to && rates[f.to] === undefined)) return [];
         const h = Math.max(0, Math.floor((Date.now() / 1000 - ratesUpd) / 3600));
         const desc = "rates " + (h < 1 ? "<1h" : h + "h") + " ago";
-        const targets = f.to ? [f.to] : fxDefaults.filter(c => c !== f.from && rates[c] !== undefined);
+        let targets = f.to ? [f.to] : fxDefaults.filter(c => c !== f.from && rates[c] !== undefined);
+        // карточка: под ответом та же сумма в других валютах
+        if (paned) targets = targets.concat(["USD", "EUR", "GBP", "JPY", "CHF", "CNY", "TRY", "PLN", "RSD", "RUB"].filter(c => c !== f.from && !targets.includes(c) && rates[c] !== undefined)).slice(0, 8);
         return targets.map(t => {
             const v = f.amount * rates[t] / rates[f.from];
             return { kind: "fx", label: (Number.isInteger(f.amount) ? fmtMoney(f.amount).replace(/\.00$/, "") : fmtMoney(f.amount)) + " " + f.from + " = " + fmtMoney(v) + " " + t,
-                     desc: desc, copy: Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(3), at: -1, len: 0 };
+                     cur: t, from: f.from, sum: fmtMoney(v), rate: rates[t] / rates[f.from], age: desc.slice(6), desc: desc, copy: Math.abs(v) >= 1 ? v.toFixed(2) : v.toPrecision(3), at: -1, len: 0 };
         });
     }
 
@@ -550,7 +555,7 @@ Scope {
         { ex: "play",    what: "player",      fill: "play", say: "pause, next, prev, song" },
     ]
     function guideRows() {
-        return guide.map(g => ({ kind: "guide", sign: " ", label: g.ex.padEnd(10) + g.what, desc: big ? g.say : "", fill: g.fill, at: -1, len: 0 }));
+        return guide.map(g => ({ kind: "guide", ex: g.ex, what: g.what, sign: paned ? String.fromCodePoint(0xF018D) : " ", nerd: paned, label: g.ex.padEnd(10) + g.what, desc: big ? g.say : "", fill: g.fill, at: -1, len: 0 }));
     }
     function hint(t) { return [{ kind: "hint", label: t, desc: "", sign: "-", at: -1, len: 0 }]; }
     function oneLine(t, n) { const v = t.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 3) + "..." : v; }
@@ -1717,7 +1722,7 @@ Scope {
     property bool jump: false
     onQueryChanged: {
         if (!editing) { cur = query.length; anc = -1; }   // запрос сменился не с клавиатуры — курсор в конец
-        jump = true; sel = 0; onPlate = 0; top = 0; jump = false; selKey = ""; ansLate.stop();
+        jump = true; homeWas = -1; sel = 0; onPlate = 0; homeWas = -1; top = 0; jump = false; selKey = ""; ansLate.stop();
         if (ansLock.q !== query.trim()) ansLock = { q: "", order: [] };
         // ищешь приложение (запрос совпал с чьим-то именем) — в сеть не ходим: ни перевода, ни подсказок Google,
         // ни Википедии. Иначе Google на каждую букву поиска программ считал нас роботом и блокировал IP
@@ -1739,7 +1744,7 @@ Scope {
         if (!n) return;
         sel = wrap === false ? Math.max(0, Math.min(n - 1, sel + d)) : ((sel + d) % n + n) % n;
         selKey = keyOf(results[sel]);
-        if (big) {   // листаем столбцами
+        if (big && !paned) {   // листаем столбцами
             while (sel < top) top = Math.max(0, top - bigStep);
             while (sel > top + bigSlots) top += bigStep;
             return;
@@ -1754,7 +1759,7 @@ Scope {
         else moveSel(d);
     }
     function scrollBy(d) {
-        if (big) {
+        if (big && !paned) {
             const t = d > 0 ? (top + bigStep < results.length - 1 ? top + bigStep : top) : Math.max(0, top - bigStep);
             if (t === top) return;
             sel = Math.max(0, Math.min(results.length - 1, sel + t - top)); top = t; selKey = keyOf(results[sel]);
@@ -2465,7 +2470,9 @@ Scope {
                 active: root.big && root.live
                 readonly property var panel: win
                 width: box.width; height: box.fullH
-                sourceComponent: BigView { app: root; win: bigL.panel }
+                sourceComponent: root.paned ? cardC : bigC
+                Component { id: bigC; BigView { app: root; win: bigL.panel } }
+                Component { id: cardC; CardView { app: root; win: bigL.panel } }
             }
 
             // ---- строка поиска ----
@@ -2473,8 +2480,12 @@ Scope {
                 id: header
                 x: root.big ? 20 : box.pad
                 y: root.big ? Math.round(22 - height / 2) : root.tui ? Math.round(box.pad * 0.75) : box.pad / 2
-                width: box.width - 2 * box.pad
+                width: root.paned ? root.cardHead : box.width - 2 * box.pad
+                clip: root.paned
                 height: win.lh + 8
+                Item {
+                width: parent.width; height: parent.height
+                x: root.paned ? -Math.max(0, Math.ceil(prompt.implicitWidth + curMeasure.implicitWidth + 2 * win.cw - width)) : 0
                 Label {
                     id: prompt
                     anchors.verticalCenter: parent.verticalCenter
@@ -2543,6 +2554,7 @@ Scope {
                     height: 1
                     color: root.dimColor
                     opacity: 0.5
+                }
                 }
             }
 

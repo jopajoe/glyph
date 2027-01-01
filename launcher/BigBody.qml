@@ -12,6 +12,7 @@ Item {
     property string kind: ""
     property var d: ({})
     property real minH: 204
+    property real maxH: 1e6             // выше этого статья обрезается по строке
     readonly property color fg: Theme.ink("#e6e6e6")
     implicitHeight: Math.max(minH, ld.item ? ld.item.implicitHeight : 0)
     readonly property var comps: ({ dict: dictC, mean: meanC, article: articleC, pkg: pkgC, log: logC, deps: depsC, wait: waitC })
@@ -103,10 +104,10 @@ Item {
             topPadding: 8; bottomPadding: 10; spacing: 10
             Item {
                 id: cols
-                readonly property bool two: ac.w !== null && ac.w.extract.length > 230
+                readonly property bool two: ac.w !== null && ac.w.extract.length > 230 && bb.width > 480
                 readonly property int cw: two ? Math.floor((bb.width - 40 - 22) / 2) : bb.width - 40
                 readonly property int lines: Math.max(1, Math.round(c1.implicitHeight / 24))
-                readonly property int per: two ? Math.ceil(lines / 2) : lines
+                readonly property int per: Math.min(two ? Math.ceil(lines / 2) : lines, Math.max(3, Math.floor((bb.maxH - 20 - (shs.visible ? shs.height + 10 : 0)) / 24)))
                 readonly property string html: ac.w ? "<div style='line-height:24px'>" + Px.wrap(Px.esc(ac.w.extract), Settings.mono, 16) + "</div>" : ""
                 x: 20; width: bb.width - 40; height: per * 24
                 Item { width: cols.cw; height: parent.height; clip: true
@@ -114,7 +115,7 @@ Item {
                 Item { visible: cols.two; x: cols.cw + 22; width: cols.cw; height: parent.height; clip: true
                     SelText { owner: bb.app; y: -cols.per * 24; width: cols.cw; src: cols.two ? cols.html : ""; textFormat: TextEdit.RichText; font.family: Settings.serif; font.pixelSize: 32 } }
             }
-            Shots { pics: ac.more }
+            Shots { id: shs; pics: ac.more }
         }
     }
     Component {   // ---- программа: чего в системе нет ----

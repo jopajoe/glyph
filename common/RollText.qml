@@ -2,7 +2,7 @@ import QtQuick
 
 // Строка с числом: цифра, которая сменилась, прокатывается — стало больше, новая приезжает сверху, меньше — снизу.
 // Остальные знаки стоят на месте. Если число меняется быстрее, чем крутится цифра (колесо громкости), прокрутка не
-// начинается заново, а доезжает уже с новой цифрой. cap — высота верха цифр (см. bar/PicText.qml)
+// начинается заново, а доезжает уже с новой цифрой. У краёв цифра тает (EdgeFade.qml). cap — высота верха цифр (см. bar/PicText.qml)
 Item {
     id: r
     property string text: ""
@@ -47,10 +47,14 @@ Item {
             property real t: 1
             readonly property int pad: Math.ceil(m.font.pixelSize / 8)
             x: Math.round(fm.advanceWidth(r.text.slice(0, Math.max(0, at)))) - pad
-            y: Math.round(m.baselineOffset) - m.capH - 2
+            readonly property int ext: Math.max(4, Math.round(m.capH * 0.35))          // запас сверху и снизу, в котором цифра тает
+            readonly property int tail: 2 + Math.ceil(m.font.pixelSize / 5)
+            readonly property int step: m.capH + tail + ext              // на столько едет: старая уходит вся
+            y: Math.round(m.baselineOffset) - m.capH - 2 - ext
             width: Math.ceil(fm.advanceWidth(cur || "0")) + 2 * pad
-            height: m.capH + 2 + Math.ceil(m.font.pixelSize / 5)
-            clip: t < 1
+            height: m.capH + tail + 2 * ext
+            layer.enabled: t < 1
+            layer.effect: EdgeFade { band: c.ext + 2 }
             function digit(q) { return q.length === 1 && q >= "0" && q <= "9"; }
             function put() {
                 if (ch === cur) return;
@@ -62,10 +66,10 @@ Item {
             onChChanged: put()
             Component.onCompleted: put()
             NumberAnimation { id: an; target: c; property: "t"; from: 0; to: 1; duration: r.ms; easing.type: Easing.OutCubic }
-            readonly property int go: Math.round(height * (1 - t)) * r.dir
+            readonly property int go: Math.round(step * (1 - t)) * r.dir
             component Ch: Text { x: c.pad; color: r.color; font: m.font; textFormat: Text.PlainText; renderType: Text.NativeRendering }
             Ch { text: c.cur; y: -c.y - c.go }
-            Ch { visible: c.t < 1; text: c.old; y: -c.y - c.go + c.height * r.dir }
+            Ch { visible: c.t < 1; text: c.old; y: -c.y - c.go + c.step * r.dir }
         }
     }
 }

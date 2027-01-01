@@ -3507,17 +3507,18 @@ Scope {
                             anchors.verticalCenter: parent.verticalCenter
                             width: root.pomoOn ? pomoTime.implicitWidth + root.sz(6) : 0
                             height: pomoTime.implicitHeight
-                            clip: true
                             Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                            Item { y: -6; width: parent.width; height: parent.height + 12; clip: true      // сверху и снизу запас: там цифры тают
                             RollText {
                                 id: pomoTime
-                                x: root.sz(6)
+                                x: root.sz(6); y: 6
                                 font.family: root.fontName; font.pixelSize: root.fontSize; font.bold: true
                                 text: root.pomoFmt(root.pomoSec)
                                 color: pomoBtn.brk ? root.dimColor : root.fgColor
                                 // на паузе мигает
                                 opacity: root.pomoPaused ? (pomoBlink.on ? 1 : 0.25) : 1
                                 Behavior on opacity { NumberAnimation { duration: 180 } }
+                            }
                             }
                         }
                     }
@@ -4608,15 +4609,17 @@ Scope {
                             Behavior on w { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                             width: Math.round(w)
                             height: volNum.implicitHeight
-                            clip: true
+                            Item { y: -6; width: parent.width; height: parent.height + 12; clip: true      // сверху и снизу запас: там цифры тают
                             // цифры прокатываются; «MUTE» и возврат из него — шумом
-                            RollText { id: volRoll; visible: !root.muted && volText.p >= 1; text: Math.round(root.volume) + "%"; color: root.fgColor; font: volNum.font }
+                            RollText { id: volRoll; y: 6; visible: !root.muted && volText.p >= 1; text: Math.round(root.volume) + "%"; color: root.fgColor; font: volNum.font }
                             BarText {
                                 id: volNum
+                                y: 6
                                 visible: !volRoll.visible
                                 text: root.scramble(root.muted ? "MUTE" : Math.round(root.volume) + "%", volText.p)
                                 color: root.muted ? root.warnColor : root.fgColor
                                 Behavior on color { ColorAnimation { duration: 250 } }
+                            }
                             }
                         }
                     }

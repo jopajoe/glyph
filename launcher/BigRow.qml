@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import "../common"
+import "answers.js" as Ans
 
 // Строка списка лаунчера в стиле big: номер, значок точками, имя, точки до описания
 Item {
@@ -10,6 +11,8 @@ Item {
     property int line: 0                 // на какой высоте окна — для появления
     property bool num: true
     property real screenW: 2560
+    property bool slide: false           // стиль card: белая полоса одна на весь список и ездит между строками
+    property real barY: height           // где она относительно этой строки
     readonly property var r: app && i >= 0 ? app.results[i] || null : null
     readonly property bool hot: r !== null && i === app.sel && i !== app.onPlate
     readonly property real p: app ? app.rowP(line) : 1
@@ -22,18 +25,28 @@ Item {
     onHotChanged: { fall.stop(); hotA.to = hot ? 1 : 0; hotA.restart(); }
     NumberAnimation { id: hotA; target: q; property: "hp"; duration: Fx.ms(110); easing.type: Easing.OutCubic }
     readonly property bool isApp: r !== null && (r.kind === "app" || r.kind === "appact" || r.kind === "x" && !!r.e)
-    readonly property string name: !r ? "" : r.kind === "app" ? r.e.name : String(r.label)
-    readonly property string desc: !r ? "" : r.kind === "app" ? r.e.genericName || r.e.comment || "" : String(r.desc || "")
+    readonly property string name: !r ? "" : r.kind === "app" ? r.e.name : slide && r.kind === "guide" ? r.ex : slide && r.cur ? r.sum + " " + r.cur.toLowerCase() : r.kind === "calc" ? String(r.label).replace(/^= /, "") : String(r.label)
+    readonly property string desc: !r ? "" : r.kind === "app" ? r.e.genericName || r.e.comment || "" : slide && r.kind === "guide" ? r.what : slide && r.cur ? q.i === 0 ? "answer" : "" : String(r.desc || "")
     readonly property int x0: num ? 44 : 14
+    readonly property string clip0: slide && r !== null && r.kind === "clip" ? Ans.clipSign(r.label, r.sign === "#") : ""
 
     // строка нарисована один раз светлым, а пока по ней едет белая полоса — ещё раз чёрным, обрезанным по полосе
     Face { width: q.width; height: q.height }
     Loader {
-        active: q.hp > 0
+        active: !q.slide && q.hp > 0
         sourceComponent: Rectangle {
             width: Math.round(q.width * q.hp); height: q.height; clip: true
             color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
             Face { width: q.width; height: q.height; hot: true }
+        }
+    }
+    Loader {
+        active: q.slide && q.r !== null && Math.abs(q.barY) < q.height
+        sourceComponent: Rectangle {
+            y: Math.max(0, Math.round(q.barY)); width: q.width; height: q.height - Math.abs(Math.round(q.barY)); clip: true
+            opacity: Math.min(1, q.p * 1.5)
+            color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
+            Face { y: -parent.y; width: q.width; height: q.height; hot: true }
         }
     }
     component Face: Item {
@@ -52,10 +65,10 @@ Item {
             x: q.x0; width: 22; anchors.verticalCenter: parent.verticalCenter; horizontalAlignment: Text.AlignHCenter
             visible: q.r !== null && !q.isApp
             color: q.r && q.r.swatch ? q.r.swatch : f.fg
-            font.family: q.r && q.r.nerd ? "JetBrainsMono Nerd Font" : Settings.mono
+            font.family: q.clip0 || q.r && q.r.nerd ? "JetBrainsMono Nerd Font" : Settings.mono
             font.pixelSize: q.r && q.r.kind === "sym" ? 17 : 16
             font.hintingPreference: Font.PreferFullHinting; renderType: Text.NativeRendering
-            readonly property string sign: !q.r ? "" : q.r.sign || (q.r.kind === "fx" ? "$" : "=")
+            readonly property string sign: !q.r ? "" : q.clip0 || q.r.sign || (q.r.kind === "fx" ? "$" : "=")
             text: !q.r ? "" : q.r.kind === "sym" ? (q.p > 0.5 ? sign : "") : q.app.scramble(sign, q.p)
             // светлая тема: цветное (эмодзи, образец цвета) остаётся в своих цветах
             layer.enabled: Theme.fxActive && q.r !== null && (!!q.r.swatch || q.r.kind === "sym" && !q.r.nerd)
