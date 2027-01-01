@@ -1,5 +1,5 @@
-// Рама окон-картинок бара (звук, погода, календарь, система): фон, рамка с именем окна в разрыве (как у остальных меню), рост из кнопки, переезд к соседней кнопке со сменой содержимого.
-// Содержимое — PicSound, PicWeather, PicCalendar, PicSystem; размеры берутся от него. Поверхность окна не двигается и покадрово не
+// Рама окон бара: фон, рамка с именем окна в разрыве (как у остальных меню), рост из кнопки, переезд к соседней кнопке со сменой содержимого.
+// Содержимое — файлы Pic*.qml (kinds ниже); размеры берутся от него. Поверхность окна не двигается и покадрово не
 // меняется: место под весь путь занято сразу (menuPopup.spanL/spanW), едет только рисунок.
 import QtQuick
 import QtQuick.Shapes
@@ -16,18 +16,31 @@ Item {
     property real btnX: 0                // кнопка в баре: левый край и ширина, от левого края рамы
     property real btnW: 60
     property bool live: false            // окно открыто и не закрывается — картинки двигаются
-    readonly property real fullW: load.item ? load.item.implicitWidth : 340
-    readonly property real fullH: load.item ? load.item.implicitHeight : 300
+    // содержимое, которое лежит не в файле, а прямо в ModBar.qml (словарь): размеры даёт он
+    default property alias ext: extBox.data
+    readonly property bool isExt: cur === "dict"
+    property real extW: 340
+    property real extH: 300
+    property bool corners: false         // уголки-скобки, как у лаунчера
+    readonly property real fullW: isExt ? extW : load.item ? load.item.implicitWidth : 340
+    readonly property real fullH: isExt ? extH : load.item ? load.item.implicitHeight : 300
     readonly property var content: load.item
     width: fullW
     height: head + boxH
     // имя окна стоит на верхней линии, поэтому над рамкой — полстроки
     readonly property int head: Math.round(name.height / 2)
     readonly property real totalH: head + fullH      // высота, когда всё доехало
-    readonly property string title: ({ audio: "AUDIO", weather: "WEATHER", calendar: "CALENDAR", power: "SYSTEM" })[cur] || cur.toUpperCase()
+    // вид -> [имя на рамке, файл]; у трея и плеера имя — от программы
+    readonly property var kinds: ({ audio: ["AUDIO", "PicSound"], weather: ["WEATHER", "PicWeather"], calendar: ["CALENDAR", "PicCalendar"], power: ["SYSTEM", "PicSystem"],
+        player: ["", "PicPlayer"], cpu: ["CPU", "PicCpu"], gpu: ["GPU", "PicGpu"], ram: ["MEMORY", "PicRam"], pomo: ["POMODORO", "PicPomo"], screen: ["SCREEN TIME", "PicScreen"],
+        privacy: ["PRIVACY", "PicPrivacy"], theme: ["THEME", "PicTheme"], net: ["NETWORK", "PicNet"], bluetooth: ["BLUETOOTH", "PicBt"], tray: ["", "PicTray"], dict: ["", ""] })
+    property string own: ""
+    readonly property string ownNow: menu && menu.menuKind === cur ? String(menu.title || "") : ""
+    onOwnNowChanged: if (ownNow) own = ownNow
+    readonly property string title: (kinds[cur] || [""])[0] || own || cur.toUpperCase()
 
     property real boxH: fullH
-    Behavior on boxH { enabled: pm.live && pm.p >= 1; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
+    Behavior on boxH { enabled: pm.live && (pm.p >= 1 || pm.isExt && pm.p > 0); NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
     readonly property real g: 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3)
     readonly property real sx: Math.round(Math.max(0, btnX) * (1 - g))
     readonly property real sw: Math.round(Math.min(btnW, fullW) + (fullW - Math.min(btnW, fullW)) * g)
@@ -41,6 +54,7 @@ Item {
         if (!live || p < 0.05) { swapAnim.stop(); swap = 1; cur = kind; return; }
         swapAnim.restart();
     }
+    function redraw() { if (live && p >= 1) { swap = 0; swapAnim.restart(); } }      // то же окно, но всё внутри новое
     SequentialAnimation {
         id: swapAnim
         NumberAnimation { target: pm; property: "swap"; to: 0; duration: Fx.ms(130) }
@@ -62,9 +76,13 @@ Item {
         visible: pm.p > 0
         Loader {
             id: load
-            source: ({ audio: "PicSound.qml", weather: "PicWeather.qml", calendar: "PicCalendar.qml", power: "PicSystem.qml" })[pm.cur] || ""
-            onLoaded: { item.root = Qt.binding(() => pm.host); item.menu = Qt.binding(() => pm.menu); item.live = Qt.binding(() => pm.live && load.status === Loader.Ready); }
+            source: pm.kinds[pm.cur] && pm.kinds[pm.cur][1] ? pm.kinds[pm.cur][1] + ".qml" : ""
+            onLoaded: { item.root = Qt.binding(() => pm.host); item.menu = Qt.binding(() => pm.menu); item.live = Qt.binding(() => pm.live && load.status === Loader.Ready);
+                if (item.nameBox === undefined) return;      // старые Pic*.qml без PicBase
+                item.kind = pm.cur;
+                item.nameBox = Qt.binding(() => Qt.vector4d(name.x - 3, 0, name.width + 6, name.height - pm.head)); }
         }
+        Item { id: extBox; anchors.fill: parent }
         layer.enabled: pm.p < 1 || pm.swap < 1 || pm.rr > 0.5
         layer.effect: ShaderEffect {
             readonly property real p: Math.min(Math.max(0, pm.p * 1.25 - 0.2), pm.swap) >= 1 ? 1 : Math.min(Math.max(0, pm.p * 1.25 - 0.2), pm.swap)
@@ -101,6 +119,18 @@ Item {
                 strokeColor: frame.col; strokeWidth: 1; fillColor: "transparent"
                 startX: frame.g1; startY: 0.5
                 PathPolyline { path: Theme.roundRectPath(0.5, 0.5, frame.width - 0.5, frame.height - 0.5, pm.rr, frame.g0, frame.g1) }
+            }
+        }
+        Repeater {      // уголки — только у квадратных окон: при скруглении Hyprland их нет
+            model: pm.corners && pm.rr < 0.5 ? 4 : 0
+            Item {
+                required property int index
+                readonly property bool r: index % 2 === 1
+                readonly property bool b: index > 1
+                x: r ? frame.width - 14 : 0; y: b ? frame.height - 14 : 0
+                width: 14; height: 14; opacity: frame.t; visible: frame.t > 0
+                Rectangle { x: parent.r ? 12 : 0; width: 2; height: 14; color: Theme.ink("#ffffff") }
+                Rectangle { y: parent.b ? 12 : 0; width: 14; height: 2; color: Theme.ink("#ffffff") }
             }
         }
         Item {

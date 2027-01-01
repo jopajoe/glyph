@@ -43,7 +43,7 @@ Item {
     }
 
     // ---- громкость ----
-    PicText {
+    RollText {
         id: big
         x: w.m - 2; cap: w.k(20)
         text: w.root ? w.root.volume : ""

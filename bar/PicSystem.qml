@@ -121,7 +121,7 @@ Item {
                 x: w.m + index * (width + gap)
                 Mono { y: w.k(8); text: ld.q.label || ""; font.pixelSize: w.fsS; opacity: ldA.containsMouse ? 1 : 0.6 }
                 Mono { y: w.k(8); x: parent.width - implicitWidth; text: ldA.containsMouse ? ">" : ld.q.side || ""; font.pixelSize: w.fsS; opacity: ldA.containsMouse ? 1 : 0.6 }
-                PicText { id: ldV; cap: w.k(28); text: ld.q.val ?? ""; font.family: Settings.serif; font.pixelSize: 32 * Math.max(1, Math.round(2 * w.u)); color: w.fg }
+                RollText { id: ldV; cap: w.k(28); text: String(ld.q.val ?? ""); font.family: Settings.serif; font.pixelSize: 32 * Math.max(1, Math.round(2 * w.u)); color: w.fg }
                 Mono { x: ldV.implicitWidth + w.k(4); y: ldV.y + ldV.baselineOffset - baselineOffset; text: ld.q.unit || ""; opacity: 0.7 }
                 Canvas {
                     y: w.k(58); width: parent.width; height: 2 * w.k(16)

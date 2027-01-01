@@ -148,8 +148,6 @@ Scope {
     }
 
     // число докручивается к текущему значению
-    property real shownVol: volume
-    Behavior on shownVol { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
     // VOL / MUTE перепроявляется из шума при переключении; число при этом не меняется никак
     property real muteP: 1
     NumberAnimation { id: muteFx; target: root; property: "muteP"; from: 0; to: 1; duration: 320 }
@@ -345,12 +343,20 @@ Scope {
                     }
                 }
                 Label {
+                    id: volNum
                     width: 6 * win.cw
                     height: win.lh
                     horizontalAlignment: Text.AlignRight
+                    readonly property bool roll: win.progress(1) >= 1 && root.bumpK <= 0.5
+                    // цифры прокатываются (common/RollText.qml); шум появления и MAX/MIN — обычной строкой
+                    RollText {
+                        visible: volNum.roll; rolls: root.shown
+                        x: volNum.width - width; y: Math.round((volNum.height - height) / 2)
+                        text: Math.round(root.volume * 100) + "%"; color: volNum.color; font: volNum.font
+                    }
                     verticalAlignment: Text.AlignVCenter
-                    text: root.bumpK > 0.5 ? (root.bumpDir > 0 ? "MAX" : "MIN")
-                                           : root.scramble(Math.round(root.shownVol * 100) + "%", win.progress(1))
+                    text: roll ? "" : root.bumpK > 0.5 ? (root.bumpDir > 0 ? "MAX" : "MIN")
+                                           : root.scramble(Math.round(root.volume * 100) + "%", win.progress(1))
                     color: root.bumpK > 0.05 ? root.bumpColor : root.volume > 1 ? root.overColor : root.fgColor
                     Behavior on color { ColorAnimation { duration: 200 } }
                 }

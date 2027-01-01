@@ -1849,11 +1849,16 @@ Scope {
         function image(i: int): void { const w = root.card && root.card.wiki; root.lightbox = w && w.imgs ? w.imgs[i] || null : null; }
     }
 
-    // ---- анимация: как у меню бара (образец — bar/ModBar.qml menuPopup) ----
-    // открытие: окно разворачивается сверху вниз, строки проявляются из шума, под конец дорисовывается рамка;
-    // закрытие — то же обратно. Тайминги общие: Fx.revealMs / Fx.morphMs / Fx.closeMs
-    property real roll: 1       // высота окна 0..1
-    property real reveal: 0     // строки из шума
+    // ---- анимация: как у окон громкости и раскладки внизу экрана (volume/ModVolume.qml) ----
+    // окно разворачивается строка за строкой, каждая строка вместе с ASCII-рамкой проступает из шума,
+    // под конец по рамке пробегает белая линия, а ASCII гаснет; закрытие — то же обратно
+    property real roll: 1       // ход 0..1: первая треть пути на строку — место под неё, остальное — шум
+    readonly property int rowsN: win.rowsN                        // строк во всё окно
+    readonly property real noiseN: Math.max(4, rowsN * 0.6)       // сколько строк одновременно шумит
+    readonly property real rolled: roll * (rowsN + noiseN)
+    function rowP(i) { return roll >= 1 ? 1 : Math.max(0, Math.min(1, (rolled - i) / noiseN)); }
+    readonly property real reveal: rowP(0)                        // верх окна: строка поиска, заголовок
+    readonly property real revealEnd: rowP(rowsN - 1)             // низ окна: статусная строка
     property real intro: 0      // белая рамка
     // открыт или ещё доигрывает закрытие: карточки справа держатся до конца анимации, иначе на Enter
     // они пропадали сразу и список под ними съезжал
@@ -1861,9 +1866,8 @@ Scope {
     ParallelAnimation {
         id: showAnim
         NumberAnimation { target: root; property: "roll"; from: 0; to: 1; duration: Fx.revealMs }
-        NumberAnimation { target: root; property: "reveal"; from: 0; to: 1; duration: Fx.revealMs }
         SequentialAnimation {
-            PauseAnimation { duration: Math.round(Fx.revealMs * 0.8) }
+            PauseAnimation { duration: Math.round(Fx.revealMs * (1 - Fx.morphLead / 6)) }
             NumberAnimation { target: root; property: "intro"; from: 0; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing }
         }
     }
@@ -1871,7 +1875,6 @@ Scope {
         id: hideAnim
         ParallelAnimation {
             NumberAnimation { target: root; property: "roll"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
-            NumberAnimation { target: root; property: "reveal"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
             NumberAnimation { target: root; property: "intro"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
         }
         ScriptAction { script: { root.roll = 1; if (!root.open) root.live = false; } }
@@ -1897,7 +1900,7 @@ Scope {
         if (open) dropTimer.stop(); else dropTimer.restart();
         if (!open) lightbox = null;
         stateOut.setText(JSON.stringify({ open: open }));
-        if (open) { hideAnim.stop(); roll = 0; reveal = 0; intro = 0; showAnim.restart(); }
+        if (open) { hideAnim.stop(); roll = 0; intro = 0; showAnim.restart(); }
         else { showAnim.stop(); hideAnim.restart(); }
     }
 
@@ -1935,6 +1938,7 @@ Scope {
         Label { id: probe; visible: false; text: "M".repeat(100) }
         readonly property real cw: probe.implicitWidth / 100
         readonly property int lh: probe.implicitHeight + 10
+        readonly property int rowsN: Math.max(3, Math.ceil(box.fullH / lh))
 
         // ---- клавиатура ----
         Item {
@@ -2150,7 +2154,7 @@ Scope {
             readonly property real fullH: baseH + extraH
             // карточка растёт только вниз и только до края экрана: окно не прыгает под курсором
             readonly property real extraCap: Math.max(0, Math.min(win.height * 0.5, parent.height - 12 - wantY - baseH))
-            height: root.roll >= 1 ? fullH : Math.max(2, Math.round(fullH * root.roll))
+            height: root.roll >= 1 ? fullH : Math.max(2, Math.min(fullH, Math.ceil(root.rolled) * win.lh))
             clip: root.roll < 1
             // доп. высота под словарную статью: вниз, плавно; что не влезло — листается колесом
             readonly property real extraWant: !root.previewOn ? 0
@@ -2198,7 +2202,7 @@ Scope {
                 width: parent.width
                 height: parent.height
                 color: Theme.bg(0.6, winSpot)
-                radius: Theme.radiusFor(width, height)    // скругление как у окон Hyprland
+                radius: Theme.radiusFor(width, height) * root.intro    // скругление как у окон Hyprland
             }
 
             // белая линия по периметру прорисовывается (dash-трюк), разрыв под заголовок
@@ -2312,7 +2316,7 @@ Scope {
                     x: titleTag.x - 3
                     y: titleTag.y
                     width: titleTag.width + 6
-                    height: -titleTag.y
+                    height: Math.max(0, -titleTag.y - ascii.my)
                     topLeftRadius: Math.min(Theme.hyprRounding, height); topRightRadius: topLeftRadius   // верх — по скруглению Hyprland
                     color: Theme.bg(0.6, winSpot)
                 }
@@ -2323,6 +2327,43 @@ Scope {
                     // в скобках, как у меню бара (словарь и т.д.)
                     text: root.flash ? "[ " + root.flash.toUpperCase() + " ]"
                         : root.tui ? root.scramble("[ GLYPH · " + root.modeName.toUpperCase() + " ]", root.reveal) : root.scramble(root.modeTitle, root.reveal)
+                }
+            }
+
+            // ASCII-рамка, пока окно разворачивается: символы стоят по линии рамки (центр знака — на краю окна), поэтому фон
+            // сначала на полклетки шире окна, а с белой линией ужимается до неё. Раскрылось — ничего этого нет
+            Item {
+                id: ascii
+                parent: box.parent
+                x: box.x; y: box.y; z: box.z + 1
+                readonly property bool on: root.roll < 1 || root.intro < 1
+                visible: on && box.visible
+                readonly property int mx: on ? Math.round(win.cw / 2 * (1 - root.intro)) : 0
+                readonly property int my: on ? Math.round(win.lh / 2 * (1 - root.intro)) : 0
+                Rectangle { x: -parent.mx; y: -parent.my; width: box.width + 2 * parent.mx; height: parent.my; color: Theme.bg(0.6, winSpot) }
+                Rectangle { x: -parent.mx; y: box.height; width: box.width + 2 * parent.mx; height: parent.my; color: Theme.bg(0.6, winSpot) }
+                Rectangle { x: -parent.mx; width: parent.mx; height: box.height; color: Theme.bg(0.6, winSpot) }
+                Rectangle { x: box.width; width: parent.mx; height: box.height; color: Theme.bg(0.6, winSpot) }
+                readonly property int cols: win.cw > 0 ? Math.max(4, Math.round(box.width / win.cw) + 1) : 4      // до раскладки ширина знака — ноль
+                // место под имя окна: оно само стоит на линии
+                readonly property int t0: win.cw > 0 ? Math.max(1, Math.floor((box.pad - 3) / win.cw + 0.5)) : 1
+                readonly property int t1: win.cw > 0 ? Math.max(t0, Math.ceil((box.pad + titleTag.width + 3) / win.cw + 0.5)) : 1
+                Repeater {
+                    model: ascii.on ? win.rowsN + 1 : 0
+                    Label {
+                        required property int index
+                        readonly property bool last: index === win.rowsN
+                        readonly property real p: root.rowP(Math.min(index, win.rowsN - 1))
+                        x: Math.round(-win.cw / 2); y: Math.round((last ? box.fullH : index * win.lh) - win.lh / 2); height: win.lh
+                        verticalAlignment: Text.AlignVCenter
+                        visible: p > 0 && (last || y + win.lh * 0.75 < box.fullH)
+                        opacity: 1 - Fx.asciiFade(root.intro)
+                        text: {
+                            const c = ascii.cols;
+                            return root.scramble(last ? "+" + "-".repeat(c - 2) + "+" : index ? "|" + " ".repeat(c - 2) + "|"
+                                : "+" + "-".repeat(ascii.t0 - 1) + " ".repeat(ascii.t1 - ascii.t0) + "-".repeat(Math.max(0, c - ascii.t1 - 1)) + "+", p);
+                        }
+                    }
                 }
             }
 
@@ -2440,7 +2481,7 @@ Scope {
                         // доп. действия (Shift): проявляются по очереди сверху вниз
                         readonly property int xk: root.xCount > 0 && i > root.shiftAt && i <= root.shiftAt + root.xCount ? i - root.shiftAt : 0
                         readonly property real xp: xk ? Math.max(0, Math.min(1, root.xReveal * (1 + 0.25 * root.xCount) - 0.25 * (xk - 1))) : 1
-                        readonly property real p: xp * Math.max(0, Math.min(1, root.reveal * 1.8 - Math.max(0, Math.min(index - root.top, 8)) * 0.1))
+                        readonly property real p: xp * root.rowP(2 + Math.max(0, Math.min(index - root.top, root.visRows)))
                         width: listArea.width
                         height: win.lh
                         // ниже раскрытой строки всё разъезжается: доп. строки выезжают из-под неё, остальные съезжают вниз
@@ -2462,7 +2503,7 @@ Scope {
                             active: row.visible
                             sourceComponent: Item {
                                 Rectangle {
-                                    width: parent.width * row.hp
+                                    width: parent.width * row.hp * Math.min(1, root.rowP(2 + row.index - root.top) * 1.6)    // при раскрытии — вместе с текстом строки
                                     height: parent.height
                                     color: row.r && row.r.red ? root.depsRed : root.fgColor   // «не хватает пакетов» — красная плашка
                                     visible: row.hp > 0
@@ -2576,7 +2617,7 @@ Scope {
                 height: listArea.height
                 readonly property var r: root.selRow
                 Rectangle {   // разделитель
-                    x: -win.cw - 1; width: 1; height: parent.height
+                    x: -win.cw - 1; width: 1; height: parent.height * root.revealEnd
                     color: root.dimColor; opacity: 0.4
                 }
                 Image {
@@ -2620,7 +2661,7 @@ Scope {
                         visible: root.toyKind === "bonsai"
                         anchors.top: parent.top; anchors.right: parent.right
                         text: "bonsai · " + root.bonsaiAgeText()
-                        color: root.dimColor
+                        color: root.dimColor; opacity: root.reveal
                         font.family: root.fontName; font.pixelSize: 13
                         font.hintingPreference: Font.PreferFullHinting
                         renderType: Text.NativeRendering
@@ -3238,11 +3279,11 @@ Scope {
                     visible: root.tui
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 0
-                    opacity: Math.min(1, root.reveal * 1.5)
+                    opacity: Math.min(1, root.revealEnd * 1.5)
                     Rectangle {   // режим — инверсной плашкой
                         width: modeChip.implicitWidth + 2 * win.cw; height: win.lh
                         color: root.fgColor
-                        Label { id: modeChip; anchors.centerIn: parent; color: "#000000"; text: root.scramble(root.modeName.toUpperCase(), root.reveal) }
+                        Label { id: modeChip; anchors.centerIn: parent; color: "#000000"; text: root.scramble(root.modeName.toUpperCase(), root.revealEnd) }
                     }
                     Item { width: 2 * win.cw; height: 1 }
                     Repeater {
@@ -3253,8 +3294,8 @@ Scope {
                         Row {
                             required property var modelData
                             anchors.verticalCenter: parent.verticalCenter
-                            Label { text: root.scramble(modelData[0], root.reveal) }
-                            Label { font.bold: false; color: root.dimColor; text: root.scramble(" " + modelData[1] + "   ", root.reveal) }
+                            Label { text: root.scramble(modelData[0], root.revealEnd) }
+                            Label { font.bold: false; color: root.dimColor; text: root.scramble(" " + modelData[1] + "   ", root.revealEnd) }
                         }
                     }
                 }
@@ -3262,19 +3303,19 @@ Scope {
                     visible: root.tui
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
-                    opacity: Math.min(1, root.reveal * 1.5)
+                    opacity: Math.min(1, root.revealEnd * 1.5)
                     Label {   // где мы в списке, как в vim: top / bot / NN%
                         anchors.verticalCenter: parent.verticalCenter
                         font.bold: false; color: root.dimColor
                         readonly property int n: root.results.length
                         text: root.scramble((n <= root.visRows ? "all" : root.top <= 0 ? "top" : root.top + root.visRows >= n ? "bot"
-                                             : Math.round(100 * root.top / Math.max(1, n - root.visRows)) + "%") + "  ", root.reveal)
+                                             : Math.round(100 * root.top / Math.max(1, n - root.visRows)) + "%") + "  ", root.revealEnd)
                     }
                     Rectangle {
                         width: posChip.implicitWidth + 2 * win.cw; height: win.lh
                         color: root.fgColor
                         Label { id: posChip; anchors.centerIn: parent; color: "#000000"
-                                text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0/0", root.reveal) }
+                                text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0/0", root.revealEnd) }
                     }
                 }
                 Label {
@@ -3284,7 +3325,7 @@ Scope {
                     font.bold: false
                     color: root.dimColor
                     id: posText
-                    text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0", root.reveal)
+                    text: root.scramble(root.results.length ? (root.sel + 1) + "/" + root.results.length : "0", root.revealEnd)
                 }
                 Label {   // у выбранной строки есть доп. действия — подсказка про Shift
                     visible: !root.tui && !root.shiftHeld && root.selRow !== null && root.extrasFor(root.selRow).length > 0
@@ -3293,7 +3334,7 @@ Scope {
                     anchors.verticalCenter: parent.verticalCenter
                     font.bold: false
                     color: root.dimColor
-                    text: root.scramble("hold shift: more", root.reveal)
+                    text: root.scramble("hold shift: more", root.revealEnd)
                 }
                 Label {   // напоминание про гайд
                     id: helpText
@@ -3303,7 +3344,7 @@ Scope {
                     anchors.verticalCenter: parent.verticalCenter
                     font.bold: false
                     color: root.dimColor
-                    text: root.scramble("/ help", root.reveal)
+                    text: root.scramble("/ help", root.revealEnd)
                 }
                 // где мы в списке
                 Item {

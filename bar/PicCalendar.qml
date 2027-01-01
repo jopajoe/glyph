@@ -86,7 +86,7 @@ Item {
         Timer { interval: 100; repeat: true; running: w.live && Settings.fx("weatherMenu") !== false; onTriggered: sky.time += 0.1 }   // мерцают только звёзды
     }
     MouseArea { width: w.width; height: w.heroH; cursorShape: w.off || w.pin ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: w.home() }
-    PicText {
+    RollText {
         id: big
         x: w.m - 2; cap: w.sel ? w.k(20) : w.k(44)
         text: w.sel ? w.sel.getDate() : w.en.toString(w.first, "MMM")

@@ -54,8 +54,8 @@ Scope {
     // меню, у которых после развёртки ASCII-рамка превращается в белую линию (пусто = выключено)
     // трей: эти значки видны всегда (id или его часть, без учёта регистра), остальные — в выдвижном ящике
     readonly property var trayPinned: ["telegram", "vesktop"]
-    readonly property var picKinds: ["audio", "weather", "calendar", "power"]   // окна-картинки (bar/PicMenu.qml), остальные меню — строками
-    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "privacy"]
+    // окна-картинки (bar/PicMenu.qml); строками, как раньше, рисуется только словарь
+    readonly property var picKinds: ["audio", "weather", "calendar", "power", "player", "cpu", "gpu", "ram", "pomo", "screen", "privacy", "theme", "net", "bluetooth", "tray"]
     readonly property real cavaHeadroom: Math.max(0.2, Math.min(1, Number(Settings.get("cava", "height")) || 0.95))
 
     // ---- слип мод ----
@@ -1554,7 +1554,6 @@ Scope {
         const g = Math.round(0x48 + (0xff - 0x48) * Math.max(0, Math.min(1, v))).toString(16).padStart(2, "0");
         return Theme.ink("#" + g + g + g);
     }
-    function tempColor(t) { return t >= 80 ? root.warnColor : t >= 65 ? "#ffd27a" : root.fgColor; }
     function seg(t, c) { return { t: String(t), c: c || "" }; }
     // горизонтальная шкала из точек: заливка с градиентом от тёмного к белому
     function meter(v, w) {
@@ -1563,21 +1562,6 @@ Scope {
             const l = 2 * i < n, rr = 2 * i + 1 < n;
             const bits = (l ? 0x47 : 0x40) | (rr ? 0xB8 : 0x80);
             out.push(seg(String.fromCharCode(0x2800 + bits), l ? gray(0.15 + 0.85 * (i + 1) / w) : Theme.ink("#3a3a3a")));
-        }
-        return out;
-    }
-    // график истории точками: строка r (0 = нижняя) из rows, w символов = 2w последних значений
-    function graph(vals, w, r, rows) {
-        const need = 2 * w, v = vals.slice(-need);
-        while (v.length < need) v.unshift(0);
-        const L = [0, 0x40, 0x44, 0x46, 0x47], R = [0, 0x80, 0xA0, 0xB0, 0xB8];
-        const out = [];
-        for (let i = 0; i < need; i += 2) {
-            const na = Math.max(0, Math.min(4, Math.round(v[i] * 4 * rows) - r * 4));
-            const nb = Math.max(0, Math.min(4, Math.round(v[i + 1] * 4 * rows) - r * 4));
-            let bits = L[na] | R[nb];
-            if (r === 0) bits |= (na ? 0 : 0x40) | (nb ? 0 : 0x80);
-            out.push(seg(String.fromCharCode(0x2800 + bits), gray(Math.max(v[i], v[i + 1]) * 1.2)));
         }
         return out;
     }
@@ -2050,11 +2034,12 @@ Scope {
         opacity: lit ? 1 : root.restOp
         Behavior on opacity { NumberAnimation { duration: 120 } }
         BarText {
-            id: btnLabel; text: btn.text
+            id: btnLabel; text: btn.text; visible: !btnRoll.visible
             x: Math.round((btn.width - implicitWidth) / 2)   // при minChars текст по центру, а не с хвостом справа
             color: btn.lit ? Theme.ink("#ffffff") : btn.color
             Behavior on color { ColorAnimation { duration: 120 } }
         }
+        RollText { id: btnRoll; visible: btn.minChars > 0; x: btnLabel.x; text: visible ? btn.text : ""; color: btnLabel.color; font: btnLabel.font }    // показания: цифры прокатываются
         // idle: раз в 9 с у правого верхнего угла мигает ASCII-искорка
         property bool idle: false
         property int idlePhase: 0
@@ -2131,23 +2116,6 @@ Scope {
         Text { visible: gl.fat; x: 1; text: gl.text; color: gl.color; font: gl.font; renderType: Text.NativeRendering }
     }
     component Sep: BarText { text: root.sep; color: root.dimColor; Layout.leftMargin: root.sepGap / 2; Layout.rightMargin: root.sepGap / 2 }
-
-    // строка ASCII-меню: появляется с "шумом" по мере анимации
-    component MenuLine: BarText {
-        required property var popup
-        font.pixelSize: root.menuFontSize
-        property int index: 0
-        property string line: ""
-        property string rich: ""      // StyledText-версия строки, показывается после проявления
-        readonly property real p: popup.progress(index)
-        readonly property bool useRich: rich !== "" && p >= 1
-        textFormat: useRich ? Text.StyledText : Text.PlainText
-        text: useRich ? rich : popup.scramble(line, p)
-        height: popup.lh
-        verticalAlignment: Text.AlignVCenter
-        property bool isBorder: false
-        opacity: (p > 0 ? 1 : 0) * (isBorder ? 1 - popup.asciiFade : 1)
-    }
 
     Variants {
         model: Quickshell.screens
@@ -2405,17 +2373,22 @@ Scope {
 
             // ---- окна-картинки (bar/PicMenu.qml) ----
             function menuLeft(x, w) { return Math.max(4, Math.min(x - 8, bar.width - w - 6)); }
-            readonly property var picBtns: ({ audio: volText, weather: weatherBtn, calendar: clockBtn, power: archBtn })
-            // ездят только между соседями: система стоит в другом конце бара и открывается сама по себе
-            function picSide(k) { return k === "power" ? "left" : "right"; }
+            readonly property var picBtns: ({ audio: volText, weather: weatherBtn, calendar: clockBtn, power: archBtn, player: cavaBox, net: netBtn, bluetooth: btBtn,
+                                              cpu: cpuBtn, gpu: gpuBtn, ram: ramBtn, pomo: pomoBtn, screen: screenBtn, theme: themeBtn, privacy: privBox })
+            // ездят только между соседями по своей половине бара; без кнопки (процессор из окна системы), приватность и трей — сами по себе
+            function picSide(k) {
+                const b = picBtns[k];
+                if (!b || !b.visible || k === "privacy" || k === "tray") return k;
+                return ["power", "pomo", "screen", "theme"].includes(k) ? "left" : "right";
+            }
             // откуда открывать по команде: из-под своей кнопки, у остальных меню — справа
             function homeX(k) { const b = picBtns[k === "sleep" ? "power" : k]; return b && b.visible ? b.mapToItem(null, 0, 0).x : bar.width - 420; }
             function picBtnW(k) { const b = picBtns[k]; return b && b.visible ? b.width + 16 : 60; }
-            function openPic(k) { return root.picKinds.includes(k) && menuList().find(m => m.pic && m.visible && !m.closing && picSide(m.menuKind) === picSide(k)) || null; }
+            function openPic(k) { return root.picKinds.includes(k) && k !== "tray" && menuList().find(m => m.pic && !m.sub && m.visible && !m.closing && picSide(m.menuKind) === picSide(k)) || null; }
             // поверхность окна: от самого левого места, куда оно может переехать, до самого правого
-            function picSpan(kind, x, w) {
+            function picSpan(kind, x, w, sub) {
                 let a = menuLeft(x, w), b = a + w;
-                for (const k in picBtns) {
+                if (!sub) for (const k in picBtns) {
                     const q = picBtns[k]; if (!q || !q.visible || picSide(k) !== picSide(kind)) continue;
                     const l = menuLeft(q.mapToItem(null, 0, 0).x, w);
                     a = Math.min(a, l); b = Math.max(b, l + w);
@@ -2424,7 +2397,9 @@ Scope {
             }
             // окно открыто, мышь пришла на соседнюю кнопку и задержалась — окно едет к ней
             property real picSwitched: 0
-            property string picHot: volText_hv.hovered ? "audio" : weatherBtn_hv.hovered ? "weather" : clockBtn_hv.hovered ? "calendar" : ""
+            property string picHot: volText_hv.hovered ? "audio" : weatherBtn_hv.hovered ? "weather" : clockBtn_hv.hovered ? "calendar" : netBtn_hv.hovered ? "net" : btBtn_hv.hovered ? "bluetooth"
+                                    : cavaHover.hovered ? "player" : archBtn.lit ? "power" : pomoBtn_hv.hovered ? "pomo" : screenBtn_hv.hovered ? "screen" : themeBtn_hv.hovered ? "theme"
+                                    : cpuBtn.lit ? "cpu" : gpuBtn.lit ? "gpu" : ramBtn.lit ? "ram" : ""
             onPicHotChanged: picHotT.restart()
             Timer {
                 id: picHotT
@@ -2451,14 +2426,15 @@ Scope {
                 }
             }
             // открыть меню; повторный вызов для того же меню — закрыть только его, остальные не трогаем
-            function openPopup(kind, item, x) {
+            // sub — открыто из окна системы (процессор, видеокарта, память): стоит под ним, одно на всех троих
+            function openPopup(kind, item, x, sub) {
                 if (kind === "mixer") kind = "audio";   // приложения теперь в том же окне, что и громкость
                 if (kind === "sleep") kind = "power";   // таймеры сна — страница окна системы
                 // открыто другое окно-картинка — оно переезжает сюда и меняет содержимое
-                const pc = openPic(kind);
+                const pc = sub ? menuList().find(m => m.sub && m.visible && !m.closing) || null : openPic(kind);
                 if (pc && pc.menuKind !== kind) { if (kind === "weather" && !root.wData) root.fetchWeather(); pc.slideTo(kind, x); return; }
                 if (pc && Date.now() - picSwitched < 500) return;   // только что переехало от наведения — щелчок не закрывает
-                const ex = menuOf(kind);
+                const ex = menuList().find(m => m.menuKind === kind && m.sub === !!sub) || null;
                 if (ex && ex.visible && !ex.closing && (kind !== "tray" || menuTray === item)) { ex.hide(); return; }
                 if (kind === "tray") {
                     menuTray = item;
@@ -2478,7 +2454,7 @@ Scope {
                     return;
                 }
                 menuSeq++;
-                menuModel.append({ uid: menuSeq, kind: kind, x: x });
+                menuModel.append({ uid: menuSeq, kind: kind, x: x, sub: !!sub });
             }
             // пересчёт: что открыто, кто кого перекрывает (новое меню сверху, старые под ним)
             function menusChanged() { Qt.callLater(bar.refreshMenus); }
@@ -2520,12 +2496,12 @@ Scope {
             function enterSub(entry) {
                 menuStack = menuStack.concat([entry]);
                 opener.menu = entry;
-                const m = menuOf("tray"); if (m) m.play();
+                const m = menuOf("tray"); if (m) m.redraw();
             }
             function leaveSub() {
                 menuStack = menuStack.slice(0, -1);
                 opener.menu = menuStack.length ? menuStack[menuStack.length - 1] : menuTray.menu;
-                const m = menuOf("tray"); if (m) m.play();
+                const m = menuOf("tray"); if (m) m.redraw();
             }
 
             QsMenuOpener { id: opener }
@@ -2623,8 +2599,6 @@ Scope {
                 target: root
                 function onDictArrived() {
                     dictSettle.restart();
-                    const m = bar.menuOf("dict");
-                    if (m && m.visible && m.opening) m.shown = Math.min(m.shown, 2 + m.scrambleRows);
                 }
             }
             // выделенный текст (primary selection) подставляется в поле, если он новый
@@ -2823,7 +2797,7 @@ Scope {
             }
 
             // ---- окна меню: по одному на каждое открытое меню ----
-            ListModel { id: menuModel }            // { uid, kind, x }
+            ListModel { id: menuModel }            // { uid, kind, x, sub }
             property int menuSeq: 0
             Instantiator {
                 id: menuInst
@@ -2833,15 +2807,17 @@ Scope {
                     id: menuPopup
                     // своё состояние у каждого меню: несколько меню открыты одновременно
                     property int uid: model.uid
-                    property int order: model.uid              // кто новее — тот выше; старые съезжают под новые
+                    property real order: model.uid              // кто новее — тот выше; старые съезжают под новые
                     property string menuKind: model.kind
+                    readonly property bool sub: model.sub
                     property real menuX: model.x
                     property string armed: ""                  // опасный пункт меню питания, ждущий подтверждения
                     // окно-картинка (bar/PicMenu.qml): звук, погода. Поверхность сразу занимает место под все кнопки
                     // таких окон (span), а едет внутри неё только рисунок
                     readonly property bool pic: root.picKinds.includes(menuKind)
                     property var span: [0, 340]                // левый край и ширина поверхности
-                    readonly property real boxW: pic ? picBox.fullW : Math.ceil(cols * cw)
+                    readonly property bool isDict: menuKind === "dict"
+                    readonly property real boxW: picBox.fullW
                     // где окно встанет (в координатах бара). Картинка не выходит за свою поверхность: кнопка могла сдвинуться
                     // уже после открытия (у громкости выезжает шкала), и окно обрезалось бы краем
                     readonly property real boxX: {
@@ -2851,8 +2827,6 @@ Scope {
                     property real slideX: boxX
                     Behavior on slideX { enabled: menuPopup.pic && menuPopup.visible && menuPopup.picP >= 1 && !menuPopup.closing
                                          NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
-                    property real picP: 0                      // раскрытие картинки
-                    NumberAnimation { id: picShow; target: menuPopup; property: "picP"; from: 0; to: 1; duration: Fx.revealMs }
                     function slideTo(k, x) { menuX = x; menuKind = k; armed = ""; }
                     property real pushY: 0                     // насколько съехать вниз (считает bar.layoutMenus)
                     readonly property bool closing: closeAnim.running
@@ -2862,13 +2836,18 @@ Scope {
                     function reopen() {
                         closeAnim.stop();
                         armed = "";
-                        if (pic) span = bar.picSpan(menuKind, menuX, boxW);
+                        if (pic) span = bar.picSpan(menuKind, menuX, boxW, sub);
                         visible = true;
                         play();
                         bar.menusChanged();
                     }
-                    // открыть другое меню рядом с этим (из окна системы — процессор, память, видеокарту)
-                    function openNext(k) { bar.openPopup(k, null, menuX); }
+                    // открыть процессор, видеокарту или память из окна системы: новое встаёт ПОД этим, а не сдвигает его вниз
+                    function openNext(k) {
+                        bar.openPopup(k, null, menuX, true);
+                        for (const m of bar.menuList()) if (m.sub) m.order = order - 0.5;
+                        bar.menusChanged();
+                    }
+                    readonly property var host: bar
                     onVisibleChanged: bar.menusChanged()
                     onMenuKindChanged: bar.menusChanged()
                     onContentHChanged: bar.menusChanged()
@@ -2897,7 +2876,7 @@ Scope {
                         target: menuPopup.pushY
                     }
                     // клики ловит только само меню, пустое место над ним — насквозь
-                    mask: Region { x: menuPopup.pic ? Math.round(picBox.x) : 0; y: Math.round(menuPush.value); width: menuPopup.boxW; height: menuH.value }
+                    mask: Region { x: Math.round(picBox.x); y: Math.round(menuPush.value); width: menuPopup.boxW; height: menuH.value }
 
                     // при наведении мыши Hyprland отдаёт клавиатуру поверхности popup, а поля словаря и пароля Wi-Fi
                     // живут в окне бара — пересылаем клавиши туда, иначе ввод "умирает"
@@ -2929,16 +2908,7 @@ Scope {
                         case "tray":
                             return (bar.menuStack.length ? clean(bar.menuStack[bar.menuStack.length - 1].text)
                                     : (bar.menuTray ? (bar.menuTray.title || bar.menuTray.id) : "")).toUpperCase();
-                        case "cpu": return "CPU";
-                        case "gpu": return "GPU";
-                        case "ram": return "MEMORY";
                         case "player": return root.player ? (root.player.identity || "PLAYER").toUpperCase() : "PLAYER";
-                        case "bluetooth": return "BLUETOOTH";
-                        case "net": return "NETWORK";
-                        case "pomo": return "POMODORO";
-                        case "screen": return "SCREEN TIME";
-                        case "privacy": return "PRIVACY";
-                        case "theme": return "THEME";
                         case "dict": return "DICTIONARY  " + (root.dictPair
                             || (root.dictSource === "auto" ? "AUTO" : root.dictLangLabel(root.dictSource).toUpperCase())
                                + ">" + (root.dictTarget === "auto" ? "AUTO" : root.dictLangLabel(root.dictTarget).toUpperCase()));
@@ -2947,20 +2917,10 @@ Scope {
                     }
 
                     readonly property var rows: {
-                        if (pic) return [];
                         switch (menuPopup.menuKind) {
                         case "tray": return trayRows();
-                        case "cpu": return cpuRows();
-                        case "gpu": return gpuRows();
-                        case "ram": return ramRows();
-                        case "player": return playerRows();
                         case "bluetooth": return btRows();
                         case "net": return netRows();
-                        case "pomo": return pomoRows();
-                        case "screen": return screenRows();
-                        case "privacy": return privacyRows();
-                        case "theme": return themeRows();
-                        case "dict": return dictRows();
                         }
                         return [];
                     }
@@ -2976,26 +2936,20 @@ Scope {
                         return out;
                     }
 
-                    // словарь: рамка — обычные пустые строки меню, текст рисует слой dictLayer шрифтом Times
-                    // высота: растёт сразу, сжимается после паузы — при наборе статьи меняются на каждой букве,
+                    // словарь: высота растёт сразу, сжимается после паузы — при наборе статьи меняются на каждой букве,
                     // и рамка скакала бы туда-сюда
-                    readonly property int dictWantN: {
-                        if (menuKind !== "dict") return 2;
+                    readonly property int dictPad: Math.round(lh * 0.5) + 5
+                    readonly property int dictWantH: {
+                        if (!isDict) return 0;
                         const scrH = bar.screen ? bar.screen.height : 1080;
-                        const maxN = Math.max(2, Math.floor((scrH - bar.height - root.popupGap - 24) / lh) - 2);
-                        return Math.min(maxN, Math.max(2, Math.ceil((dictLayer.implicitHeight + 6) / lh)));
+                        return Math.min(scrH - bar.height - root.popupGap - 24 - lh, Math.max(4 * lh, dictLayer.implicitHeight + 2 * dictPad));
                     }
-                    property int dictN: 2
-                    onDictWantNChanged: {
-                        if (dictWantN >= dictN || dRv <= 0) { dictShrink.stop(); dictN = dictWantN; }
+                    property int dictH: 0
+                    onDictWantHChanged: {
+                        if (dictWantH >= dictH || picP <= 0) { dictShrink.stop(); dictH = dictWantH; }
                         else dictShrink.restart();
                     }
-                    Timer { id: dictShrink; interval: 450; onTriggered: menuPopup.dictN = menuPopup.dictWantN }
-                    function dictRows() {
-                        const out = [];
-                        for (let k = 0; k < dictN; k++) out.push({ kind: "text", label: "" });
-                        return out;
-                    }
+                    Timer { id: dictShrink; interval: 450; onTriggered: menuPopup.dictH = menuPopup.dictWantH }
                     // словарная статья (укороченная): заголовок — само поле ввода, под ним транскрипция и языки,
                     // вводный абзац с переводом, разделы по частям речи, «См. также». Noto Serif; подсказки — Terminus.
                     // блок: { t (plain) | html (StyledText), plain, f: serif|mono, size, color, italic, caps, justify, sep, gap, indent, top }
@@ -3006,15 +2960,6 @@ Scope {
                         numeral: ["num.", "numeral"], prefix: ["pref.", "prefix"], suffix: ["suff.", "suffix"] })
                     function posShort(p) { return (posEn[p] || [p])[0]; }
                     function posLong(p) { return (posEn[p] || [p, p])[1]; }
-                    // шум прямо по размеченному тексту: теги и шрифты остаются, шумят только буквы —
-                    // переносы строк те же, что у готового текста, и в конце проявления ничего не перескакивает
-                    function scrambleRich(h, p) {
-                        if (p >= 1) return h;
-                        return String(h).split(/(<[^>]*>|&[#a-zA-Z0-9]+;)/).map((part, i) => {
-                            if (i % 2 === 1) return part.startsWith("&") && p < 0.5 ? " " : part;
-                            return hesc(menuPopup.scramble(part, p));
-                        }).join("");
-                    }
                     // жадный перенос слов по ширине (шрифт словаря, 32 px): [[слово, ...], ...]
                     FontMetrics { id: dictFm; font.family: Settings.serif; font.pixelSize: 32 }
                     function wrapWords(words, w) {
@@ -3051,6 +2996,7 @@ Scope {
                     }
                     readonly property bool dictStale: root.dictState === "loading" || root.dictQuery !== dictInput.text.trim()
                     readonly property var dictBlocks: {
+                        if (!isDict) return [];
                         const out = [], dim = root.dimColor, fg = root.fgColor;
                         const txt = dictInput.text, q = txt.trim();
                         const hint = { t: "tab/shift+tab: language   alt+s: ↔ direction   alt+←: back   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true };
@@ -3145,182 +3091,33 @@ Scope {
                         return out;
                     }
 
-                    function privacyRows() {
-                        const out = [];
-                        const add = (tag, list) => { for (const a of list) out.push({ kind: "text", label: "● " + tag.padEnd(7) + a }); };
-                        add("MIC", root.priv.mic); add("CAM", root.priv.cam); add("SCREEN", root.priv.screen);
-                        if (!out.length) out.push({ kind: "text", label: "nothing is recording", dim: true });
-                        return out;
-                    }
-                    function pomoRows() {
-                        const out = [];
-                        const names = { idle: "READY", work: "FOCUS", short: "BREAK", long: "LONG BREAK" };
-                        const sec = root.pomoOn ? root.pomoSec : root.pomoLen("work");
-                        const total = root.pomoLen(root.pomoOn ? root.pomoPhase : "work");
-                        out.push({ kind: "text", label: names[root.pomoPhase] + (root.pomoPaused ? "  (paused)" : "") + "   " + root.pomoFmt(sec) });
-                        // прогресс фазы точками
-                        const cells = 20, done = root.pomoOn ? Math.max(0, Math.min(cells, Math.round(cells * (1 - sec / Math.max(1, total))))) : 0;
-                        out.push({ kind: "text", label: "⣿".repeat(done) + "⣀".repeat(cells - done), dim: !root.pomoOn });
-                        // сессии в цикле из 4
-                        const inCycle = root.pomoDone % 4;
-                        out.push({ kind: "text", label: "sessions  " + "●".repeat(inCycle) + "○".repeat(4 - inCycle) + "   total " + root.pomoDone, dim: true });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: !root.pomoOn ? "start" : root.pomoPaused ? "resume" : "pause", keep: true, act: () => root.pomoToggle() });
-                        if (root.pomoOn) {
-                            out.push({ kind: "entry", label: root.pomoPhase === "work" ? "skip to break" : "skip to work", keep: true, act: () => root.pomoNext(false) });
-                            out.push({ kind: "entry", label: "reset", keep: true, act: () => root.pomoReset() });
-                        }
-                        out.push({ kind: "sep" });
-                        root.pomoPresets.forEach((p, i) => {
-                            out.push({ kind: "entry", mark: root.pomoPreset === i ? "(*) " : "( ) ", label: p[0] + " / " + p[1] + " min", keep: true,
-                                       act: () => { root.pomoPreset = i; if (!root.pomoOn) root.pomoSave(); else root.pomoStart(root.pomoPhase); } });
-                        });
-                        return out;
-                    }
-
-                    // экранное время: сегодня по приложениям, карта дней как на GitHub (20 недель), топ за неделю
-                    function screenRows() {
-                        root.stRev;   // зависимость: данные меняются на месте
-                        const out = [], st = root.st, now = new Date();
-                        const today = st[root.stDay(now)] || { t: 0, a: {} };
-                        const appRows = (a, n) => {
-                            const list = Object.keys(a).map(k => [k, a[k]]).sort((x, y) => y[1] - x[1]).slice(0, n);
-                            const max = list.length ? list[0][1] : 1;
-                            for (const [k, v] of list)
-                                out.push(rich([root.seg(clip(k, 12).padEnd(13), root.dimColor)].concat(root.meter(v / max, 16)),
-                                              false, [root.seg(root.stFmt(v))]));
-                            if (!list.length) out.push({ kind: "text", label: "nothing yet", dim: true });
-                        };
-                        out.push({ kind: "head", label: "today · " + root.stFmt(today.t) });
-                        appRows(today.a, 6);
-
-                        // карта: колонки — недели (последняя — текущая), строки — пн..вс
-                        const weeks = 20;
-                        const dow = (now.getDay() + 6) % 7;
-                        const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow - (weeks - 1) * 7);
-                        let total = 0, days = 0;
-                        const lvl = t => t <= 0 ? Theme.ink("#2e2e2e") : t < 3600 ? root.gray(0.2) : t < 3 * 3600 ? root.gray(0.45) : t < 6 * 3600 ? root.gray(0.72) : Theme.ink("#ffffff");
-                        out.push({ kind: "head", label: "last " + weeks + " weeks" });
-                        const names = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
-                        for (let r = 0; r < 7; r++) {
-                            const segs = [root.seg(names[r] + " ", root.dimColor)];
-                            for (let w = 0; w < weeks; w++) {
-                                const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + r);
-                                if (d > now) { segs.push(root.seg("  ")); continue; }
-                                const t = (st[root.stDay(d)] || { t: 0 }).t;
-                                if (t > 0) { total += t; days++; }
-                                const isToday = w === weeks - 1 && r === dow;
-                                segs.push(root.seg(isToday ? "▣" : "■", lvl(t)), root.seg(" "));
-                            }
-                            out.push(rich(segs));
-                        }
-                        out.push(rich([root.seg("   less ", root.dimColor), root.seg("■ ", lvl(0)), root.seg("■ ", lvl(1)), root.seg("■ ", lvl(4000)),
-                                       root.seg("■ ", lvl(4 * 3600)), root.seg("■", lvl(7 * 3600)), root.seg(" more", root.dimColor)],
-                                      false, [root.seg("avg " + root.stFmt(days ? total / days : 0), root.dimColor)]));
-
-                        // неделя: сумма по приложениям за 7 дней
-                        const week = {};
-                        let wt = 0;
-                        for (let i = 0; i < 7; i++) {
-                            const day = st[root.stDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i))];
-                            if (!day) continue;
-                            wt += day.t;
-                            for (const k in day.a) week[k] = (week[k] || 0) + day.a[k];
-                        }
-                        out.push({ kind: "head", label: "7 days · " + root.stFmt(wt) });
-                        appRows(week, 5);
-                        return out;
-                    }
-
-                    // тема: режим + расписание авто-режима (шаг 30 мин: клик по < > или колесо)
-                    function themeRows() {
-                        const out = [];
-                        for (const m of [["auto", "auto  (by schedule)"], ["light", "light"], ["dark", "dark"], ["wallpaper", "by wallpaper"]]) {
-                            const mode = m[0];
-                            out.push({ kind: "entry", mark: Theme.mode === mode ? "(*) " : "( ) ", label: m[1], keep: true,
-                                       act: () => Theme.setMode(mode) });
-                        }
-                        out.push({ kind: "head", label: "schedule" });
-                        const f = Theme.lightFrom, t = Theme.lightTo;
-                        out.push({ kind: "nav", wheel: true, label: "light at  " + Theme.fmtHour(f),
-                                   prev: () => Theme.setHours(f - 0.5, t), next: () => Theme.setHours(f + 0.5, t) });
-                        out.push({ kind: "nav", wheel: true, label: "dark at   " + Theme.fmtHour(t),
-                                   prev: () => Theme.setHours(f, t - 0.5), next: () => Theme.setHours(f, t + 0.5) });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "text", dim: true, label: Theme.mode === "wallpaper"
-                            ? (Theme.wall.ok && Theme.wall.light !== undefined ? "wallpaper " + Math.round(Theme.wall.light * 100) + "% bright → " + (Theme.light ? "light" : "dark")
-                                                                               : "looking at the wallpaper…")
-                            : Theme.mode === "auto"
-                            ? "now " + (Theme.day ? "light" : "dark") + ", " + (Theme.day ? "dark" : "light") + " at " + Theme.fmtHour(Theme.day ? t : f)
-                            : "schedule works in auto mode" });
-                        if (Theme.mode === "wallpaper") out.push({ kind: "text", dim: true, label: "light above 55%, dark below 45%" });
-                        out.push({ kind: "text", dim: true, label: "< > or wheel: 30 min" });
-                        return out;
-                    }
-
-                    // история скорости: 3 строки точек, масштаб — «круглый» пик: 1, 2, 5, 10… KB/s, потом MB/s
-                    function netHistory(vals, what) {
-                        const w = 34, rows = 3;
-                        const peak = Math.max(1024, ...vals.slice(-2 * w));
-                        const steps = [];
-                        for (const u of [1024, 1048576]) for (const k of [1, 2, 5, 10, 20, 50, 100, 200, 500]) steps.push(k * u);
-                        const scale = steps.find(x => x >= peak) || peak;
-                        const v = vals.map(x => Math.min(1, x / scale));
-                        const out = [{ kind: "head", label: what + " · 2 min · max " + root.fmtRate(scale) }];
-                        for (let r = rows - 1; r >= 0; r--) out.push(rich(root.graph(v, w, r, rows)));
-                        return out;
-                    }
                     // джиттер-тест: кнопка, пока идёт — прогресс, потом цифры, график задержек и вывод
                     function jitRows() {
                         const j = root.jit, out = [];
-                        const got = j ? j.rtt.length + j.lost : 0;
-                        if (j && j.running) {
-                            const spin = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[got % 10];
-                            out.push(rich([root.seg("jitter test  " + spin + " ")].concat(root.meter(got / root.jitN, 14),
-                                          [root.seg("  " + got + "/" + root.jitN, root.dimColor)])));
-                        } else {
-                            out.push({ kind: "entry", label: j ? "jitter test  again" : "jitter test", keep: true, act: () => root.jitStart() });
-                        }
+                        const got = j ? j.rtt.length + j.lost : 0, run = !!j && j.running;
+                        out.push({ kind: "entry", label: "jitter test", right: run ? got + " of " + root.jitN : j ? "again" : "", keep: true, enabled: !run, act: () => root.jitStart() });
                         const st = j ? root.jitStats(j) : null;
                         if (!st) { if (j && !j.running) out.push({ kind: "text", label: "no answer from " + j.host, dim: true }); return out; }
                         const f = v => v < 10 ? v.toFixed(1) : String(Math.round(v));
-                        out.push(rich([root.seg("jitter "), root.seg(f(st.jitter) + " ms", root.gray(Math.min(1, st.jitter / 30) * 0.4 + 0.6)),
-                                       root.seg("   avg " + f(st.avg) + "   " + f(st.min) + "-" + f(st.max) + " ms", root.dimColor)],
-                                      false, [root.seg("loss " + Math.round(st.loss) + "%", st.loss > 0 ? root.fgColor : root.dimColor)]));
-                        // задержки по порядку, масштаб — от нуля до максимума
-                        const top = Math.max(1, st.max), w = Math.ceil(root.jitN / 2);
-                        const v = j.rtt.map(x => x / top);
-                        while (v.length < 2 * w) v.push(0);   // график заполняется слева направо
-                        for (let r = 1; r >= 0; r--) out.push(rich(root.graph(v, w, r, 2)));
+                        out.push({ kind: "graph", vals: j.rtt, top: Math.max(1, st.max), span: root.jitN });
+                        out.push({ kind: "text", label: "jitter " + f(st.jitter) + " ms, average " + f(st.avg), right: "loss " + Math.round(st.loss) + "%" });
                         if (!j.running)
-                            out.push({ kind: "text", dim: true, label: st.loss >= 2 || st.jitter >= 15 ? "poor: expect lag spikes and choppy calls"
-                                                                       : st.loss > 0 || st.jitter >= 5 ? "ok: calls fine, fast games may stutter"
-                                                                       : "good: steady enough for games and calls" });
+                            out.push({ kind: "text", dim: true, label: st.loss >= 2 || st.jitter >= 15 ? "poor: lag spikes, choppy calls"
+                                                                       : st.loss > 0 || st.jitter >= 5 ? "ok: fast games may stutter"
+                                                                       : "good for games and calls" });
                         return out;
                     }
                     function netRows() {
                         const out = [];
-                        const m = root.netMain;
-                        if (m) {
-                            const name = m.type === "wifi" ? m.conn : "ethernet";
-                            out.push({ kind: "text", label: name + (root.netIp ? "  " + root.netIp : "") });
-                            out.push({ kind: "text", label: root.netPub ? "public  " + root.netPub.ip + (root.netPub.country ? "  " + root.netPub.country : "")
-                                                                         : "public  ...", dim: true });
-                            out.push({ kind: "text", label: "↓ " + root.fmtRate(root.netRx).padEnd(11) + "↑ " + root.fmtRate(root.netTx) });
-                            // клик — следующий адрес для пинга (выбор и свой адрес — в настройках, раздел Network)
-                            out.push({ kind: "entry", label: "ping " + (root.netPing >= 0 ? root.netPing + " ms" : "-").padEnd(8) + root.pingLabel,
-                                       keep: true, act: () => root.pingNext() });
-                            for (const x of jitRows()) out.push(x);
-                            for (const x of netHistory(root.netRxHist, "download")) out.push(x);
-                            for (const x of netHistory(root.netTxHist, "upload")) out.push(x);
-                        } else out.push({ kind: "text", label: "not connected", dim: true });
+                        out.push({ kind: "sep" });
+                        if (root.netMain) for (const x of jitRows()) out.push(x);
                         if (root.netBusy) out.push({ kind: "text", label: root.netBusy, dim: true });
                         if (root.netErr) out.push({ kind: "text", label: "! " + root.netErr });
                         if (root.wifiDev) {
                             out.push({ kind: "head", label: "wi-fi" });
                             out.push({ kind: "entry", mark: root.wifiRadio ? "[x] " : "[ ] ", label: "power", keep: true, act: () => root.wifiToggle() });
                             if (root.wifiRadio) {
-                                out.push({ kind: "entry", mark: root.wifiScanning ? "[x] " : "[ ] ", label: root.wifiScanning ? "scan  searching..." : "scan",
+                                out.push({ kind: "entry", mark: root.wifiScanning ? "[x] " : "[ ] ", label: "scan", right: root.wifiScanning ? "searching..." : "",
                                            keep: true, enabled: !root.wifiScanning, act: () => root.wifiRescan() });
                                 if (root.netPwFor) {
                                     out.push({ kind: "text", label: "password for " + root.netPwFor + ":" });
@@ -3331,9 +3128,8 @@ Scope {
                                 if (!root.wifiList.length) out.push({ kind: "text", label: "no networks found", dim: true });
                                 for (const w0 of root.wifiList.slice(0, 12)) {
                                     const w = w0;
-                                    let s = w.ssid.length > 22 ? w.ssid.slice(0, 21) + "…" : w.ssid;
                                     out.push({ kind: "entry", mark: w.inUse ? "(*) " : "( ) ",
-                                               label: s.padEnd(23) + root.wifiBars(w.signal) + (w.secure ? "" : "  open"),
+                                               label: w.ssid, right: (w.secure ? "" : "open  ") + root.wifiBars(w.signal),
                                                keep: true, enabled: !root.netBusy, act: () => root.wifiConnect(w) });
                                 }
                             }
@@ -3359,7 +3155,7 @@ Scope {
                         const out = [];
                         out.push({ kind: "entry", mark: a.enabled ? "[x] " : "[ ] ", label: "power", keep: true, act: () => root.btToggle() });
                         if (!a.enabled) return out;
-                        out.push({ kind: "entry", mark: a.discovering ? "[x] " : "[ ] ", label: a.discovering ? "scan  searching..." : "scan",
+                        out.push({ kind: "entry", mark: a.discovering ? "[x] " : "[ ] ", label: "scan", right: a.discovering ? "searching..." : "",
                                    keep: true, act: () => root.btScan(!a.discovering) });
                         const byName = (x, y) => (y.connected - x.connected) || root.btLabel(x).localeCompare(root.btLabel(y));
                         const paired = root.btDevices.filter(d => d.paired).sort(byName);
@@ -3384,825 +3180,188 @@ Scope {
                         return out;
                     }
 
-                    function playerRows() {
-                        const p = root.player;
-                        if (!p) return [{ kind: "text", label: "nothing is playing", dim: true }];
-                        const out = [];
-                        out.push({ kind: "text", label: root.trackTitleShown || p.trackTitle || "-" });
-                        if (root.trackArtistShown) out.push({ kind: "text", label: root.trackArtistShown, dim: true });
-                        if (p.trackAlbum) out.push({ kind: "text", label: p.trackAlbum, dim: true });
-                        if (p.length > 0)
-                            out.push({ kind: "slider", label: root.fmtTime(p.position), suffix: root.fmtTime(p.length),
-                                       value: p.position / p.length,
-                                       set: v => { if (p.canSeek) p.position = Math.max(0, Math.min(1, v)) * p.length; } });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: "|<   previous", keep: true, enabled: p.canGoPrevious, act: () => p.previous() });
-                        out.push({ kind: "entry", label: p.isPlaying ? "||   pause" : ">    play", keep: true, act: () => p.togglePlaying() });
-                        out.push({ kind: "entry", label: ">|   next", keep: true, enabled: p.canGoNext, act: () => p.next() });
-                        if (p.shuffleSupported)
-                            out.push({ kind: "entry", mark: p.shuffle ? "[x] " : "[ ] ", label: "shuffle", keep: true, act: () => p.shuffle = !p.shuffle });
-                        if (p.loopSupported) {
-                            const names = ["off", "track", "playlist"];
-                            out.push({ kind: "entry", label: "loop: " + (names[p.loopState] || "off"), keep: true,
-                                       act: () => p.loopState = (p.loopState + 1) % 3 });
-                        }
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", mark: root.lyricsOpen ? "[x] " : "[ ] ", label: "lyrics", keep: true,
-                                   act: () => root.lyricsOpen = !root.lyricsOpen });
-                        if (root.players.length > 1) {
-                            out.push({ kind: "head", label: "players" });
-                            for (const q of root.players) {
-                                const pl = q;
-                                out.push({ kind: "entry", mark: pl === p ? "(*) " : "( ) ", label: pl.identity || pl.dbusName, keep: true,
-                                           act: () => root.pinnedPlayer = pl });
-                            }
-                        }
-                        return out;
-                    }
-
-                    // строка из цветных сегментов
-                    // tail — сегменты, прижатые к правому краю (значения выстраиваются в одну колонку)
-                    function rich(segs, dim, tail) {
-                        const l = segs.map(x => x.t).join(""), t = tail ? tail.map(x => x.t).join("") : "";
-                        return { kind: "rich", segs: segs, tail: tail || null, left: l, right: t,
-                                 label: t ? l + "  " + t : l, dim: dim };
-                    }
-                    function clip(n, w) { return n.length > w ? n.slice(0, w - 1) + "…" : n; }
-                    function esc(t) {
-                        return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/ /g, "&nbsp;");
-                    }
-                    function richOf(d) {
-                        let o = "&nbsp;&nbsp;";
-                        const put = x => "<font color='" + (x.c || (d.dim ? root.dimColor : root.fgColor)) + "'>" + esc(x.t) + "</font>";
-                        for (const x of d.segs) o += put(x);
-                        if (d.tail) {
-                            o += "&nbsp;".repeat(Math.max(2, mid - 2 - d.left.length - d.right.length));
-                            for (const x of d.tail) o += put(x);
-                            return o;
-                        }
-                        return o + "&nbsp;".repeat(Math.max(0, mid - 2 - d.label.length));
-                    }
-                    function bar2(name, v, tail) {   // "NAME ⣿⣿⣿⣀⣀        tail"
-                        return rich([root.seg(name.padEnd(6), root.dimColor)].concat(root.meter(v, 20)), false, [root.seg(tail)]);
-                    }
-                    // история: 4 строки точек, масштаб по пику (кратно 25%), чтобы была видна форма нагрузки
-                    function history(vals) {
-                        const w = 34, rows = 4;
-                        const peak = Math.max(0.01, ...vals.slice(-2 * w));
-                        const scale = Math.min(1, Math.ceil(peak * 4 + 0.001) / 4);
-                        const v = vals.map(x => Math.min(1, x / scale));
-                        const out = [{ kind: "head", label: "history · 2 min · max " + Math.round(scale * 100) + "%" }];
-                        for (let r = rows - 1; r >= 0; r--) out.push(rich(root.graph(v, w, r, rows)));
-                        return out;
-                    }
-                    function pct(v) { return (Math.round(v) + "%").padStart(4); }
-
-                    function cpuRows() {
-                        const out = [];
-                        const t = root.cpuTemps;
-                        out.push(bar2("LOAD", root.cpu / 100, pct(root.cpu)));
-                        out.push({ kind: "text", label: root.cpuModel, dim: true });
-                        out.push({ kind: "text", label: root.cores.length + " threads   " + (root.cpuMhz / 1000).toFixed(2) + " GHz   load "
-                                   + root.loadAvg.join(" ") });
-                        if (t.Tctl !== undefined) {
-                            const segs = [root.seg("temp  "), root.seg("Tctl " + Math.round(t.Tctl) + "°C", root.tempColor(t.Tctl))];
-                            for (const k of ["Tccd1", "Tccd2"])
-                                if (t[k] !== undefined) segs.push(root.seg("   " + k.slice(1) + " " + Math.round(t[k]) + "°C", root.tempColor(t[k])));
-                            out.push(rich(segs));
-                        }
-                        out.push({ kind: "head", label: "threads" });
-                        const c = root.cores, half = Math.ceil(c.length / 2);
-                        const cell = i => [root.seg(String(i).padStart(2, "0") + " ", root.dimColor)]
-                                         .concat(root.meter(c[i] / 100, 8), [root.seg(pct(c[i]), root.gray(c[i] / 100 + 0.3))]);
-                        for (let i = 0; i < half; i++) {
-                            let segs = cell(i);
-                            if (i + half < c.length) segs = segs.concat([root.seg("    ")], cell(i + half));
-                            out.push(rich(segs));
-                        }
-                        for (const x of history(root.cpuHist)) out.push(x);
-                        out.push({ kind: "head", label: "top" });
-                        for (const pr of root.topCpu)
-                            out.push(rich([root.seg(clip(pr.name, 24))], false, [root.seg(pr.val.toFixed(1) + "%", root.gray(pr.val / 100 + 0.3))]));
-                        return out;
-                    }
-
-                    function gpuRows() {
-                        const g = root.gpuInfo;
-                        if (!g) return [{ kind: "text", label: "no GPU data" }];
-                        const out = [];
-                        out.push(bar2("LOAD", g.util / 100, pct(g.util)));
-                        if (g.memTotal) out.push(bar2("VRAM", g.memUsed / g.memTotal, (g.memUsed / 1024).toFixed(1) + "/" + (g.memTotal / 1024).toFixed(1) + "G"));
-                        if (g.powerLimit) out.push(bar2("POWER", g.power / g.powerLimit, Math.round(g.power) + "/" + Math.round(g.powerLimit) + "W"));
-                        out.push({ kind: "text", label: g.name, dim: true });
-                        const segs = [];
-                        if (g.temp !== null) segs.push(root.seg("temp "), root.seg(Math.round(g.temp) + "°C", root.tempColor(g.temp)));
-                        if (g.fan !== null) segs.push(root.seg("   fan " + Math.round(g.fan) + "%"));
-                        if (g.clock !== null) segs.push(root.seg("   core " + Math.round(g.clock) + " MHz"));
-                        if (segs.length) out.push(rich(segs));
-                        if (g.memUtil !== null) out.push({ kind: "text", label: "memory bus " + Math.round(g.memUtil) + "%", dim: true });
-                        for (const x of history(root.gpuHist)) out.push(x);
-                        if (root.topGpu.length) {
-                            out.push({ kind: "head", label: "top · core · vram" });
-                            for (const pr of root.topGpu) {
-                                const vr = pr.vram >= 1024 ? (pr.vram / 1024).toFixed(1) + "G" : Math.round(pr.vram) + "M";
-                                out.push(rich([root.seg(clip(pr.name, 22))], false,
-                                              [root.seg((Math.round(pr.load) + "%").padStart(4), root.gray(pr.load / 100 + 0.3)),
-                                               root.seg(vr.padStart(7), root.gray(pr.vram / Math.max(1, g.memTotal || 8192) * 4 + 0.3))]));
-                            }
-                        }
-                        return out;
-                    }
-
-                    function ramRows() {
-                        const m = root.mem;
-                        if (!m.MemTotal) return [{ kind: "text", label: "..." }];
-                        const used = m.MemTotal - m.MemAvailable, out = [];
-                        out.push(bar2("USED", used / m.MemTotal, root.gb(used) + "/" + root.gb(m.MemTotal)));
-                        if (m.SwapTotal) out.push(bar2("SWAP", (m.SwapTotal - m.SwapFree) / m.SwapTotal,
-                                                        root.gb(m.SwapTotal - m.SwapFree) + "/" + root.gb(m.SwapTotal)));
-                        out.push({ kind: "text", label: "available " + root.gb(m.MemAvailable) + "   cached " + root.gb(m.Cached)
-                                   + "   buffers " + root.gb(m.Buffers), dim: true });
-                        for (const x of history(root.ramHist)) out.push(x);
-                        out.push({ kind: "head", label: "top" });
-                        for (const pr of root.topMem)
-                            out.push(rich([root.seg(clip(pr.name, 24))], false, [root.seg(root.gb(pr.val), root.gray(pr.val / 4194304 + 0.3))]));
-                        return out;
-                    }
-
-                    // ---- геометрия ----
-                    readonly property int cols: {
-                        if (menuPopup.menuKind === "dict") return 96;
-                        let need = title.length + 9;
-                        for (const r of rows) {
-                            if (r.kind === "entry" || r.kind === "back") need = Math.max(need, (r.mark || "").length + r.label.length + 8);
-                            else if (r.kind === "text" || r.kind === "rich") need = Math.max(need, r.label.length + 6);
-                            else if (r.kind === "nav") need = Math.max(need, r.label.length + 12);
-                            else if (r.kind === "head") need = Math.max(need, r.label.length + 10);
-                            else if (r.kind === "slider") need = Math.max(need, 38);
-                        }
-                        return Math.max(need, 20);
-                    }
-                    readonly property int mid: cols - 4          // ширина середины строки между "| " и " |"
-                    readonly property int sliderW: mid - 13       // длина полоски слайдера
-                    readonly property int lineCount: rows.length + 2
-
-                    function middleOf(r, hot) {
-                        switch (r.kind) {
-                        case "entry": case "back":
-                            return (hot ? "> " : "  ") + ((r.mark || "") + r.label).padEnd(mid - 4) + (r.sub ? " >" : "  ");
-                        case "rich":
-                            if (r.tail) return "  " + r.left + " ".repeat(Math.max(2, mid - 2 - r.left.length - r.right.length)) + r.right;
-                            return ("  " + r.label).padEnd(mid);
-                        case "text":
-                            return ("  " + r.label).padEnd(mid);
-                        case "slider": {
-                            // ширины могут на кадр отстать от строк (смена меню) — repeat с отрицательным числом падает
-                            const sw = Math.max(0, sliderW), n = Math.max(0, Math.round(Math.min(1, r.value) * sw));
-                            if (r.suffix !== undefined) {   // плеер: "1:23 [####----] 3:45"
-                                const w = Math.max(0, sw - 2), m = Math.max(0, Math.round(Math.min(1, r.value) * w));
-                                return "  " + r.label.padEnd(5).slice(0, 5) + "[" + "#".repeat(m) + "-".repeat(w - m) + "] "
-                                       + r.suffix.padStart(5).slice(-5);
-                            }
-                            return "  " + r.label.padEnd(4).slice(0, 4) + "[" + "#".repeat(n) + "-".repeat(Math.max(0, sw - n)) + "] "
-                                   + (Math.round(r.value * 100) + "%").padStart(4);
-                        }
-                        case "nav": {
-                            const w = mid - 6, l = r.label;
-                            const left = Math.max(0, Math.floor((w - l.length) / 2));
-                            return "  <" + " ".repeat(left) + l + " ".repeat(Math.max(0, w - left - l.length)) + ">  ";
-                        }
-                        }
-                        return "";
-                    }
-
-                    // разделители и заголовки секций выше обычной строки — воздух вокруг (Fx.sepPad)
-                    readonly property bool airy: lineMode && menuPopup.menuKind !== "dict"
-                    function rowH(r) { return airy && r && (r.kind === "sep" || r.kind === "head") ? Math.round(lh * (1 + Fx.sepPad)) : lh; }
-                    readonly property var rowY: {   // верх каждой строки; последний элемент — верх нижней рамки
-                        const a = []; let y = lh;
-                        for (const r of rows) { a.push(y); y += rowH(r); }
-                        a.push(y);
-                        return a;
-                    }
-                    readonly property real contentH: pic ? picBox.totalH : rowY[rowY.length - 1] + lh
-                    function lineY(k) { return k <= 0 ? 0 : k > rows.length ? contentH : rowY[k - 1]; }
-                    function sepLine(r) {
-                        if (r.kind === "head") {
-                            const l = r.label || "";
-                            return "|-- " + l + " " + "-".repeat(Math.max(0, cols - 6 - l.length)) + "|";
-                        }
-                        return "|" + "-".repeat(cols - 2) + "|";
-                    }
-
+                    // ---- размеры: рисунок меняется плавно (bar/PicMenu.qml), поверхность окна — одним шагом (common/HeldSize.qml) ----
+                    readonly property real contentH: picBox.totalH
                     implicitWidth: pic ? span[1] : boxW
-                    // высота: в словаре, после полного раскрытия, рамка плавно растёт/сжимается под ответ.
-                    // Анимируется только рисунок (visH); само окно сразу берёт max(цель, visH) — без ресайза
-                    // поверхности на каждом кадре, иначе Wayland дёргается
-                    property real visH: contentH
-                    Behavior on visH {
-                        // с начала выезда и до конца: ответ может прийти, пока окно едет или рамка ещё
-                        // дорисовывается, — высота всегда тянется, а не прыгает
-                        enabled: menuPopup.menuKind === "dict" && menuPopup.dRv > 0
-                        NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing }
-                    }
-                    // рост — сразу, сжатие поверхности — один раз после анимации (common/HeldSize.qml)
-                    HeldSize { id: menuH; target: Math.ceil(Math.max(menuPopup.contentH, menuPopup.pic ? picBox.height : menuPopup.visH)) }
-                    // рисуем по реальному окну: поверхность может отстать от цели (ресайз — через раунд-трип
-                    // к Hyprland) или упереться в край экрана — тогда рамка не уходит за окно, а замыкается по нему
-                    readonly property real drawH: Math.max(0, Math.min(visH, height - menuPush.room))
+                    HeldSize { id: menuH; target: Math.ceil(Math.max(menuPopup.contentH, picBox.height)) }
                     implicitHeight: menuH.value + menuPush.room
 
-                    // ---- анимация: строки разворачиваются сверху вниз, каждая сначала "шумит" символами ----
-                    property real shown: 0
-                    readonly property int scrambleRows: 4
-                    property int hovered: -1
-                    // таймер, а не NumberAnimation: пункты трея приходят от приложения с задержкой,
-                    // и развёртка должна дотянуться до актуальной длины меню
+                    // ---- раскрытие и закрытие ----
                     property bool opening: false
-                    readonly property real target: lineCount + scrambleRows
-                    // ---- словарь: анимация как у лаунчера (launcher/ModLauncher.qml, showAnim):
-                    // окно выезжает целиком (dRoll), строки проявляются одной волной (dRv), под конец — белая рамка
-                    readonly property bool launcherStyle: menuKind === "dict"
-                    property real dRoll: 0
-                    property real dRv: 0
-                    ParallelAnimation {
-                        id: dShow
-                        NumberAnimation { target: menuPopup; property: "dRoll"; from: 0; to: 1; duration: Fx.revealMs }
-                        NumberAnimation { target: menuPopup; property: "dRv"; from: 0; to: 1; duration: Fx.revealMs }
-                        SequentialAnimation {
-                            PauseAnimation { duration: Math.round(Fx.revealMs * 0.8) }
-                            ScriptAction { script: if (menuPopup.lineMode && menuPopup.opening) morphAnim.start() }
-                        }
-                        onFinished: menuPopup.shown = menuPopup.target
-                    }
-                    // ждём, пока станет ясно, что будет в словаре (выделенный текст и ответ на него)
-                    function dStart() { if (launcherStyle && opening && !root.dictHold && !dShow.running && dRv === 0) dShow.start(); }
+                    property real picP: 0
+                    NumberAnimation { id: picShow; target: menuPopup; property: "picP"; from: 0; to: 1; duration: Fx.revealMs }
+                    // словарь ждёт, пока станет ясно, что в нём будет (выделенный текст и ответ на него)
+                    function dStart() { if (isDict && opening && !root.dictHold && !picShow.running && picP === 0) picShow.start(); }
                     Connections { target: root; function onDictHoldChanged() { menuPopup.dStart(); } }
-                    Timer {
-                        interval: 16; repeat: true
-                        running: menuPopup.opening && menuPopup.shown < menuPopup.target && !menuPopup.launcherStyle && !menuPopup.pic
-                        onTriggered: menuPopup.shown = Math.min(menuPopup.target,
-                            menuPopup.shown + Fx.revealStep(menuPopup.target))
-                    }
-                    // закрытие: линия сматывается и строки уходят в шум одновременно
                     SequentialAnimation {
                         id: closeAnim
-                        ParallelAnimation {
-                            NumberAnimation { target: menuPopup; property: "shown"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
-                            NumberAnimation { target: menuPopup; property: "borderMorph"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
-                            NumberAnimation { target: menuPopup; property: "dRoll"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
-                            NumberAnimation { target: menuPopup; property: "dRv"; to: 0; duration: Fx.closeMs; easing.type: Fx.closeEasing }
-                            NumberAnimation { target: menuPopup; property: "picP"; to: 0; duration: Fx.closeMs }
-                        }
+                        NumberAnimation { target: menuPopup; property: "picP"; to: 0; duration: Fx.closeMs }
                         ScriptAction { script: { menuPopup.visible = false; const u = menuPopup.uid; Qt.callLater(() => bar.dropMenu(u)); } }
                     }
-                    function play() { hovered = -1; closeAnim.stop(); morphAnim.stop(); dShow.stop(); borderMorph = 0; shown = 0; dRoll = 0; dRv = 0; opening = true; dStart(); if (pic) picShow.restart(); }
-
-                    // ---- ASCII-рамка -> белая линия (для меню из root.lineBorderKinds) ----
-                    readonly property bool lineMode: !pic && root.lineBorderKinds.includes(menuPopup.menuKind)
-                    property real borderMorph: 0                 // 0 ASCII .. 1 линия
-                    readonly property real borderFade: lineMode ? borderMorph : 0
-                    // ASCII-рамка гаснет с задержкой: линия уже бежит, а шум успевает доиграть
-                    readonly property real asciiFade: lineMode ? Fx.asciiFade(borderMorph) : 0
-                    onShownChanged: {
-                        // линия стартует под самый конец шума — без паузы между фазами
-                        if (!launcherStyle && lineMode && opening && shown >= target - Fx.morphLead && borderMorph === 0 && !morphAnim.running) morphAnim.start();
-                    }
-                    NumberAnimation {
-                        id: morphAnim
-                        target: menuPopup; property: "borderMorph"
-                        from: 0; to: 1; duration: Fx.morphMs; easing.type: Fx.morphEasing
-                    }
+                    function play() { closeAnim.stop(); picShow.stop(); picP = 0; opening = true; if (isDict) dStart(); else picShow.start(); }
                     function hide() {
                         if (!visible || closeAnim.running) return;
                         opening = false;
-                        morphAnim.stop();
                         picShow.stop();
                         closeAnim.start();
                     }
-
-                    function progress(i) {
-                        if (launcherStyle && (opening || closing)) return Math.max(0, Math.min(1, dRv * 1.8 - Math.min(i, 8) * 0.1));
-                        return Math.max(0, Math.min(1, (shown - i) / scrambleRows));
-                    }
-                    // высота видимой части при выезде (словарь); остальным меню — без ограничения
-                    readonly property real rollH: launcherStyle && (opening || closing) && dRoll < 1 ? dRoll * drawH : 1e9
-                    function scramble(str, p) { return Fx.scramble(str, p, "barMenu"); }
+                    function redraw() { picBox.redraw(); }      // содержимое сменилось целиком (подменю трея)
 
                     PicMenu {
                         id: picBox
-                        visible: menuPopup.pic
-                        x: Math.round(menuPopup.slideX) - menuPopup.anchor.rect.x
+                        x: menuPopup.pic ? Math.round(menuPopup.slideX) - menuPopup.anchor.rect.x : 0
                         host: root; menu: menuPopup
-                        kind: menuPopup.pic ? menuPopup.menuKind : ""
+                        kind: menuPopup.menuKind
                         bgColor: menuPopup.bgColor
                         p: menuPopup.picP
                         btnX: menuPopup.menuX - menuPopup.boxX
                         btnW: bar.picBtnW(menuPopup.menuKind)
                         live: menuPopup.visible && !menuPopup.closing
-                    }
-
-                    // белая линия по периметру. Пять прямоугольников, а не Shape: Shape иногда оставлял
-                    // линию на старой высоте, когда окно словаря вырастало после ответа
-                    Item {
-                        id: frameLine
-                        opacity: Fx.frameOpacity   // прозрачность рамок (Settings > Look)
-                        anchors.fill: parent
-                        visible: menuPopup.lineMode && menuPopup.borderMorph > 0
-                        z: 5
-                        readonly property real x0: Math.round(menuPopup.cw / 2) + 0.5
-                        readonly property real y0: Math.round(menuPopup.lh / 2) + 0.5
-                        readonly property real x1: menuPopup.implicitWidth - x0
-                        readonly property real y1: Math.round(menuPopup.drawH) - y0
-                        // разрыв в верхней линии под заголовок
-                        readonly property real tx0: 2 * menuPopup.cw - 3
-                        readonly property real tx1: tx0 + titleText.implicitWidth + 6
-                        // линия «бежит» от правого края заголовка по часовой стрелке: сегменты по очереди
-                        readonly property real sa: Math.max(0, x1 - tx1)
-                        readonly property real sb: Math.max(0, y1 - y0)
-                        readonly property real sc: Math.max(0, x1 - x0)
-                        readonly property real se: Math.max(0, tx0 - x0)
-                        readonly property real per: sa + 2 * sb + sc + se
-                        readonly property real done: menuPopup.borderMorph >= 1 ? 1e9 : per * menuPopup.borderMorph
-                        function seg(before, len) { return Math.max(0, Math.min(len, done - before)); }
-                        readonly property real pl: Math.floor(x0)
-                        readonly property real pt: Math.floor(y0)
-                        readonly property real pr: Math.floor(x1)
-                        readonly property real pb: Math.floor(y1)
-                        // верх справа от заголовка: слева направо
-                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; height: 1; y: frameLine.pt
-                                    x: Math.floor(frameLine.tx1); width: frameLine.seg(0, frameLine.sa) }
-                        // правая сторона: сверху вниз
-                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; width: 1; x: frameLine.pr; y: frameLine.pt
-                                    height: frameLine.seg(frameLine.sa, frameLine.sb) + 1 }
-                        // низ: справа налево
-                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; height: 1; y: frameLine.pb
-                                    width: frameLine.seg(frameLine.sa + frameLine.sb, frameLine.sc) + 1; x: frameLine.pr + 1 - width }
-                        // левая сторона: снизу вверх
-                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; width: 1; x: frameLine.pl
-                                    height: frameLine.seg(frameLine.sa + frameLine.sb + frameLine.sc, frameLine.sb) + 1; y: frameLine.pb + 1 - height }
-                        // верх слева от заголовка
-                        Rectangle { visible: frameLine.rr <= 0; color: root.fgColor; height: 1; y: frameLine.pt; x: frameLine.pl
-                                    width: frameLine.seg(frameLine.sa + 2 * frameLine.sb + frameLine.sc, frameLine.se) }
-                        // скругление как у окон Hyprland (decoration:rounding / rounding_power): есть — линия Shape по скруглённому
-                        // контуру, бежит так же по часовой; нет (0) — прямые углы, пять прямоугольников выше
-                        readonly property real rr: Math.min(Theme.hyprRounding, (y1 - y0) / 2, (x1 - x0) / 2)
-                        Shape {
-                            visible: frameLine.rr > 0
-                            anchors.fill: parent
-                            preferredRendererType: Shape.CurveRenderer
-                            ShapePath {
-                                strokeColor: root.fgColor; strokeWidth: 1; fillColor: "transparent"
-                                strokeStyle: menuPopup.borderMorph >= 1 ? ShapePath.SolidLine : ShapePath.DashLine
-                                dashPattern: [frameLine.per + 2, frameLine.per + 2]
-                                dashOffset: (frameLine.per + 2) * (1 - menuPopup.borderMorph)
-                                startX: frameLine.tx1; startY: frameLine.y0
-                                PathPolyline { path: Theme.roundRectPath(frameLine.x0, frameLine.y0, frameLine.x1, frameLine.y1, frameLine.rr, frameLine.tx0, frameLine.tx1) }
+                        // словарь: статья лежит прямо здесь, а не в Pic*.qml — она связана с полем ввода бара
+                        corners: menuPopup.isDict
+                        extW: dictLayer.width + 2 * dictLayer.x
+                        extH: menuPopup.dictH
+                        Column {
+                            id: dictLayer
+                            visible: menuPopup.isDict
+                            x: Math.round(1.5 * menuPopup.cw + 4)
+                            y: menuPopup.dictPad
+                            width: Math.round(92 * menuPopup.cw - 8)
+                            spacing: 0
+                            readonly property string serif: Settings.serif
+                            // пиксельный шрифт чёткий только на кратных 32 px
+                            function px(sz) { return sz >= 20 ? 64 : 32; }   // переведённое слово (заголовок) — 64, остальное 32
+                            // подписи (размер до 14: «СУЩЕСТВИТЕЛЬНОЕ», «RU → EN», «Недавние») — Terminus, как интерфейс
+                            function small(b) { return b.f !== "mono" && (b.size || 15) <= 14; }
+                            // жирного начертания у шрифта нет (синтетический размазывается) — выделение ярким цветом
+                            function unbold(h) {
+                                // курсив (примеры, пометки) — ещё и приглушённым цветом
+                                return h.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='" + Theme.ink("#ffffff") + "'>").replace(/<\/(b|strong)>/gi, "</font>")
+                                        .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='" + Theme.ink("#8c8c8c") + "'>").replace(/<\/(i|em)>/gi, "</font></i>");
                             }
-                        }
-                    }
-                    // уголки-скобки у словаря
-                    Repeater {
-                        model: menuPopup.menuKind === "dict" && frameLine.visible && Theme.hyprRounding <= 0 ? 4 : 0   // уголки-скобки — только у квадратных окон: при скруглении Hyprland их нет
-                        Item {
-                            required property int index
-                            readonly property bool r: index % 2 === 1
-                            readonly property bool b: index > 1
-                            z: 6
-                            x: (r ? frameLine.x1 : frameLine.x0) - (r ? 12.5 : 2.5)
-                            y: (b ? frameLine.y1 : frameLine.y0) - (b ? 12.5 : 2.5)
-                            width: 14; height: 14
-                            opacity: menuPopup.borderMorph
-                            Rectangle { x: parent.r ? 12 : 0; y: 0; width: 2; height: 14; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
-                            Rectangle { x: 0; y: parent.b ? 12 : 0; width: 14; height: 2; color: Theme.ink("#ffffff"); opacity: Fx.frameOpacity }
-                        }
-                    }
-                    // заголовок на линии
-                    Rectangle {
-                        z: 6
-                        visible: frameLine.visible
-                        opacity: menuPopup.borderMorph * frameLine.opacity
-                        x: 2 * menuPopup.cw
-                        width: titleText.implicitWidth
-                        height: menuPopup.lh
-                        color: menuPopup.bgColor   // та же полупрозрачная заливка, что у меню
-                        BarText {
-                            id: titleText
-                            x: 0
-                            height: menuPopup.lh
-                            verticalAlignment: Text.AlignVCenter
-                            font.pixelSize: root.menuFontSize
-                            text: "[ " + menuPopup.title + " ]"
-                        }
-                    }
-                    // разделители — тонкие линии, вырастают от центра
-                    Repeater {
-                        model: menuPopup.lineMode ? menuPopup.rows.length : 0
-                        Item {
-                            id: sepItem
-                            required property int index
-                            readonly property var r: menuPopup.rows[index] || {}
-                            readonly property bool isHead: r.kind === "head"
-                            z: 5
-                            visible: frameLine.visible && (r.kind === "sep" || isHead)
-                            opacity: frameLine.opacity
-                            readonly property real inset: Math.round(Fx.sepInset * menuPopup.cw)
-                            readonly property real l0: frameLine.x0 + inset
-                            readonly property real l1: frameLine.x1 - inset
-                            // заголовок секции стоит в разрыве линии, с того же места, что и в ASCII ("|-- name ---")
-                            readonly property real tx0: 4 * menuPopup.cw - 4
-                            readonly property real tx1: 4 * menuPopup.cw + headText.implicitWidth + 4
-                            y: (menuPopup.rowY[index] || 0) + Math.round(menuPopup.rowH(r) / 2)
-                            // обычный разделитель — вырастает от центра
-                            Rectangle {
-                                visible: !sepItem.isHead
-                                readonly property real full: sepItem.l1 - sepItem.l0
-                                width: full * menuPopup.borderMorph
-                                x: sepItem.l0 + (full - width) / 2
-                                height: 1
-                                color: root.dimColor
-                            }
-                            // заголовок: линия по обе стороны тянется от подписи к краям
-                            Rectangle {
-                                visible: sepItem.isHead
-                                width: Math.max(0, sepItem.tx0 - sepItem.l0) * menuPopup.borderMorph
-                                x: sepItem.tx0 - width
-                                height: 1
-                                color: root.dimColor
-                            }
-                            Rectangle {
-                                visible: sepItem.isHead
-                                x: sepItem.tx1
-                                width: Math.max(0, sepItem.l1 - sepItem.tx1) * menuPopup.borderMorph
-                                height: 1
-                                color: root.dimColor
-                            }
-                            BarText {
-                                id: headText
-                                visible: sepItem.isHead
-                                font.pixelSize: root.menuFontSize
-                                x: 4 * menuPopup.cw
-                                y: -Math.round(menuPopup.lh / 2)
-                                height: menuPopup.lh
-                                verticalAlignment: Text.AlignVCenter
-                                text: sepItem.r.label || ""
-                                color: root.dimColor
-                                opacity: menuPopup.borderMorph
-                            }
-                        }
-                    }
 
-                    // фон разворачивается вместе со строками
-                    // в режиме линии фон (а с ним и блюр) ужимается ровно до белой рамки
-                    Rectangle {
-                        readonly property real m: menuPopup.borderFade
-                        x: (frameLine.x0 - 0.5) * m
-                        y: (frameLine.y0 - 0.5) * m
-                        width: parent.width - 2 * x
-                        // в раскрытом словаре фон идёт за анимированной высотой, а не за проявлением строк
-                        height: (menuPopup.launcherStyle ? Math.min(menuPopup.drawH, menuPopup.rollH)
-                                 : Math.min(menuPopup.drawH, menuPopup.lineY(Math.ceil(menuPopup.shown)))) - 2 * y
-                        color: menuPopup.bgColor
-                        visible: !menuPopup.pic
-                        radius: frameLine.rr * m   // фон скругляется вместе с рамкой
-
-                    }
-
-                    Column {
-                        visible: !menuPopup.pic
-                        // словарь выезжает, как лаунчер: ниже края выезда ничего не видно
-                        height: menuPopup.launcherStyle ? Math.min(implicitHeight, menuPopup.rollH) : implicitHeight
-                        clip: menuPopup.launcherStyle && menuPopup.rollH < implicitHeight
-                        // верхняя рамка с заголовком
-                        MenuLine {
-                            popup: menuPopup
-                            isBorder: true
-                            index: 0
-                            line: "+-[ " + menuPopup.title + " ]" + "-".repeat(Math.max(0, menuPopup.cols - menuPopup.title.length - 7)) + "+"
-                        }
-
-                        Repeater {
-                            // модель = число строк: делегаты не пересоздаются при каждом изменении данных
-                            // (иначе ломается перетаскивание слайдера)
-                            model: menuPopup.rows.length
+                            // поле ввода
                             Item {
-                                id: row
-                                required property int index
-                                readonly property var d: menuPopup.rows[index] || { kind: "sep" }
-                                readonly property int line: index + 1
-                                readonly property bool isSep: d.kind === "sep" || d.kind === "head"
-                                readonly property bool clickable: d.kind === "back" || (d.kind === "entry" && d.enabled !== false)
-                                readonly property bool hot: menuPopup.hovered === index && clickable
-                                readonly property string middle: menuPopup.middleOf(d, hot)
-                                width: menuPopup.implicitWidth
-                                height: menuPopup.rowH(d)
-                                visible: menuPopup.progress(line) > 0
-
-                                // разделитель / заголовок секции; если строка выше обычной —
-                                // боковые "|" дорисовываются сверху и снизу, чтобы ASCII-рамка не рвалась
-                                Item {
-                                    visible: row.isSep
-                                    width: parent.width
-                                    height: parent.height
-                                    MenuLine {
-                                        popup: menuPopup; isBorder: true; index: row.line
-                                        visible: parent.height > menuPopup.lh
-                                        y: 0
-                                        line: "|" + " ".repeat(menuPopup.cols - 2) + "|"
-                                    }
-                                    MenuLine {
-                                        popup: menuPopup; isBorder: true; index: row.line
-                                        visible: parent.height > menuPopup.lh
-                                        y: parent.height - menuPopup.lh
-                                        line: "|" + " ".repeat(menuPopup.cols - 2) + "|"
-                                    }
-                                    MenuLine {
-                                        popup: menuPopup; isBorder: true; index: row.line
-                                        y: Math.round((parent.height - menuPopup.lh) / 2)
-                                        line: menuPopup.sepLine(row.d)
-                                        color: root.dimColor
-                                    }
-                                }
-                                Row {
-                                    visible: !row.isSep
-                                    MenuLine { popup: menuPopup; isBorder: true; index: row.line; line: "| " }
-                                    Rectangle {
-                                        width: menuPopup.mid * menuPopup.cw
-                                        height: menuPopup.lh
-                                        // инфо-строка под курсором — лёгкая подсветка
-                                        color: (menuPopup.hovered === row.index && menuPopup.menuKind !== "dict" && (row.d.kind === "text" || row.d.kind === "rich")
-                                                && menuPopup.progress(row.line) >= 1) ? "#16ffffff" : "transparent"
-                                        Behavior on color { ColorAnimation { duration: 120 } }
-                                        // пункт под курсором: белая плашка заезжает слева направо, под ней текст инвертируется
-                                        property real hp: row.hot ? 1 : 0
-                                        Behavior on hp { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                                        Rectangle {
-                                            id: hotPlate
-                                            visible: parent.hp > 0
-                                            width: parent.width * parent.hp
-                                            height: parent.height
-                                            color: root.fgColor
-                                        }
-                                        MenuLine {
-                                            popup: menuPopup
-                                            index: row.line
-                                            line: row.middle
-                                            rich: row.d.kind === "rich" ? menuPopup.richOf(row.d) : ""
-                                            color: (row.d.dim || (row.d.kind === "entry" && row.d.enabled === false)) ? root.dimColor
-                                                 : root.fgColor
-                                        }
-                                        Item {
-                                            visible: hotPlate.visible
-                                            width: hotPlate.width
-                                            height: parent.height
-                                            clip: true
-                                            MenuLine {
-                                                popup: menuPopup
-                                                index: row.line
-                                                line: row.middle
-                                                color: "#000000"
-                                            }
-                                        }
-                                        // подсветка куска строки (сегодняшний день)
-                                        Rectangle {
-                                            visible: !!row.d.hl && menuPopup.progress(row.line) >= 1
-                                            x: row.d.hl ? row.d.hl.start * menuPopup.cw : 0
-                                            width: row.d.hl ? row.d.hl.len * menuPopup.cw : 0
-                                            height: menuPopup.lh
-                                            color: root.fgColor
-                                            BarText {
-                                                height: menuPopup.lh
-                                                verticalAlignment: Text.AlignVCenter
-                                                font.pixelSize: root.menuFontSize
-                                                color: "#000000"
-                                                text: row.d.hl ? row.middle.substr(row.d.hl.start, row.d.hl.len) : ""
-                                            }
-                                        }
-                                    }
-                                    MenuLine { popup: menuPopup; isBorder: true; index: row.line; line: " |" }
-                                }
-                                MouseArea {
-                                    id: rowMouse
-                                    anchors.fill: parent
-                                    enabled: !row.isSep
-                                    hoverEnabled: true
-                                    cursorShape: row.clickable || row.d.kind === "slider" || row.d.kind === "nav"
-                                                 ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                    onEntered: menuPopup.hovered = row.index
-                                    onExited: if (menuPopup.hovered === row.index) menuPopup.hovered = -1
-
-                                    function sliderAt(mx) {
-                                        const pl = row.d.suffix !== undefined;   // у плеера метка на символ шире, полоска на 2 короче
-                                        const c = mx / menuPopup.cw - 2 - (pl ? 8 : 7);   // "| " + "  LBL_["
-                                        row.d.set(Math.max(0, Math.min(1, c / (menuPopup.sliderW - (pl ? 2 : 0)))));
-                                    }
-                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                    onPressed: mouse => {
-                                        if (row.d.kind !== "slider") return;
-                                        if (mouse.button === Qt.RightButton) { if (row.d.mute) row.d.mute(); return; }
-                                        sliderAt(mouse.x);
-                                    }
-                                    onPositionChanged: mouse => { if (pressed && row.d.kind === "slider" && (pressedButtons & Qt.LeftButton)) sliderAt(mouse.x); }
-                                    onWheel: wheel => {
-                                        if (row.d.kind === "slider") row.d.set(row.d.value + (wheel.angleDelta.y > 0 ? 0.05 : -0.05));
-                                        else if (row.d.kind === "nav" && row.d.wheel) (wheel.angleDelta.y > 0 ? row.d.next : row.d.prev)();
-                                        else wheel.accepted = false;
-                                    }
-                                    onClicked: mouse => {
-                                        if (mouse.button === Qt.RightButton) return;
-                                        const d = row.d;
-                                        if (d.kind === "nav") { (mouse.x < width / 2 ? d.prev : d.next)(); return; }
-                                        if (d.kind === "back") { bar.leaveSub(); return; }
-                                        if (!row.clickable) return;
-                                        if (d.sub) { bar.enterSub(d.entry); return; }
-                                        d.act();
-                                        if (!d.keep) menuPopup.hide();
-                                    }
-                                }
-                            }
-                        }
-
-                        // нижняя рамка
-                        MenuLine {
-                            popup: menuPopup
-                            isBorder: true
-                            index: menuPopup.lineCount - 1
-                            line: "+" + "-".repeat(menuPopup.cols - 2) + "+"
-                        }
-                    }
-
-                    // ---- словарь: текст шрифтом Times внутри ASCII-рамки ----
-                    // каждый блок проявляется из шума, когда до его строки доходит развёртка рамки
-                    Item {   // текст словаря не вылезает за анимированную рамку
-                        z: 7
-                        visible: menuPopup.menuKind === "dict"
-                        width: parent.width
-                        height: Math.max(0, Math.min(menuPopup.drawH, menuPopup.rollH) - menuPopup.lh)
-                        clip: true
-                    Column {
-                        id: dictLayer
-                        x: Math.round(2 * menuPopup.cw + 4)
-                        y: Math.round(menuPopup.lh + 2)
-                        width: Math.round((menuPopup.cols - 4) * menuPopup.cw - 8)
-                        spacing: 0
-                        readonly property string serif: Settings.serif
-                        // пиксельный шрифт чёткий только на кратных 32 px
-                        function px(sz) { return sz >= 20 ? 64 : 32; }   // переведённое слово (заголовок) — 64, остальное 32
-                        // подписи (размер до 14: «СУЩЕСТВИТЕЛЬНОЕ», «RU → EN», «Недавние») — Terminus, как интерфейс
-                        function small(b) { return b.f !== "mono" && (b.size || 15) <= 14; }
-                        // жирного начертания у шрифта нет (синтетический размазывается) — выделение ярким цветом
-                        function unbold(h) {
-                            // курсив (примеры, пометки) — ещё и приглушённым цветом
-                            return h.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='" + Theme.ink("#ffffff") + "'>").replace(/<\/(b|strong)>/gi, "</font>")
-                                    .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='" + Theme.ink("#8c8c8c") + "'>").replace(/<\/(i|em)>/gi, "</font></i>");
-                        }
-                        function pAt(yy) { return menuPopup.progress(1 + Math.floor(yy / menuPopup.lh)); }
-
-                        // поле ввода
-                        Item {
-                            width: parent.width
-                            height: dictFullW.implicitHeight + 4
-                            readonly property real p: dictLayer.pAt(y)
-                            opacity: p > 0 ? 1 : 0
-                            Text {
-                                id: dictPrompt
-                                text: ">"
-                                color: root.dimColor
-                                font.family: root.fontName
-                                font.bold: true
-                                font.pixelSize: 24
-                                renderType: Text.NativeRendering
-                                anchors.verticalCenter: parent.verticalCenter
-                            }
-                            // вводимое слово — Terminus. Длинный текст уменьшается ступеньками по размерам,
-                            // где у Terminus есть растровые глифы (иначе мылится), не меньше 14 px;
-                            // если не влезает и так — обрезается начало, конец с курсором виден
-                            Text { id: dictFullW; visible: false; font.family: root.fontName; font.bold: true; font.pixelSize: 24; text: dictInput.text }
-                            Text {
-                                id: dictField
-                                x: dictPrompt.implicitWidth + 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: parent.width - x
-                                text: menuPopup.scramble(dictInput.text, parent.p)
-                                color: Theme.ink("#ffffff")
-                                font.family: root.fontName
-                                font.bold: true
-                                renderType: Text.NativeRendering
-                                readonly property real fit: 24 * (width - 6) / Math.max(1, dictFullW.implicitWidth)
-                                font.pixelSize: [24, 22, 20, 18, 16, 14].find(sz => sz <= fit) ?? 14
-                                elide: Text.ElideLeft
-                                // выделение
-                                Rectangle {
-                                    z: -1
-                                    readonly property bool on: dictInput.selectionEnd > dictInput.selectionStart
-                                    visible: width > 0.5
-                                    x: dictMeasureA.implicitWidth
-                                    width: on ? dictMeasureB.implicitWidth - dictMeasureA.implicitWidth : 0
-                                    // выделение растягивается/сжимается плавно
-                                    Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                    Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                    height: parent.height
-                                    color: "#55ffffff"
-                                }
-                                // курсор
-                                Rectangle {
-                                    visible: bar.blinkOn && dictInput.selectionEnd === dictInput.selectionStart
-                                    x: dictMeasureC.implicitWidth + 1
-                                    Behavior on x { NumberAnimation { duration: 70; easing.type: Easing.OutCubic } }   // курсор доезжает, а не прыгает
-                                    y: 3
-                                    width: 2
-                                    height: parent.height - 6
-                                    color: root.fgColor
-                                }
-                                Text { id: dictMeasureA; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.selectionStart) }
-                                Text { id: dictMeasureB; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.selectionEnd) }
-                                Text { id: dictMeasureC; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.cursorPosition) }
-                            }
-                        }
-
-                        Repeater {
-                            model: menuPopup.dictBlocks.length
-                            Item {
-                                id: blk
-                                required property int index
-                                readonly property var b: menuPopup.dictBlocks[index] || {}
-                                readonly property real p: dictLayer.pAt(y)
-                                width: dictLayer.width
-                                // высота — по итоговому тексту (blkFinal), а не по шумящему: при проявлении
-                                // шум переносится иначе и рамка дёргалась бы на каждом кадре
-                                height: b.sep ? 15 : (b.top || 0) + blkFinal.implicitHeight + (b.gap || 0)
-                                property real staleK: menuPopup.dictStale && !b.keep && !b.sep ? 0.4 : 1
-                                Behavior on staleK { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-                                opacity: (p > 0 ? 1 : 0) * staleK
-                                Rectangle {   // разделитель: растёт от центра
-                                    visible: !!blk.b.sep
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width * blk.p
-                                    x: (parent.width - width) / 2
-                                    height: 1
-                                    color: "#55ffffff"
-                                }
-                                Text {   // номер толкования — своя колонка, перенос строк встаёт под текст
-                                    visible: !!blk.b.num
-                                    y: blk.b.top || 0
-                                    width: 28
-                                    text: blk.b.num || ""
-                                    color: blkText.color
-                                    font.family: dictLayer.serif
-                                    font.pixelSize: dictLayer.px(blk.b.size || 15)
-                                    font.hintingPreference: Font.PreferFullHinting
-                                    renderType: Text.NativeRendering
-                                    lineHeightMode: Text.FixedHeight
-                                    lineHeight: font.pixelSize === 64 ? 46 : 24
-                                }
-                                Text {   // невидимый двойник с итоговым текстом — меряет высоту
-                                    id: blkFinal
-                                    visible: false
-                                    width: blkText.width
-                                    wrapMode: blk.b.nowrap ? Text.NoWrap : Text.Wrap
-                                    textFormat: (!!blk.b.html || !blkText.mono && !blkText.small) ? Text.RichText : Text.PlainText
-                                    text: blk.b.sep ? "" : textFormat === Text.RichText ? Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16) : (blk.b.t || "")
-                                    font: blkText.font
-                                    lineHeightMode: blkText.lineHeightMode
-                                    lineHeight: blkText.lineHeight
-                                }
+                                width: parent.width
+                                height: dictFullW.implicitHeight + 4
                                 Text {
-                                    id: blkText
-                                    visible: !blk.b.sep
-                                    height: blkFinal.implicitHeight
-                                    clip: blk.p < 1
-                                    x: Math.round((blk.b.indent || 0) + (blk.b.num ? 28 : 0))
-                                    y: blk.b.top || 0
+                                    id: dictPrompt
+                                    text: ">"
+                                    color: root.dimColor
+                                    font.family: root.fontName
+                                    font.bold: true
+                                    font.pixelSize: 24
+                                    renderType: Text.NativeRendering
+                                    anchors.verticalCenter: parent.verticalCenter
+                                }
+                                // вводимое слово — Terminus. Длинный текст уменьшается ступеньками по размерам,
+                                // где у Terminus есть растровые глифы (иначе мылится), не меньше 14 px;
+                                // если не влезает и так — обрезается начало, конец с курсором виден
+                                Text { id: dictFullW; visible: false; font.family: root.fontName; font.bold: true; font.pixelSize: 24; text: dictInput.text }
+                                Text {
+                                    id: dictField
+                                    x: dictPrompt.implicitWidth + 10
+                                    anchors.verticalCenter: parent.verticalCenter
                                     width: parent.width - x
-                                    wrapMode: blk.b.nowrap ? Text.NoWrap : Text.Wrap
-                                    readonly property bool mono: blk.b.f === "mono"
-                                    readonly property bool small: dictLayer.small(blk.b)
-                                    // html-блоки шумят прямо в разметке (scrambleRich): шрифты и переносы — как у готового текста
-                                    readonly property bool asHtml: !!blk.b.html || !mono && !small
-                                    textFormat: asHtml ? Text.RichText : Text.PlainText
-                                    onLinkActivated: link => bar.dictFollow(link)
-                                    onLinkHovered: link => menuPopup.dictHover = link
-                                    HoverHandler { cursorShape: blkText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                    horizontalAlignment: blk.b.justify ? Text.AlignJustify : Text.AlignLeft
-                                    font.capitalization: blk.b.caps ? Font.AllUppercase : Font.MixedCase
-                                    text: blk.b.sep ? "" : asHtml ? menuPopup.scrambleRich(Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16), blk.p)
-                                                                 : menuPopup.scramble(blk.b.t || "", blk.p)
-                                    color: Qt.colorEqual(blk.b.color || "#000000", Theme.ink("#ffffff")) || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : Theme.ink("#c4c4c4"))
-                                    font.family: mono || small ? root.fontName : dictLayer.serif
-                                    font.pixelSize: mono ? root.menuFontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)
-                                    font.italic: !!blk.b.italic && !small
-                                    // заголовок слова — с разрядкой
-                                    font.letterSpacing: blk.b.caps ? 1.5 : 0
-                                    font.bold: mono
-                                    font.hintingPreference: Font.PreferFullHinting   // и пиксельному Times тоже: без хинтинга мылится
-                                    renderType: Text.NativeRendering   // нативно чётко и Terminus, и пиксельный Times
-                                    // строки — на целых пикселях, иначе пиксельный шрифт мылится (21 px × 1.12 = 23.52)
-                                    lineHeightMode: mono || small ? Text.ProportionalHeight : Text.FixedHeight
-                                    lineHeight: mono || small ? 1 : (font.pixelSize === 64 ? 46 : 24)
+                                    text: dictInput.text
+                                    color: Theme.ink("#ffffff")
+                                    font.family: root.fontName
+                                    font.bold: true
+                                    renderType: Text.NativeRendering
+                                    readonly property real fit: 24 * (width - 6) / Math.max(1, dictFullW.implicitWidth)
+                                    font.pixelSize: [24, 22, 20, 18, 16, 14].find(sz => sz <= fit) ?? 14
+                                    elide: Text.ElideLeft
+                                    // выделение
+                                    Rectangle {
+                                        z: -1
+                                        readonly property bool on: dictInput.selectionEnd > dictInput.selectionStart
+                                        visible: width > 0.5
+                                        x: dictMeasureA.implicitWidth
+                                        width: on ? dictMeasureB.implicitWidth - dictMeasureA.implicitWidth : 0
+                                        // выделение растягивается/сжимается плавно
+                                        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                                        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                        height: parent.height
+                                        color: "#55ffffff"
+                                    }
+                                    // курсор
+                                    Rectangle {
+                                        visible: bar.blinkOn && dictInput.selectionEnd === dictInput.selectionStart
+                                        x: dictMeasureC.implicitWidth + 1
+                                        Behavior on x { NumberAnimation { duration: 70; easing.type: Easing.OutCubic } }   // курсор доезжает, а не прыгает
+                                        y: 3
+                                        width: 2
+                                        height: parent.height - 6
+                                        color: root.fgColor
+                                    }
+                                    Text { id: dictMeasureA; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.selectionStart) }
+                                    Text { id: dictMeasureB; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.selectionEnd) }
+                                    Text { id: dictMeasureC; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.cursorPosition) }
+                                }
+                            }
+
+                            Repeater {
+                                model: menuPopup.isDict ? menuPopup.dictBlocks.length : 0
+                                Item {
+                                    id: blk
+                                    required property int index
+                                    readonly property var b: menuPopup.dictBlocks[index] || {}
+                                    width: dictLayer.width
+                                    height: b.sep ? 15 : (b.top || 0) + blkText.implicitHeight + (b.gap || 0)
+                                    property real staleK: menuPopup.dictStale && !b.keep && !b.sep ? 0.4 : 1
+                                    Behavior on staleK { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                                    opacity: staleK
+                                    Rectangle {   // разделитель
+                                        visible: !!blk.b.sep
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: parent.width; height: 2; color: root.fgColor; opacity: 0.28
+                                    }
+                                    Text {   // номер толкования — своя колонка, перенос строк встаёт под текст
+                                        visible: !!blk.b.num
+                                        y: blk.b.top || 0
+                                        width: 28
+                                        text: blk.b.num || ""
+                                        color: blkText.color
+                                        font.family: dictLayer.serif
+                                        font.pixelSize: dictLayer.px(blk.b.size || 15)
+                                        font.hintingPreference: Font.PreferFullHinting
+                                        renderType: Text.NativeRendering
+                                        lineHeightMode: Text.FixedHeight
+                                        lineHeight: font.pixelSize === 64 ? 46 : 24
+                                    }
+                                    Text {
+                                        id: blkText
+                                        visible: !blk.b.sep
+                                        x: Math.round((blk.b.indent || 0) + (blk.b.num ? 28 : 0))
+                                        y: blk.b.top || 0
+                                        width: parent.width - x
+                                        wrapMode: blk.b.nowrap ? Text.NoWrap : Text.Wrap
+                                        readonly property bool mono: blk.b.f === "mono"
+                                        readonly property bool small: dictLayer.small(blk.b)
+                                        readonly property bool asHtml: !!blk.b.html || !mono && !small
+                                        textFormat: asHtml ? Text.RichText : Text.PlainText
+                                        onLinkActivated: link => bar.dictFollow(link)
+                                        onLinkHovered: link => menuPopup.dictHover = link
+                                        HoverHandler { cursorShape: blkText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                        horizontalAlignment: blk.b.justify ? Text.AlignJustify : Text.AlignLeft
+                                        font.capitalization: blk.b.caps ? Font.AllUppercase : Font.MixedCase
+                                        text: blk.b.sep ? "" : asHtml ? Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16) : (blk.b.t || "")
+                                        color: Qt.colorEqual(blk.b.color || "#000000", Theme.ink("#ffffff")) || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : Theme.ink("#c4c4c4"))
+                                        font.family: mono || small ? root.fontName : dictLayer.serif
+                                        font.pixelSize: mono ? root.menuFontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)
+                                        font.italic: !!blk.b.italic && !small
+                                        // заголовок слова — с разрядкой
+                                        font.letterSpacing: blk.b.caps ? 1.5 : 0
+                                        font.bold: mono
+                                        font.hintingPreference: Font.PreferFullHinting   // и пиксельному Times тоже: без хинтинга мылится
+                                        renderType: Text.NativeRendering   // нативно чётко и Terminus, и пиксельный Times
+                                        // строки — на целых пикселях, иначе пиксельный шрифт мылится (21 px × 1.12 = 23.52)
+                                        lineHeightMode: mono || small ? Text.ProportionalHeight : Text.FixedHeight
+                                        lineHeight: mono || small ? 1 : (font.pixelSize === 64 ? 46 : 24)
+                                    }
                                 }
                             }
                         }
-                    }
                     }
                 }
             }
@@ -4273,9 +3432,10 @@ Scope {
                             height: pomoTime.implicitHeight
                             clip: true
                             Behavior on width { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                            BarText {
+                            RollText {
                                 id: pomoTime
                                 x: root.sz(6)
+                                font.family: root.fontName; font.pixelSize: root.fontSize; font.bold: true
                                 text: root.pomoFmt(root.pomoSec)
                                 color: pomoBtn.brk ? root.dimColor : root.fgColor
                                 // на паузе мигает
@@ -4302,6 +3462,7 @@ Scope {
                 // экранное время: столбики; клик — меню с картой дней
                 Item {
                     id: screenBtn
+                    HoverHandler { id: screenBtn_hv }
                     Layout.row: 0; Layout.column: root.lcol("screen")
                     visible: Settings.shown("left", "screen")
                     Layout.alignment: Qt.AlignVCenter
@@ -4326,6 +3487,7 @@ Scope {
                 // иконка: солнце / луна / солнце с часами (авто)
                 Item {
                     id: themeBtn
+                    HoverHandler { id: themeBtn_hv }
                     Layout.row: 0; Layout.column: root.lcol("theme")
                     visible: Settings.shown("left", "theme")
                     Layout.alignment: Qt.AlignVCenter
@@ -5342,8 +4504,6 @@ Scope {
                     implicitWidth: volRow.implicitWidth
                     implicitHeight: volRow.implicitHeight
 
-                    property real shownVol: root.volume
-                    Behavior on shownVol { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                     property real p: 1
                     NumberAnimation { id: volScramble; target: volText; property: "p"; from: 0; to: 1; duration: 300 }
                     Connections {
@@ -5367,14 +4527,17 @@ Scope {
                         // число без запаса пробелами: ширина меняется плавно (целыми пикселями), бар не прыгает рывком
                         Item {
                             id: volNumBox
-                            property real w: volNum.implicitWidth
+                            property real w: (volRoll.visible ? volRoll : volNum).implicitWidth
                             Behavior on w { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                             width: Math.round(w)
                             height: volNum.implicitHeight
                             clip: true
+                            // цифры прокатываются; «MUTE» и возврат из него — шумом
+                            RollText { id: volRoll; visible: !root.muted && volText.p >= 1; text: Math.round(root.volume) + "%"; color: root.fgColor; font: volNum.font }
                             BarText {
                                 id: volNum
-                                text: root.scramble(root.muted ? "MUTE" : Math.round(volText.shownVol) + "%", volText.p)
+                                visible: !volRoll.visible
+                                text: root.scramble(root.muted ? "MUTE" : Math.round(root.volume) + "%", volText.p)
                                 color: root.muted ? root.warnColor : root.fgColor
                                 Behavior on color { ColorAnimation { duration: 250 } }
                             }
@@ -5603,7 +4766,7 @@ Scope {
                         anchors.fill: parent
                         spacing: root.sz(6)
                         Glyph { id: weatherGlyphItem; text: root.weatherGlyph; visible: text !== ""; font.pixelSize: Math.round(root.iconSize * 0.87) }
-                        BarText { text: root.weatherText }
+                        RollText { text: root.weatherText; color: root.fgColor; font.family: root.fontName; font.pixelSize: root.fontSize; font.bold: true; Layout.alignment: Qt.AlignVCenter }
                     }
                     MouseArea {
                         anchors.fill: parent

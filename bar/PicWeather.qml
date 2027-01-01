@@ -107,7 +107,7 @@ Item {
     }
     MouseArea { width: w.width; height: w.heroH; cursorShape: w.d ? Qt.ArrowCursor : Qt.PointingHandCursor; onClicked: if (!w.d) w.root.fetchWeather() }
 
-    PicText {
+    RollText {
         id: big
         readonly property real hTop: 0        // от самого верха: над цифрой — имя окна на рамке
         readonly property real hBot: cap + capH + 8
