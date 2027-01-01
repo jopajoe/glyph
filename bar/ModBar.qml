@@ -1604,8 +1604,26 @@ Scope {
         return t.length > 34 ? t.slice(0, 31) + "..." : t;
     }
 
-    // обложка текущего трека грузится заранее: плеер открывается сразу с ней (размер — как в PicArt.qml)
-    Image { visible: false; source: root.hasTrack && root.player.trackArtUrl ? root.player.trackArtUrl : ""; asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize.width: 680 }
+    // обложка трека. Firefox и Zen присылают её адрес один раз и могут потерять — помним до смены трека;
+    // так и не прислали — берём превью ролика YouTube по ссылке на страницу
+    property string trackArt: ""
+    property string artKey: ""
+    readonly property string rawArt: hasTrack && player.trackArtUrl ? String(player.trackArtUrl) : ""
+    onRawArtChanged: artLook()
+    function artLook() {
+        if (!hasTrack) { artLate.stop(); trackArt = ""; artKey = ""; return; }
+        if (artKey !== trackKey) { artKey = trackKey; trackArt = rawArt; artLate.restart(); }
+        else if (rawArt && !trackArt.startsWith("https://i.ytimg.com/")) trackArt = rawArt;
+    }
+    function artPreview() {
+        const m = String(hasTrack && player.metadata ? player.metadata["xesam:url"] || "" : "")
+            .match(/^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([\w-]{11})/);
+        return m ? "https://i.ytimg.com/vi/" + m[1] + "/mqdefault.jpg" : "";
+    }
+    function artFailed(u) { if (u === trackArt && !u.startsWith("https://i.ytimg.com/")) trackArt = artPreview(); }      // файла уже нет
+    Timer { id: artLate; interval: 900; onTriggered: if (!root.trackArt) root.trackArt = root.artPreview() }
+    // грузится заранее: плеер открывается сразу с обложкой (размер — как в PicArt.qml)
+    Image { visible: false; source: root.trackArt; onStatusChanged: if (status === Image.Error) root.artFailed(String(source)); asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize.width: 680 }
 
     // ================= распознавание трека =================
     // браузер / YouTube отдают в MPRIS канал вместо артиста и название с мусором:
@@ -1731,7 +1749,7 @@ Scope {
     property string lyricsKey: ""
     readonly property string trackKey: hasTrack ? (player.trackArtist || "") + "|" + player.trackTitle : ""
     // трек распознаём всегда (не только при открытом тексте): название сменилось — через паузу ищем
-    onTrackKeyChanged: { lastTrackChange = Date.now(); trackCanon = null; trackIdTimer.restart(); }
+    onTrackKeyChanged: { artLook(); lastTrackChange = Date.now(); trackCanon = null; trackIdTimer.restart(); }
     Timer { id: trackIdTimer; interval: root.lyricsOpen ? 400 : 700; onTriggered: root.fetchLyrics() }
     onLyricsOpenChanged: if (lyricsOpen) { fetchLyrics(); fetchWords(); }
     onLyricsStateChanged: fetchWords()

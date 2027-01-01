@@ -9,7 +9,7 @@ Item {
     property int px: 680                 // ширина для декодера: такая же у заготовки в ModBar.qml — тогда картинка берётся из кэша сразу
     property int fit: Image.PreserveAspectFit
     readonly property bool known: !!w && !!w.root
-    readonly property string art: known && w.root.hasTrack && w.root.player.trackArtUrl ? String(w.root.player.trackArtUrl) : ""
+    readonly property string art: known ? w.root.trackArt : ""
     property string shown: ""
     property bool picked: false
     property real fade: 1
