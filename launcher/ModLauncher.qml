@@ -1617,6 +1617,8 @@ Scope {
         id: shiftHold; interval: 180
         onTriggered: if (root.shiftArmed && root.baseResults[root.sel] && root.extrasFor(root.baseResults[root.sel]).length) {
             root.shiftAt = root.sel; root.shiftHeld = true;
+            // строка у нижнего края — подвигаем список, чтобы действия были видны
+            if (root.paned) root.top = Math.max(root.top, Math.min(root.shiftAt, root.shiftAt + root.xCount - root.visRows + 1));
         }
     }
     function shiftOff() {

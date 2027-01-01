@@ -15,7 +15,11 @@ Item {
     property real barY: height           // где она относительно этой строки
     readonly property var r: app && i >= 0 ? app.results[i] || null : null
     readonly property bool hot: r !== null && i === app.sel && i !== app.onPlate
-    readonly property real p: app ? app.rowP(line) : 1
+    // действия по Shift: строка проступает из шума, каждая следующая чуть позже
+    readonly property int xk: app && app.xCount > 0 && i > app.shiftAt && i <= app.shiftAt + app.xCount ? i - app.shiftAt : 0
+    readonly property real xp: xk ? Math.max(0, Math.min(1, app.xReveal * (1 + 0.25 * app.xCount) - 0.25 * (xk - 1))) : 1
+    property real cut: height            // сколько строки видно сверху, пока она раскрывается
+    readonly property real p: app ? Math.min(xp, app.rowP(line)) : 1
     visible: r !== null && p > 0
     // строка только что ушла с плашки — белая полоса сматывается
     property real hp: 0
@@ -31,22 +35,25 @@ Item {
     readonly property string clip0: slide && r !== null && r.kind === "clip" ? Ans.clipSign(r.label, r.sign === "#") : ""
 
     // строка нарисована один раз светлым, а пока по ней едет белая полоса — ещё раз чёрным, обрезанным по полосе
-    Face { width: q.width; height: q.height }
-    Loader {
-        active: !q.slide && q.hp > 0
-        sourceComponent: Rectangle {
-            width: Math.round(q.width * q.hp); height: q.height; clip: true
-            color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
-            Face { width: q.width; height: q.height; hot: true }
+    Item {
+        width: q.width; height: Math.min(q.height, q.cut); clip: q.cut < q.height
+        Face { width: q.width; height: q.height }
+        Loader {
+            active: !q.slide && q.hp > 0
+            sourceComponent: Rectangle {
+                width: Math.round(q.width * q.hp); height: q.height; clip: true
+                color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
+                Face { width: q.width; height: q.height; hot: true }
+            }
         }
-    }
-    Loader {
-        active: q.slide && q.r !== null && Math.abs(q.barY) < q.height
-        sourceComponent: Rectangle {
-            y: Math.max(0, Math.round(q.barY)); width: q.width; height: q.height - Math.abs(Math.round(q.barY)); clip: true
-            opacity: Math.min(1, q.p * 1.5)
-            color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
-            Face { y: -parent.y; width: q.width; height: q.height; hot: true }
+        Loader {
+            active: q.slide && q.r !== null && Math.abs(q.barY) < q.height
+            sourceComponent: Rectangle {
+                y: Math.max(0, Math.round(q.barY)); width: q.width; height: q.height - Math.abs(Math.round(q.barY)); clip: true
+                opacity: Math.min(1, q.p * 1.5)
+                color: q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
+                Face { y: -parent.y; width: q.width; height: q.height; hot: true }
+            }
         }
     }
     component Face: Item {
@@ -54,7 +61,7 @@ Item {
         property bool hot: false
         readonly property color fg: hot ? "#000000" : q.r && q.r.red ? q.app.depsRed : Theme.ink("#e6e6e6")
         readonly property real dim: hot ? 0.75 : 0.5
-        BigText { visible: q.num; width: 32; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: q.app ? q.app.scramble(String(q.i + 1), q.p) : ""; color: f.fg; o: f.dim * 0.85 }
+        BigText { visible: q.num; width: 32; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: q.app ? q.app.scramble(q.xk ? "" : String(q.i + 1 - (q.app.xCount > 0 && q.i > q.app.shiftAt ? q.app.xCount : 0)), q.p) : ""; color: f.fg; o: f.dim * 0.85 }
         BigPic {
             x: q.x0; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 22
             src: q.isApp && q.r.e.icon ? Quickshell.iconPath(q.r.e.icon, true) : ""

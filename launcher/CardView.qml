@@ -87,7 +87,10 @@ Item {
                 app: v.app; i: at < v.n ? at : -1
                 num: !v.wide; slide: true
                 screenW: v.win ? v.win.width : 2560
-                y: Math.round(v.absY(at) - list.scrollY); width: v.listW; height: v.rowH
+                // раскрываются действия по Shift: они стоят на своих местах и открываются шторкой, строки ниже съезжают
+                readonly property real gap: v.app.xCount * v.rowH * v.app.xReveal
+                cut: xk ? Math.max(0, Math.min(v.rowH, Math.round(gap - (xk - 1) * v.rowH))) : v.rowH
+                y: Math.round(v.absY(at) - list.scrollY - (v.app.xCount > 0 && at > v.app.shiftAt + v.app.xCount ? v.app.xCount * v.rowH - gap : 0)); width: v.listW; height: v.rowH
                 barY: list.barY - v.absY(at)
                 line: v.lineAt(v.headH + y)
             }
