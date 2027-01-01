@@ -1,7 +1,8 @@
-// Рама окон-картинок бара (звук, погода): фон, рамка, рост из кнопки, переезд к соседней кнопке со сменой содержимого.
+// Рама окон-картинок бара (звук, погода): фон, рамка с именем окна в разрыве (как у остальных меню), рост из кнопки, переезд к соседней кнопке со сменой содержимого.
 // Содержимое — PicSound.qml / PicWeather.qml; размеры берутся от него. Поверхность окна не двигается и покадрово не
 // меняется: место под весь путь занято сразу (menuPopup.spanL/spanW), едет только рисунок.
 import QtQuick
+import QtQuick.Shapes
 import "../common"
 
 Item {
@@ -19,7 +20,11 @@ Item {
     readonly property real fullH: load.item ? load.item.implicitHeight : 300
     readonly property var content: load.item
     width: fullW
-    height: boxH
+    height: head + boxH
+    // имя окна стоит на верхней линии, поэтому над рамкой — полстроки
+    readonly property int head: Math.round(name.height / 2)
+    readonly property real totalH: head + fullH      // высота, когда всё доехало
+    readonly property string title: ({ audio: "AUDIO", weather: "WEATHER" })[cur] || cur.toUpperCase()
 
     property real boxH: fullH
     Behavior on boxH { enabled: pm.live && pm.p >= 1; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
@@ -44,13 +49,14 @@ Item {
     }
 
     Rectangle {
-        x: pm.sx; width: pm.sw; height: pm.sh
+        x: pm.sx; y: pm.head; width: pm.sw; height: pm.sh
         visible: pm.sh > 1
         color: pm.bgColor
         radius: pm.rr
     }
     Item {
         id: holder
+        y: pm.head
         width: pm.fullW; height: Math.max(1, Math.ceil(pm.boxH))
         clip: true
         visible: pm.p > 0
@@ -69,12 +75,48 @@ Item {
             fragmentShader: Qt.resolvedUrl("picreveal.frag.qsb")
         }
     }
-    Rectangle {
-        x: pm.sx; width: pm.sw; height: pm.sh
+    // подложка имени — только над линией: ниже уже лежит фон окна, второй слой дал бы тёмную плашку
+    Rectangle { visible: name.visible && frame.visible; x: pm.sx + name.x; width: name.width; height: pm.head; color: pm.bgColor }
+    // рамка: линия с разрывом под имя. Прямые углы — прямоугольники, скруглённые (как у окон Hyprland) — Shape
+    Item {
+        id: frame
+        x: pm.sx; y: pm.head; width: pm.sw; height: pm.sh
         visible: pm.sh > 1
-        color: "transparent"
-        radius: pm.rr
-        border.width: 1; border.color: pm.host ? pm.host.fgColor : "white"
         opacity: Fx.frameOpacity
+        readonly property color col: pm.host ? pm.host.fgColor : "white"
+        // имя проявляется в конце раскрытия, разрыв раздвигается вместе с ним
+        readonly property real t: Math.max(0, Math.min(1, (pm.p - 0.45) / 0.55))
+        readonly property real g0: Math.min(name.x - 3, width)
+        readonly property real g1: Math.min(g0 + (name.width + 6) * t, width)
+        Rectangle { visible: pm.rr < 0.5; width: frame.g0; height: 1; color: frame.col }
+        Rectangle { visible: pm.rr < 0.5; x: frame.g1; width: frame.width - frame.g1; height: 1; color: frame.col }
+        Rectangle { visible: pm.rr < 0.5; width: 1; height: frame.height; color: frame.col }
+        Rectangle { visible: pm.rr < 0.5; x: frame.width - 1; width: 1; height: frame.height; color: frame.col }
+        Rectangle { visible: pm.rr < 0.5; y: frame.height - 1; width: frame.width; height: 1; color: frame.col }
+        Shape {
+            visible: pm.rr >= 0.5
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: frame.col; strokeWidth: 1; fillColor: "transparent"
+                startX: frame.g1; startY: 0.5
+                PathPolyline { path: Theme.roundRectPath(0.5, 0.5, frame.width - 0.5, frame.height - 0.5, pm.rr, frame.g0, frame.g1) }
+            }
+        }
+        Item {
+            id: name
+            x: Math.round(pm.cw * 2); y: -pm.head
+            width: nameT.implicitWidth * frame.t; height: nameT.implicitHeight + 3
+            visible: frame.t > 0
+            clip: frame.t < 1
+            PicText {
+                id: nameT
+                anchors.verticalCenter: parent.verticalCenter
+                text: Fx.scramble("[ " + pm.title + " ]", Math.min(frame.t, pm.swap), "barMenu")
+                font.family: pm.host ? pm.host.fontName : ""; font.pixelSize: pm.host ? pm.host.menuFontSize : 14
+                color: frame.col
+            }
+        }
     }
+    readonly property real cw: nameT.implicitWidth / Math.max(1, nameT.text.length)     // ширина символа
 }

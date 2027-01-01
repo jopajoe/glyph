@@ -84,7 +84,7 @@ Item {
         property real seed: 1
         readonly property real gain: w.gain
         readonly property real neg: Theme.light ? 1 : 0
-        function hole(t, on) { return on && t.text ? Qt.vector4d(t.x - 6, t.hTop, t.implicitWidth + 12, t.hBot - t.hTop) : Qt.vector4d(0, 0, 0, 0); }
+        function hole(t, on) { return on && t.text ? Qt.vector4d(0, t.hTop, t.x + Math.max(t.implicitWidth, t === big ? w.k(88) : 0) + 6, t.hBot - t.hTop) : Qt.vector4d(0, 0, 0, 0); }
         readonly property vector4d hole0: hole(big, true)
         readonly property vector4d hole1: hole(city, true)
         readonly property vector4d hole2: hole(desc, true)
@@ -109,7 +109,7 @@ Item {
 
     PicText {
         id: big
-        readonly property real hTop: cap - 8
+        readonly property real hTop: 0        // от самого верха: над цифрой — имя окна на рамке
         readonly property real hBot: cap + capH + 8
         x: w.m - 2; cap: w.k(20)
         text: w.sc ? w.sc.t : ""

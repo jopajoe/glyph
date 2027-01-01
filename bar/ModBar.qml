@@ -2835,7 +2835,12 @@ Scope {
                     readonly property bool pic: root.picKinds.includes(menuKind)
                     property var span: [0, 340]                // левый край и ширина поверхности
                     readonly property real boxW: pic ? picBox.fullW : Math.ceil(cols * cw)
-                    readonly property real boxX: bar.menuLeft(menuX, boxW)      // где окно встанет (в координатах бара)
+                    // где окно встанет (в координатах бара). Картинка не выходит за свою поверхность: кнопка могла сдвинуться
+                    // уже после открытия (у громкости выезжает шкала), и окно обрезалось бы краем
+                    readonly property real boxX: {
+                        const l = bar.menuLeft(menuX, boxW);
+                        return pic ? Math.max(span[0], Math.min(l, span[0] + span[1] - boxW)) : l;
+                    }
                     property real slideX: boxX
                     Behavior on slideX { enabled: menuPopup.pic && menuPopup.visible && menuPopup.picP >= 1 && !menuPopup.closing
                                          NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
@@ -3659,7 +3664,7 @@ Scope {
                         a.push(y);
                         return a;
                     }
-                    readonly property real contentH: pic ? picBox.fullH : rowY[rowY.length - 1] + lh
+                    readonly property real contentH: pic ? picBox.totalH : rowY[rowY.length - 1] + lh
                     function lineY(k) { return k <= 0 ? 0 : k > rows.length ? contentH : rowY[k - 1]; }
                     function sepLine(r) {
                         if (r.kind === "head") {
@@ -3681,7 +3686,7 @@ Scope {
                         NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing }
                     }
                     // рост — сразу, сжатие поверхности — один раз после анимации (common/HeldSize.qml)
-                    HeldSize { id: menuH; target: Math.ceil(Math.max(menuPopup.contentH, menuPopup.pic ? picBox.boxH : menuPopup.visH)) }
+                    HeldSize { id: menuH; target: Math.ceil(Math.max(menuPopup.contentH, menuPopup.pic ? picBox.height : menuPopup.visH)) }
                     // рисуем по реальному окну: поверхность может отстать от цели (ресайз — через раунд-трип
                     // к Hyprland) или упереться в край экрана — тогда рамка не уходит за окно, а замыкается по нему
                     readonly property real drawH: Math.max(0, Math.min(visH, height - menuPush.room))
