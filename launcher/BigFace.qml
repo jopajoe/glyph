@@ -84,7 +84,7 @@ Item {
     BigText { visible: text !== "" && !ph.on && !tx.visible; anchors.right: parent.right; anchors.rightMargin: 20; y: 11; text: face.sp.hint || ""; color: face.ink; o: 0.6 }
 
     // ---- набранное ----
-    readonly property bool typed: name.mark && !two && name.implicitWidth <= name.width && !face.sp.pale
+    readonly property bool typed: name.mark && !two && !face.sp.pale
     FontMetrics { id: fm; font: name.font }
     function upTo(n) { return fm.advanceWidth(String(sp.title || "").slice(0, n)); }
     readonly property real end: typed && big > 0 ? upTo(name.at + sp.len) : 0
