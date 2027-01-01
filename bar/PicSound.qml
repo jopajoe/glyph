@@ -37,9 +37,32 @@ Item {
         signal hit()
         x: Math.round(cx - implicitWidth / 2); y: Math.round(cy - implicitHeight / 2)
         font.family: w.root ? w.root.iconFont : ""; font.pixelSize: w.k(17); color: w.fg
-        opacity: off ? 0.45 : 1
-        Rectangle { visible: ic.off; anchors.centerIn: parent; width: ic.implicitHeight * 0.85; height: 2; rotation: -45; color: ic.color }   // выключено — перечёркнут
+        opacity: 1 - 0.55 * cut
+        // выключено — перечёркнут: черта проезжает из левого верхнего угла, включили — уезжает обратно
+        property real cut: off ? 1 : 0
+        Behavior on cut { enabled: w.live; NumberAnimation { duration: Fx.ms(260); easing.type: Easing.InOutQuad } }
+        Item { visible: ic.cut > 0; anchors.centerIn: parent; width: ic.implicitHeight * 0.85; height: 2; rotation: 45; Rectangle { width: parent.width * ic.cut; height: 2; color: ic.color } }
         MouseArea { anchors.fill: parent; anchors.margins: -4; cursorShape: Qt.PointingHandCursor; onClicked: ic.hit() }
+    }
+
+    // число громкости; «mute» и возврат — мягкой сменой, само число при кручении — сразу
+    component MuteNum: PicText {
+        id: mn
+        property bool off: false
+        property int num: 0
+        property bool shown: off             // что написано сейчас
+        property real t: 1
+        anchors.right: parent.right; y: w.k(1)
+        text: shown ? "mute" : num
+        opacity: t
+        onOffChanged: if (w.live) swap.restart(); else { swap.stop(); shown = off; t = 1; }
+        Component.onCompleted: shown = off
+        SequentialAnimation {
+            id: swap
+            NumberAnimation { target: mn; property: "t"; to: 0; duration: Fx.ms(100) }
+            ScriptAction { script: mn.shown = mn.off }
+            NumberAnimation { target: mn; property: "t"; to: 1; duration: Fx.ms(200) }
+        }
     }
 
     // ---- громкость ----
@@ -54,7 +77,8 @@ Item {
         MouseArea { width: parent.implicitWidth; y: big.cap - big.y; height: big.capH; cursorShape: Qt.PointingHandCursor; onClicked: w.root.toggleMute(w.sink) }
     }
     PicText {
-        visible: w.muted
+        opacity: w.muted ? 1 : 0
+        Behavior on opacity { enabled: w.live; NumberAnimation { duration: Fx.ms(200) } }
         x: big.x + big.implicitWidth + w.k(4); y: big.cap + big.capH - implicitHeight + 2
         text: "mute"; font.family: w.mono; font.pixelSize: w.fs; color: w.fg
     }
@@ -93,9 +117,13 @@ Item {
         property var lv: []                  // уровни 0..1, по одному на столбик
         readonly property real pitch: Math.max(4, 2 * Math.ceil(width / 2 / 96))   // real: целое ShaderEffect пишет в float как есть
         readonly property int cols: Math.min(96, Math.floor(width / pitch))
-        property real pos: 0
         property real dim: 0.55
-        property real off: 0
+        property bool mute: false            // выключили — сплошное стекает к началу, остаются точки; включили — набегает обратно
+        property real full: mute ? 0 : 1
+        Behavior on full { enabled: w.live; NumberAnimation { duration: Fx.ms(340); easing.type: Easing.InOutCubic } }
+        property real at: 0
+        readonly property real pos: at * full
+        readonly property real off: full > 0 ? 0 : 1
         function mat(o) {                    // столбец матрицы — четыре соседних числа (см. soundbars.frag)
             const a = lv, v = i => a[o + i] || 0;
             return Qt.matrix4x4(v(0), v(4), v(8), v(12), v(1), v(5), v(9), v(13), v(2), v(6), v(10), v(14), v(3), v(7), v(11), v(15));
@@ -117,8 +145,8 @@ Item {
         Wave {
             id: outWave
             y: w.k(4); width: parent.width; height: 4 * Math.floor((parent.height - w.k(8)) / 4)
-            pos: grip.at
-            off: w.muted ? 1 : 0
+            at: grip.at
+            mute: w.muted
             // столбиков больше, чем полос у cava: между соседними — плавно
             lv: {
                 const c = w.live && w.root ? w.root.cava : [], n = c.length, out = [];
@@ -136,6 +164,7 @@ Item {
             Behavior on at { enabled: !wm.pressed; NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
             x: Math.max(4, Math.min(parent.width - 6, 4 * Math.round((parent.width * at - 1) / 4) + 1))
             opacity: w.muted ? 0.5 : 1
+            Behavior on opacity { NumberAnimation { duration: Fx.ms(200) } }
             Rectangle { width: 2; height: wave.height; color: w.fg }
             Rectangle { x: -3; width: 8; height: 6; color: w.fg }
             Rectangle { x: -3; y: wave.height - 6; width: 8; height: 6; color: w.fg }
@@ -196,14 +225,14 @@ Item {
             text: w.srcOpen ? "-" : "+"; font.family: w.mono; font.pixelSize: w.fs; color: w.fg; opacity: 0.6
         }
         MouseArea { x: micName.x; width: micName.width + w.k(22); height: w.k(20); enabled: micName.many; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: w.srcOpen = !w.srcOpen }
-        PicText { anchors.right: parent.right; y: w.k(1); text: micBox.off ? "mute" : Math.round(micBox.v * 100); font.family: w.mono; font.pixelSize: w.fs; color: w.fg }
+        MuteNum { off: micBox.off; num: Math.round(micBox.v * 100); font.family: w.mono; font.pixelSize: w.fs; color: w.fg }
         Wave {
             id: micWave
             y: w.k(22); width: parent.width; height: 4 * Math.round(w.k(32) / 4)
             lv: w.mic
-            pos: Math.max(0, Math.min(1, micBox.v))
+            at: Math.max(0, Math.min(1, micBox.v))
             dim: 0.5
-            off: micBox.off ? 1 : 0
+            mute: micBox.off
         }
         MouseArea {
             y: w.k(21); width: parent.width; height: w.k(36)
@@ -271,7 +300,7 @@ Item {
                 Icon { cx: w.k(8); cy: w.k(9); text: a.n0 ? w.glyphOf(a.g) : ""; off: a.off; onHit: a.mute() }
                 PicText { id: aT; x: w.k(26); y: w.k(1); width: Math.min(implicitWidth, parent.width - x - w.k(40)); elide: Text.ElideRight; text: a.g.name; font.family: w.mono; font.pixelSize: w.fs; color: w.fg }
                 PicText { x: aT.x + aT.width + w.k(10); y: w.k(1); width: Math.max(0, parent.width - x - w.k(40)); visible: width > w.k(30); elide: Text.ElideRight; text: a.media; font.family: w.mono; font.pixelSize: w.fs; color: w.fg; opacity: 0.5 }
-                PicText { anchors.right: parent.right; y: w.k(1); text: a.off ? "mute" : Math.round(a.v * 100); font.family: w.mono; font.pixelSize: w.fs; color: w.fg }
+                MuteNum { off: a.off; num: Math.round(a.v * 100); font.family: w.mono; font.pixelSize: w.fs; color: w.fg }
                 PicSlider { y: w.k(18); width: parent.width; col: w.fg; value: a.v; off: a.off; onMoved: v => { for (const n of a.g.nodes) w.root.setVol(n, v); } onAlt: a.mute() }
             }
         }

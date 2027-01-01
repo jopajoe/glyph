@@ -4492,13 +4492,13 @@ Scope {
                     }
 
                     Item { id: micRing; width: root.sz(14); height: root.barHeight - 6; anchors.verticalCenter: parent.verticalCenter }
-                    Glyph {
+                    MuteIcon {
                         id: micGlyph
                         anchors.centerIn: micRing
-                        fat: true
-                        font.pixelSize: root.sz(14)
-                        text: String.fromCodePoint(root.micMuted ? 0xF036D : 0xF036C)
-                        color: bar.keepCol(root.micMuted ? root.warnColor : micMouse.containsMouse ? Theme.ink("#ffffff") : root.fgColor, micGlyph)
+                        glyph: 0xF036C; glyphOff: 0xF036D; off: root.micMuted
+                        fontFamily: root.iconFont; size: root.sz(14)
+                        onColor: bar.keepCol(micMouse.containsMouse ? Theme.ink("#ffffff") : root.fgColor, micGlyph)
+                        offColor: bar.keepCol(root.warnColor, micGlyph)
                     }
                     PopMeter {
                         id: micMeter

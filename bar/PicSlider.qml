@@ -13,12 +13,13 @@ Item {
     property real shown: v
     Behavior on shown { enabled: !ma.pressed; NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
     Rectangle { y: 6; width: parent.width; height: 2; color: s.col; opacity: 0.28 }
-    Rectangle { y: 6; width: Math.round(parent.width * s.shown); height: 2; color: s.col; opacity: s.off ? 0.28 : 1 }
+    Rectangle { y: 6; width: Math.round(parent.width * s.shown); height: 2; color: s.col; opacity: s.off ? 0.28 : 1; Behavior on opacity { NumberAnimation { duration: 200 } } }
     Rectangle {
         x: Math.round((parent.width - width) * s.shown); y: 7 - height / 2
         width: 6; height: ma.containsMouse || ma.pressed ? 12 : 8
         Behavior on height { NumberAnimation { duration: 90 } }
         color: s.col; opacity: s.off ? 0.5 : 1
+        Behavior on opacity { NumberAnimation { duration: 200 } }
     }
     MouseArea {
         id: ma
