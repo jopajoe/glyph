@@ -21,6 +21,7 @@ import Quickshell.Hyprland
 import Quickshell.Services.Mpris
 import "../common"
 import "../common/pxtimes.js" as Px
+import "answers.js" as Ans
 
 Scope {
     id: root
@@ -31,14 +32,26 @@ Scope {
     readonly property color dimColor: Theme.ink("#8a8a8a")
     readonly property int cols: 100         // ширина окна в символах
     readonly property int previewCols: 40   // панель предпросмотра справа (режимы ; и :)
-    readonly property int visRows: 10       // строк списка
+    readonly property int visRows: big ? bigSlots + 1 : 10       // строк списка
     readonly property int dictCols: 54      // панель словарной статьи (шире: статья длинная)
     readonly property var fxDefaults: ["USD", "EUR", "RUB"]   // во что переводить, если валюта не указана
     function scramble(str, p) { return Fx.scramble(str, p, "launcher"); }
     // вид «TUI в терминале» (Settings → Apps → launcher → style): рамка со скруглением как у окон Hyprland,
     // секции с подписями, приглашение шелла, номера строк, статусная строка с подсказками клавиш,
-    // полоса прокрутки на стенке рамки; classic — прежний вид
+    // полоса прокрутки на стенке рамки; classic — прежний вид.
+    // big (по умолчанию) — выбранное крупно на белой плашке, остальное под ней (BigView.qml); рамка и приглашение — от tui
     readonly property bool tui: Settings.launcher("style") !== "classic"
+    readonly property bool big: Settings.launcher("style") === "big"
+    property int bigSlots: 12               // сколько строк под плашкой (задаёт BigView)
+    property int bigStep: 6                 // на сколько листать: столбец
+    property real bigExtra: 0               // насколько окну можно вырасти вниз
+    readonly property real headW: 20 + prompt.implicitWidth + qMeasure.implicitWidth + 24
+    // строка на плашке. Мышь её не меняет: иначе список перестраивался бы прямо под курсором
+    property int onPlate: 0
+    property int homeWas: -1
+    property bool byMouse: false
+    function hoverSel(i) { byMouse = true; sel = i; byMouse = false; }
+    onSelChanged: if (!byMouse && !(shiftAt >= 0 && sel > shiftAt && sel <= shiftAt + xCount)) { homeWas = onPlate; onPlate = sel; }
     // колонка номеров строк: всегда под 3 цифры — от числа результатов не зависит, иначе при смене запроса
     // (9 -> 102 результата) колонка расширялась и все строки съезжали вбок
     readonly property real gut: tui ? Math.ceil(4.5 * numProbe.width) : 0
@@ -82,6 +95,7 @@ Scope {
     function bump(id) {
         const u = Object.assign({}, usage);
         u[id] = (u[id] || 0) + 1;
+        u._t = Object.assign({}, u._t, { [id]: Date.now() });   // когда запускали последний раз
         usage = u;
         usageFile.setText(JSON.stringify(u));
     }
@@ -341,6 +355,17 @@ Scope {
         ml: ["vol", 0.001], l: ["vol", 1], gal: ["vol", 3.785411784], "мл": ["vol", 0.001], "л": ["vol", 1],
         c: ["temp", 0], "°c": ["temp", 0], f: ["temp", 0], "°f": ["temp", 0], k: ["temp", 0]
     })
+    // словами — то же самое
+    readonly property var unitAlias: ({
+        mile: "mi", miles: "mi", foot: "ft", feet: "ft", inches: "in", yard: "yd", yards: "yd", meter: "m", meters: "m", metre: "m", metres: "m",
+        kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km", centimeters: "cm", millimeters: "mm", pound: "lb", pounds: "lb",
+        ounce: "oz", ounces: "oz", gram: "g", grams: "g", kilogram: "kg", kilograms: "kg", ton: "t", tons: "t", second: "s", seconds: "s",
+        minute: "min", minutes: "min", hour: "h", hours: "h", years: "year", liter: "l", liters: "l", litre: "l", litres: "l", gallon: "gal", gallons: "gal",
+        celsius: "c", fahrenheit: "f", kelvin: "k", "футы": "ft", "футах": "ft", "футов": "ft", "фут": "ft", "дюйм": "in", "дюймы": "in", "дюймов": "in", "дюймах": "in",
+        "милях": "mi", "метры": "m", "метров": "m", "метрах": "m", "километры": "km", "километров": "km", "километрах": "km", "фунтов": "lb",
+        "часы": "h", "часов": "h", "минуты": "min", "минут": "min", "секунды": "s", "секунд": "s", "секундах": "s", "литры": "l", "литров": "l", "литрах": "l",
+        "цельсия": "c", "фаренгейта": "f"
+    })
     function tempConv(v, a, b) {
         a = a.replace("°", ""); b = b.replace("°", "");
         const c = a === "c" ? v : a === "f" ? (v - 32) * 5 / 9 : v - 273.15;
@@ -350,9 +375,9 @@ Scope {
         const m = q.trim().toLowerCase().match(/^(-?[\d.,]+)\s*([a-zа-яё°\/]+)\s+(?:in|to|в|во|->|=)\s+([a-zа-яё°\/]+)$/);
         if (!m) return [];
         const v = parseFloat(m[1].replace(",", "."));
-        const ua = units[m[2]], ub = units[m[3]];
+        const ua = units[unitAlias[m[2]] || m[2]], ub = units[unitAlias[m[3]] || m[3]];
         if (isNaN(v) || !ua || !ub || ua[0] !== ub[0]) return [];
-        const r = ua[0] === "temp" ? tempConv(v, m[2], m[3]) : v * ua[1] / ub[1];
+        const r = ua[0] === "temp" ? tempConv(v, unitAlias[m[2]] || m[2], unitAlias[m[3]] || m[3]) : v * ua[1] / ub[1];
         const out = String(parseFloat(r.toPrecision(8)));   // 6.2137119 mi, без хвоста из 12 знаков
         return [{ kind: "calc", label: "= " + prettyNum(out) + " " + m[3], desc: m[1] + " " + m[2] + " -> " + m[3], copy: out, at: -1, len: 0 }];
     }
@@ -508,23 +533,23 @@ Scope {
     // ---- / гайд: что и как писать. Enter на строке подставляет префикс ----
     // гайд: слева — что писать, рядом — что это; справа серым — что сделает Enter
     readonly property var guide: [
-        { ex: ";",       what: "clipboard",   fill: ";" },
-        { ex: ":",       what: "emoji",       fill: ":" },
-        { ex: ">",       what: "command",     fill: ">" },
-        { ex: "> kill",  what: "processes",   fill: "> kill " },
-        { ex: "?",       what: "search",      fill: "?" },
-        { ex: "~",       what: "files · recent", fill: "~" },
-        { ex: "5m",      what: "timer",       fill: "" },
-        { ex: "timer",   what: "timers",      fill: "timer " },
-        { ex: "2+2",     what: "calculator",  fill: "" },
-        { ex: "usd rub", what: "currency",    fill: "" },
-        { ex: "update",  what: "update",      fill: "update" },
-        { ex: "#ff8800", what: "color",       fill: "#" },
-        { ex: "time ...", what: "world time", fill: "time " },
-        { ex: "play",    what: "player",      fill: "play" },
+        { ex: ";",       what: "clipboard",   fill: ";", say: "text and pictures you copied" },
+        { ex: ":",       what: "emoji",       fill: ":", say: "symbols by name, enter pastes" },
+        { ex: ">",       what: "command",     fill: ">", say: "runs in a terminal" },
+        { ex: "> kill",  what: "processes",   fill: "> kill ", say: "find a process and end it" },
+        { ex: "?",       what: "search",      fill: "?", say: "google with suggestions" },
+        { ex: "~",       what: "files · recent", fill: "~", say: "recent ones, or find by name" },
+        { ex: "5m",      what: "timer",       fill: "", say: "counts down in the bar, 5m tea" },
+        { ex: "timer",   what: "timers",      fill: "timer ", say: "what is running now" },
+        { ex: "2+2",     what: "calculator",  fill: "", say: "units too, 10 km in mi" },
+        { ex: "usd rub", what: "currency",    fill: "", say: "100 usd in eur, today's rate" },
+        { ex: "update",  what: "update",      fill: "update", say: "a new version of Glyph" },
+        { ex: "#ff8800", what: "color",       fill: "#", say: "hex, rgb, hsl" },
+        { ex: "time ...", what: "world time", fill: "time ", say: "any city, time tokyo" },
+        { ex: "play",    what: "player",      fill: "play", say: "pause, next, prev, song" },
     ]
     function guideRows() {
-        return guide.map(g => ({ kind: "guide", sign: " ", label: g.ex.padEnd(10) + g.what, desc: "", fill: g.fill, at: -1, len: 0 }));
+        return guide.map(g => ({ kind: "guide", sign: " ", label: g.ex.padEnd(10) + g.what, desc: big ? g.say : "", fill: g.fill, at: -1, len: 0 }));
     }
     function hint(t) { return [{ kind: "hint", label: t, desc: "", sign: "-", at: -1, len: 0 }]; }
     function oneLine(t, n) { const v = t.replace(/\s+/g, " ").trim(); return v.length > n ? v.slice(0, n - 3) + "..." : v; }
@@ -634,6 +659,44 @@ Scope {
         if (!main || main.toLowerCase() === q.toLowerCase()) return [];
         return [{ kind: "dict", sign: String.fromCodePoint(0xF05CA), nerd: true, label: q + "  ->  " + main, desc: r.sl + " > " + r.tl,
                   copy: main, at: -1, len: 0 }];
+    }
+    // ---- стиль big: ответ на слово или фразу, когда приложений не нашлось: перевод, значение, статья, программа (answers.js).
+    // Порядок решается один раз, когда ответы пришли (или через 0.7 с после первого): потом главный не подменяется,
+    // опоздавшие только дописываются следом
+    readonly property string ansQ: big && mode === "" && !appHit && Settings.launcher("wiki") !== false && sugEligible(query) ? query.trim() : ""
+    property var ansLock: ({ q: "", order: [] })
+    readonly property var ansCard: ansQ ? cardCache[ansQ.toLowerCase()] || null : null
+    readonly property var ansDict: ansQ && dictRes && dictRes.q === ansQ ? dictRes : null
+    readonly property var ansRows: {
+        if (!ansQ || ansLock.q !== ansQ) return [];
+        const d = ansDict ? ansDict.d : null, h = Ans.have(ansQ, d, ansCard), c = ansCard || {};
+        return ansLock.order.filter(k => h.includes(k)).concat(h.filter(k => !ansLock.order.includes(k))).map(k => {
+            const g = { dict: 0xF05CA, mean: 0xF0284, wiki: 0xF05DA, pkg: 0xF03D6 }[k], o = { kind: k, sign: String.fromCodePoint(g), nerd: true, at: -1, len: 0 };
+            if (k === "dict") { const m = Ans.main(d); return Object.assign(o, { label: m, desc: ansDict.sl + " > " + ansDict.tl, copy: m }); }
+            if (k === "mean") { const t = Ans.defs(d, 1)[0].t; return Object.assign(o, { label: t, desc: "meaning", copy: t }); }
+            if (k === "wiki") return Object.assign(o, { label: c.wiki.title, desc: "article", url: c.wiki.url });
+            return Object.assign(o, { label: c.flat ? c.flat.name : c.pkg.name, desc: c.pkg && c.pkg.installed ? "installed" : "app, not installed" });
+        });
+    }
+    function ansDecide(force) {
+        const q = ansQ;
+        if (!q || ansLock.q === q) return;
+        const dr = !dictWant || ansDict !== null || Date.now() < dictOffUntil, c = ansCard, wr = c !== null && (!!c.wiki || c.done === true);
+        if (!force && !(dr && wr)) { if ((dr && dictWant || wr) && !ansLate.running) ansLate.start(); return; }
+        const o = Ans.order(q, ansDict ? ansDict.d : null, c, /[а-яё]/i.test(q));
+        if (!o.length && !(dr && wr)) return;
+        ansLock = { q: q, order: o };
+    }
+    onAnsDictChanged: ansDecide(false)
+    onAnsCardChanged: ansDecide(false)
+    Timer { id: ansLate; interval: 700; onTriggered: root.ansDecide(true) }
+    // ответы встают над подсказками: выбранная строка остаётся той же
+    property string selKey: ""
+    function keyOf(r) { return r ? r.kind + ":" + (r.label || "") : ""; }
+    onBaseResultsChanged: {
+        if (!big || !ansQ || shiftHeld) return;
+        if (sel > 0 && selKey && keyOf(results[sel]) !== selKey) { const i = results.findIndex(r => keyOf(r) === selKey); if (i >= 0) sel = i; }
+        selKey = keyOf(results[sel]);
     }
     // статья целиком для панели (StyledText)
     function esc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
@@ -1604,6 +1667,8 @@ Scope {
             out.push(xRow(r, "copyq", "copy text"));
             return out;
         }
+        case "wiki": return [xRow(r, "copyurl", "copy the link"), xRow(r, "google", "search google")];
+        case "dict": case "mean": return [xRow(r, "google", "search google")];
         case "clip": return [xRow(r, "clipdel", "delete from history", { desc: "delete" })];
         }
         return [];
@@ -1615,6 +1680,8 @@ Scope {
         case "openfolder": Quickshell.execDetached(["xdg-open", b.full.slice(0, b.full.lastIndexOf("/")) || "/"]); hide(); return;
         case "copypath": Quickshell.execDetached(["wl-copy", b.full]); hide(); return;
         case "copyq": Quickshell.execDetached(["wl-copy", b.label]); hide(); return;
+        case "copyurl": Quickshell.execDetached(["wl-copy", b.url]); hide(); return;
+        case "google": Quickshell.execDetached(["xdg-open", webSearch + encodeURIComponent(ansQ || b.label)]); hide(); return;
         case "wiki": shiftLaunch = true; launchRow(b); shiftLaunch = false; return;
         case "install": shiftLaunch = true; launchRow(b); shiftLaunch = false; return;
         case "clipdel": {
@@ -1638,8 +1705,12 @@ Scope {
         const u = usageView;
         // сортировка в QML не стабильная: при равенстве — по алфавиту явно, иначе порядок плывёт
         const byName = (a, b) => root.nameCmp(a.e, b.e);
-        if (!q) return depsRows("").concat(bindsRows(""), updDoneRows(), updRows(""), apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 }))
-                           .sort((a, b) => ((u[b.e.id] || 0) - (u[a.e.id] || 0)) || byName(a, b)));
+        if (!q) {
+            const all = apps.map(e => ({ kind: "app", e: e, at: -1, len: 0 })).sort((a, b) => ((u[b.e.id] || 0) - (u[a.e.id] || 0)) || byName(a, b));
+            const notes = depsRows("").concat(bindsRows(""));
+            // в стиле big первая строка — плашка во всю ширину: там самая частая программа, замечания идут следом
+            return big ? updDoneRows().concat(all.slice(0, 1), notes, updRows(""), all.slice(1)) : notes.concat(updDoneRows(), updRows(""), all);
+        }
         const out = [];
         for (const e of apps) {
             const m = scoreOf(e, q);
@@ -1647,19 +1718,22 @@ Scope {
         }
         // при равном совпадении — что запускают чаще
         out.sort((a, b) => (a.score - b.score) || ((u[b.e.id] || 0) - (u[a.e.id] || 0)) || root.nameCmp(a.e, b.e));
-        const dr = dictRows(raw);
+        const dr = big ? [] : dictRows(raw);
         const top3 = (Settings.launcher("calc") !== false ? calcRows(raw) : []).concat(depsRows(raw), bindsRows(raw), fxRows(raw), timerRows(raw), updRows(raw),
                                                                                     colorRows(raw), tzRows(), mediaRows(raw));
         // порядок жёсткий: все совпадения по приложениям (с начала, с середины, по второму слову) → перевод → поиск в вебе.
         // Перевод и подсказки приходят из сети позже — встают только под приложения, список сверху не прыгает
-        const web = top3.length ? [] : sugRows(raw, 6);
+        const web = top3.length ? [] : sugRows(raw, big ? 9 : 6);
+        if (big && ansQ === raw && !top3.length && !out.length)
+            return (ansLock.q === ansQ ? ansRows : [{ kind: "wait", sign: String.fromCodePoint(0xF0349), nerd: true, label: raw, desc: "", at: -1, len: 0 }]).concat(web);
         return top3.concat(out, dr, web);
     }
     // новый запрос/открытие — список встаёт в начало сразу, без проезда строк
     property bool jump: false
     onQueryChanged: {
         if (!editing) { cur = query.length; anc = -1; }   // запрос сменился не с клавиатуры — курсор в конец
-        jump = true; sel = 0; top = 0; jump = false;
+        jump = true; sel = 0; onPlate = 0; top = 0; jump = false; selKey = ""; ansLate.stop();
+        if (ansLock.q !== query.trim()) ansLock = { q: "", order: [] };
         // ищешь приложение (запрос совпал с чьим-то именем) — в сеть не ходим: ни перевода, ни подсказок Google,
         // ни Википедии. Иначе Google на каждую букву поиска программ считал нас роботом и блокировал IP
         const ql = query.trim().toLowerCase();
@@ -1671,6 +1745,7 @@ Scope {
         cardDelay.restart();
         cardPrefetch.restart();
         if (mode === "file") fileDelay.restart();
+        ansDecide(false);
     }
 
     // стрелки ходят по кругу, страницы (wrap = false) упираются в край
@@ -1678,10 +1753,28 @@ Scope {
         const n = results.length;
         if (!n) return;
         sel = wrap === false ? Math.max(0, Math.min(n - 1, sel + d)) : ((sel + d) % n + n) % n;
+        selKey = keyOf(results[sel]);
+        if (big) {   // листаем столбцами
+            while (sel < top) top = Math.max(0, top - bigStep);
+            while (sel > top + bigSlots) top += bigStep;
+            return;
+        }
         if (sel < top) top = sel;
         else if (sel >= top + visRows) top = sel - visRows + 1;
     }
+    // Tab: между ответами по кругу, если их несколько; иначе — как стрелка
+    function tab(d) {
+        const n = ansRows.length;
+        if (big && n > 1 && sel < n) { sel = (sel + d + n) % n; selKey = keyOf(results[sel]); }
+        else moveSel(d);
+    }
     function scrollBy(d) {
+        if (big) {
+            const t = d > 0 ? (top + bigStep < results.length - 1 ? top + bigStep : top) : Math.max(0, top - bigStep);
+            if (t === top) return;
+            sel = Math.max(0, Math.min(results.length - 1, sel + t - top)); top = t; selKey = keyOf(results[sel]);
+            return;
+        }
         top = Math.max(0, Math.min(Math.max(0, results.length - visRows), top + d));
         sel = Math.max(top, Math.min(top + visRows - 1, sel));
     }
@@ -1700,7 +1793,7 @@ Scope {
     function show() {
         if (open) return;
         usageView = usage; usageInit = true; updDoneShown = updDone !== null;
-        jump = true; query = ""; sel = 0; top = 0; jump = false; hoverPos = null;
+        jump = true; query = ""; sel = 0; onPlate = 0; top = 0; jump = false; hoverPos = null;
         const at = Hyprland.activeToplevel;
         prevApp = at ? ((at.wayland && at.wayland.appId) || (at.lastIpcObject || {}).class || "") : "";
         live = true;
@@ -1737,6 +1830,15 @@ Scope {
         switch (r.kind) {
         case "hint": return;
         case "dictwait": return;
+        case "wait": Quickshell.execDetached(["xdg-open", webSearch + encodeURIComponent(r.label)]); hide(); return;
+        case "wiki": Quickshell.execDetached(["xdg-open", r.url]); hide(); return;
+        case "pkg": {
+            const c = ansCard, pk = c && c.pkg;
+            if (pk && !pk.installed) Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold",
+                'for h in paru yay; do command -v "$h" >/dev/null && exec "$h" -S "$1"; done; sudo pacman -S "$1"', pk.name]);
+            else Quickshell.execDetached(["xdg-open", webSearch + encodeURIComponent(r.label)]);
+            hide(); return;
+        }
         case "guide": query = r.fill; return;   // подставляем префикс и остаёмся в лаунчере
         case "cmd": Quickshell.execDetached(["sh", Quickshell.shellDir + "/common/term.sh", "--hold", r.label]); hide(); return;
         case "kill": Quickshell.execDetached(["kill", r.pid]); killRefresh.restart(); return;   // окно не закрываем
@@ -1846,6 +1948,7 @@ Scope {
         // для проверки: открыть с запросом и выбрать строку
         function search(q: string): void { root.show(); root.query = q; }
         function select(i: int): void { root.sel = i; }
+        function next(d: int): void { root.moveSel(d); }
         function image(i: int): void { const w = root.card && root.card.wiki; root.lightbox = w && w.imgs ? w.imgs[i] || null : null; }
     }
 
@@ -1979,8 +2082,10 @@ Scope {
                     root.launch(root.sel);
                     root.shiftLaunch = false;
                 }
-                else if (k === Qt.Key_Up || k === Qt.Key_Backtab || (k === Qt.Key_Tab && (ev.modifiers & Qt.ShiftModifier))) root.moveSel(-1);
-                else if (k === Qt.Key_Down || k === Qt.Key_Tab) root.moveSel(1);
+                else if (k === Qt.Key_Backtab || (k === Qt.Key_Tab && (ev.modifiers & Qt.ShiftModifier))) root.tab(-1);
+                else if (k === Qt.Key_Tab) root.tab(1);
+                else if (k === Qt.Key_Up) root.moveSel(-1);
+                else if (k === Qt.Key_Down) root.moveSel(1);
                 else if (k === Qt.Key_PageUp) root.moveSel(-root.visRows, false);
                 else if (k === Qt.Key_PageDown) root.moveSel(root.visRows, false);
                 else if (k === Qt.Key_Delete) {   // в конце строки — как раньше: удалить выбранную строку списка (буфер и т.п.)
@@ -2147,9 +2252,9 @@ Scope {
                 rect: [box.x, box.wantY, box.width, box.baseH + box.extraWant]
             }
             readonly property int pad: Math.round(win.cw * 2)
-            width: Math.ceil(root.cols * win.cw) + 2 * pad
+            width: root.big ? 900 : Math.ceil(root.cols * win.cw) + 2 * pad
             // TUI: поле сверху и снизу по 0.75 pad, подпись над списком — своя строка, перед статусной — 16 px с линией посередине
-            readonly property real baseH: root.tui ? Math.round(1.5 * pad) + header.height + win.lh + root.visRows * win.lh + 16 + footer.height
+            readonly property real baseH: root.big ? 436 : root.tui ? Math.round(1.5 * pad) + header.height + win.lh + root.visRows * win.lh + 16 + footer.height
                                                    : header.height + root.visRows * win.lh + footer.height + 2 * pad
             readonly property real fullH: baseH + extraH
             // карточка растёт только вниз и только до края экрана: окно не прыгает под курсором
@@ -2157,7 +2262,9 @@ Scope {
             height: root.roll >= 1 ? fullH : Math.max(2, Math.min(fullH, Math.ceil(root.rolled) * win.lh))
             clip: root.roll < 1
             // доп. высота под словарную статью: вниз, плавно; что не влезло — листается колесом
-            readonly property real extraWant: !root.previewOn ? 0
+            Binding { target: root; property: "bigExtra"; value: box.extraCap }
+            readonly property real extraWant: root.big ? (bigL.item ? Math.min(box.extraCap, bigL.item.bodyWant - bigL.item.baseBody) : 0)
+                : !root.previewOn ? 0
                 : root.webSel ? Math.max(0, Math.min(box.extraCap, cardCol.implicitHeight + 8 - root.visRows * win.lh))
                 : root.updSel ? Math.max(0, Math.min(box.extraCap, (depsCard.visible ? depsCard : updCard).implicitHeight + 8 - root.visRows * win.lh))
                 : root.selRow && root.selRow.kind === "media" ? Math.max(0, Math.min(box.extraCap, mediaCard.implicitHeight + 8 - root.visRows * win.lh))
@@ -2256,7 +2363,7 @@ Scope {
             }
             // разделители секций: линия от стенки до стенки, подпись слева и справа в разрыве линии
             Repeater {
-                model: root.tui ? 2 : 0
+                model: root.tui && !root.big ? 2 : 0
                 Item {
                     id: tr
                     required property int index
@@ -2277,7 +2384,7 @@ Scope {
             }
             // полоса прокрутки на правой стенке рамки напротив списка
             Item {
-                visible: root.tui && root.results.length > root.visRows
+                visible: root.tui && !root.big && root.results.length > root.visRows
                 x: box.width - 3; y: listArea.y
                 width: 5; height: root.visRows * win.lh
                 opacity: Math.min(1, root.intro * 1.5)
@@ -2367,11 +2474,20 @@ Scope {
                 }
             }
 
+            // ---- стиль big: всё, кроме строки поиска и рамки; живёт, только пока окно открыто ----
+            Loader {
+                id: bigL
+                active: root.big && root.live
+                readonly property var panel: win
+                width: box.width; height: box.fullH
+                sourceComponent: BigView { app: root; win: bigL.panel }
+            }
+
             // ---- строка поиска ----
             Item {
                 id: header
-                x: box.pad
-                y: root.tui ? Math.round(box.pad * 0.75) : box.pad / 2
+                x: root.big ? 20 : box.pad
+                y: root.big ? Math.round(22 - height / 2) : root.tui ? Math.round(box.pad * 0.75) : box.pad / 2
                 width: box.width - 2 * box.pad
                 height: win.lh + 8
                 Label {
@@ -2383,7 +2499,8 @@ Scope {
                         : root.reveal < 1 ? root.scramble(root.userHost + " " + root.modePath + " " + root.promptChar + " ", root.reveal)
                         : root.escH(root.userHost) + " " + root.escH(root.modePath)   // user@host белым, как во время появления
                           + " " + root.escH(root.promptChar) + "&nbsp;"   // обычный пробел в конце Qt съедает
-                    color: root.tui ? root.fgColor : root.dimColor
+                    color: root.tui && !root.big ? root.fgColor : root.dimColor
+                    font.bold: !root.big
                 }
                 Label { id: qMeasure; visible: false; text: root.query }
                 Label { id: curMeasure; visible: false; text: root.query.slice(0, root.cur) }
@@ -2407,7 +2524,7 @@ Scope {
                 // есть обновление Glyph — подпись справа в строке поиска (Enter на строке «обновление» / клик — обновить)
                 Label {
                     id: updNote
-                    readonly property bool want: root.upd.behind > 0
+                    readonly property bool want: root.upd.behind > 0 && !root.big
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     visible: want && prompt.implicitWidth + qMeasure.implicitWidth + 24 < x
@@ -2447,6 +2564,7 @@ Scope {
             // ---- список ----
             Item {
                 id: listArea
+                visible: !root.big
                 x: box.pad - win.cw
                 y: header.y + header.height + (root.tui ? win.lh : 4)
                 // ширина без анимации — по ней строки обрезают текст (иначе описания дёргаются, пока панель уезжает);
@@ -2470,7 +2588,7 @@ Scope {
                 }
 
                 Repeater {
-                    model: root.results.length
+                    model: root.big ? 0 : root.results.length
                     Item {
                         id: row
                         required property int index
@@ -2609,7 +2727,7 @@ Scope {
                 readonly property real room: root.previewOn ? Math.ceil(pcols * win.cw) : 0
                 property real shown: root.previewOn ? 1 : 0
                 Behavior on shown { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                visible: shown > 0
+                visible: shown > 0 && !root.big
                 opacity: shown
                 x: Math.round(box.width - box.pad - width)
                 y: listArea.y
@@ -2643,8 +2761,8 @@ Scope {
                     visible: root.toyShown
                     anchors.fill: parent
                     // сколько символов влезает — по ним cbonsai и рисует (сетка та же, что у строк)
-                    Binding { target: root; property: "toyCols"; value: Math.max(20, Math.floor(previewPane.width / win.cw)) }
-                    Binding { target: root; property: "toyRows"; value: Math.max(10, Math.floor((previewPane.height - win.lh) / toyLbl.lineH)) }
+                    Binding { when: !root.big; target: root; property: "toyCols"; value: Math.max(20, Math.floor(previewPane.width / win.cw)) }
+                    Binding { when: !root.big; target: root; property: "toyRows"; value: Math.max(10, Math.floor((previewPane.height - win.lh) / toyLbl.lineH)) }
                     Label {
                         id: toyLbl
                         readonly property real lineH: probe.implicitHeight
@@ -3270,6 +3388,7 @@ Scope {
             // ---- низ: позиция в списке + полоса прокрутки ----
             Item {
                 id: footer
+                visible: !root.big
                 x: box.pad
                 y: listArea.y + listArea.height + (root.tui ? 16 : 4)
                 width: box.width - 2 * box.pad

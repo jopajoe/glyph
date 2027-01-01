@@ -41,7 +41,7 @@ Singleton {
             symbols: true,    // эмодзи и символы
             toy: "off",       // справа при пустом поиске: off | auto | bonsai | cowsay (по умолчанию нет)
             toyColors: "natural",
-            style: "tui",     // tui — как программа в терминале, classic — прежний вид
+            style: "big",     // big — выбранное крупно на плашке, tui — как программа в терминале, classic — прежний вид
             pos: "center",    // center / top / bottom — по центру по горизонтали; custom — по x/y (px)
             x: 0, y: 0
         },
