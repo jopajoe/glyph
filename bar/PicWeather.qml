@@ -1,5 +1,6 @@
 // Погода в окне бара: сцена точками (skyscene.frag) с крупной температурой, сутки холмом, неделя.
-// Наводишь на график — температура и дождь в этот час; на день недели — сверху его погода.
+// Наводишь на график — температура и дождь в этот час; на день недели — всё окно показывает этот день,
+// щелчок закрепляет его (ещё раз — обратно к «сейчас»).
 import QtQuick
 import "../common"
 
@@ -20,20 +21,24 @@ Item {
     readonly property var d: root ? root.wData : null
 
     // ---- что показано сверху: сейчас или день недели под курсором ----
-    property int day: -1
+    property int over: -1                // день под курсором
+    property int pin: -1                 // закреплённый щелчком
+    readonly property int day: over >= 0 ? over : pin
+    Timer { id: overOff; interval: 90; onTriggered: w.over = -1 }   // между соседними днями не мигаем сегодняшним
     readonly property var now: {
         if (!root) return null;
         const test = root.wFxCode >= 0;       // проверка: qs ipc call bar weatherFx <код> <день>
         if (!d) return { t: "", code: 3, day: true, wind: 0, text: root.wError ? (root.wStage === "location" ? "can't detect location" : "no forecast, click to retry") : "loading..." };
         if (day >= 0 && day < d.daily.time.length) {
             const c = d.daily.weather_code[day], a = Math.round(d.daily.temperature_2m_min[day]), b = Math.round(d.daily.temperature_2m_max[day]);
-            return { t: b + "°", code: c, day: true, wind: d.current.wind_speed_10m,
+            return { t: b + "°", code: c, day: true, wind: windOf(day),
                      text: root.en.toString(new Date(d.daily.time[day] + "T12:00:00"), "dddd") + ", " + root.wDesc(c).toLowerCase() + ", " + a + " to " + b + "°" };
         }
         const c = d.current;
         return { t: Math.round(c.temperature_2m) + "°", code: test ? root.wFxCode : c.weather_code, day: test ? root.wFxDay : !!c.is_day, wind: c.wind_speed_10m,
                  text: root.wDesc(test ? root.wFxCode : c.weather_code).toLowerCase() + ", feels " + Math.round(c.apparent_temperature) + "°" };
     }
+    function windOf(i) { const a = d.daily.wind_speed_10m_max; return a && a[i] !== undefined ? a[i] : d.current.wind_speed_10m; }
     property var sc: now
     property real gain: 1
     onNowChanged: {
@@ -136,14 +141,17 @@ Item {
     // ---- сутки ----
     readonly property var hours: {
         if (!d) return [];
-        const h = d.hourly; let i0 = h.time.findIndex(t => t.slice(0, 13) === d.current.time.slice(0, 13));
+        const h = d.hourly, cur = d.current.time.slice(0, 13);
+        // сейчас — ближайшие 24 часа, выбранный день — его сутки с полуночи
+        let i0 = h.time.findIndex(t => day >= 0 ? t.slice(0, 10) === d.daily.time[day] : t.slice(0, 13) === cur);
         if (i0 < 0) i0 = 0;
         const out = [];
-        for (let i = i0; i < h.time.length && out.length < 24; i++) out.push({ h: h.time[i].slice(11, 13), t: h.temperature_2m[i], r: h.precipitation_probability[i] ?? 0, c: h.weather_code[i] });
-        if (out.length) out[0].t = d.current.temperature_2m;
+        for (let i = i0; i < h.time.length && out.length < 24; i++) out.push({ now: h.time[i].slice(0, 13) === cur, h: h.time[i].slice(11, 13), t: h.temperature_2m[i], r: h.precipitation_probability[i] ?? 0, c: h.weather_code[i] });
+        for (const q of out) if (q.now) q.t = d.current.temperature_2m;
         return out;
     }
     property int hot: -1
+    readonly property int nowI: hours.findIndex(q => q.now)      // час «сейчас» на графике; -1 — другой день
     readonly property real x0: m
     readonly property real x1: width - m
     function hx(i) { return x0 + (x1 - x0) * i / Math.max(1, hours.length - 1); }
@@ -153,7 +161,7 @@ Item {
         y: w.heroH; width: w.width; height: w.k(18) + 2 * w.k(32)
         // высота кривой в клетках 2 px для каждой колонки
         readonly property int rows: w.k(32)
-        readonly property var ys: {
+        readonly property var goal: {
             const hs = w.hours, n = Math.floor(width / 2), out = [];
             if (hs.length < 2) return out;
             let lo = 1e9, hi = -1e9;
@@ -167,6 +175,13 @@ Item {
             }
             return out;
         }
+        property var from: []
+        property real mix: 1
+        readonly property var ys: mix >= 1 || from.length !== goal.length ? goal : goal.map((v, i) => Math.round(from[i] + (v - from[i]) * mix))
+        NumberAnimation { id: morph; target: day24; property: "mix"; from: 0; to: 1; duration: Fx.ms(260); easing.type: Easing.InOutCubic }
+        property var last: []
+        onGoalChanged: { if (w.live && last.length === goal.length && goal.length) { from = last; mix = 0; morph.restart(); } }
+        onYsChanged: last = ys
         function yAt(x) { const a = ys; return a.length ? w.k(18) + 2 * a[Math.max(0, Math.min(a.length - 1, Math.floor(x / 2)))] : 0; }
         // верх кривой под отрезком: подпись шире точки и на склоне налезала бы на холм
         function topOver(x, wd) {
@@ -209,9 +224,9 @@ Item {
         Mark { i: day24.iMax }
         Mark { i: day24.iMin; visible: Math.abs(day24.iMin - day24.iMax) > 2 }
         // точка: сейчас или час под курсором
-        property real dotX: w.hx(Math.max(0, w.hot))
+        property real dotX: w.hx(w.hot >= 0 ? w.hot : Math.max(0, w.nowI))
         Behavior on dotX { NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
-        Rectangle { x: Math.round(day24.dotX) - 4; y: day24.yAt(day24.dotX) - 3; width: 8; height: 8; color: w.fg }
+        Rectangle { visible: w.hot >= 0 || w.nowI >= 0; x: Math.round(day24.dotX) - 4; y: day24.yAt(day24.dotX) - 3; width: 8; height: 8; color: w.fg }
         PicText {
             id: hotText
             opacity: w.hot >= 0 ? 1 : 0
@@ -237,7 +252,7 @@ Item {
             readonly property var q: w.hours[index * 4]
             x: index === 0 ? w.m : Math.round(w.hx(index * 4) - implicitWidth / 2)
             y: day24.y + day24.height + w.k(3)
-            text: index === 0 ? "now" : q ? q.h : ""
+            text: !q ? "" : q.now && w.day < 0 ? "now" : q.h
             font.family: w.root ? w.root.fontName : ""; font.pixelSize: w.fsS; color: w.fg; opacity: 0.6
         }
     }
@@ -249,7 +264,7 @@ Item {
         Item {
             id: dayIt
             required property int index
-            readonly property bool on: ma.containsMouse
+            readonly property bool on: w.day === index
             x: Math.round(w.m + index * w.cw); y: day24.y + day24.height + w.k(20)
             width: Math.round(w.cw); height: w.k(72)
             Rectangle { anchors.fill: parent; color: w.fg; opacity: dayIt.on ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 90 } } }
@@ -270,10 +285,14 @@ Item {
                 PicText { text: Math.round(w.d.daily.temperature_2m_max[dayIt.index]); font.family: w.root.fontName; font.pixelSize: w.fs; color: dayIt.col }
                 PicText { text: Math.round(w.d.daily.temperature_2m_min[dayIt.index]); font.family: w.root.fontName; font.pixelSize: w.fs; color: dayIt.col; opacity: dayIt.on ? 0.7 : 0.5 }
             }
-            MouseArea { id: ma; anchors.fill: parent; hoverEnabled: true; onContainsMouseChanged: { if (containsMouse) w.day = dayIt.index; else if (w.day === dayIt.index) w.day = -1; } }
+            MouseArea {
+                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                onContainsMouseChanged: { if (containsMouse) { overOff.stop(); w.over = dayIt.index; } else if (w.over === dayIt.index) overOff.restart(); }
+                onClicked: w.pin = w.pin === dayIt.index ? -1 : dayIt.index
+            }
         }
     }
-    onLiveChanged: if (!live) { day = -1; hot = -1; }
+    onLiveChanged: if (!live) { over = -1; pin = -1; hot = -1; }
 
     // ---- низ ----
     Item {
@@ -289,14 +308,15 @@ Item {
             PicText { text: parent.b; font.family: w.root ? w.root.fontName : ""; font.pixelSize: w.fs; color: w.fg }
         }
         readonly property var day0: w.d ? w.d.daily : null
-        Pair { a: "wind"; b: w.d ? Math.round(w.d.current.wind_speed_10m) + " km/h" : "" }
-        Pair { x: Math.round((parent.width - width) / 2) - (sun.sunny ? w.k(10) : 0); a: "rain"; b: foot.day0 ? Math.round(foot.day0.precipitation_probability_max[0] ?? 0) + "%" : "" }
+        readonly property int i: Math.max(0, w.day)
+        Pair { a: "wind"; b: w.d ? Math.round(w.day >= 0 ? w.windOf(w.day) : w.d.current.wind_speed_10m) + " km/h" : "" }
+        Pair { x: Math.round((parent.width - width) / 2) - (sun.sunny ? w.k(10) : 0); a: "rain"; b: foot.day0 ? Math.round(foot.day0.precipitation_probability_max[foot.i] ?? 0) + "%" : "" }
         Pair {
             id: sun
             readonly property bool sunny: !!foot.day0 && !!foot.day0.sunrise
             anchors.right: parent.right
             a: sunny ? "sun" : "humidity"
-            b: sunny ? foot.day0.sunrise[0].slice(11, 16) + "-" + foot.day0.sunset[0].slice(11, 16) : w.d ? w.d.current.relative_humidity_2m + "%" : ""
+            b: sunny ? foot.day0.sunrise[foot.i].slice(11, 16) + "-" + foot.day0.sunset[foot.i].slice(11, 16) : w.d ? w.d.current.relative_humidity_2m + "%" : ""
         }
     }
 }

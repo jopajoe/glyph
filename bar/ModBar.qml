@@ -861,7 +861,7 @@ Scope {
         const go = loc => getJson("https://api.open-meteo.com/v1/forecast?latitude=" + loc.lat + "&longitude=" + loc.lon
             + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,is_day,wind_speed_10m"
             + "&hourly=temperature_2m,weather_code,precipitation_probability"
-            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"
+            + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"
             + "&timezone=auto&forecast_days=7",
             d => { root.wData = d; root.wError = false; root.wStage = ""; },
             () => { root.wError = true; root.wStage = "forecast"; });
