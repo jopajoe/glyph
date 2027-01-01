@@ -1,5 +1,5 @@
-// Рама окон-картинок бара (звук, погода): фон, рамка с именем окна в разрыве (как у остальных меню), рост из кнопки, переезд к соседней кнопке со сменой содержимого.
-// Содержимое — PicSound.qml / PicWeather.qml; размеры берутся от него. Поверхность окна не двигается и покадрово не
+// Рама окон-картинок бара (звук, погода, календарь, система): фон, рамка с именем окна в разрыве (как у остальных меню), рост из кнопки, переезд к соседней кнопке со сменой содержимого.
+// Содержимое — PicSound, PicWeather, PicCalendar, PicSystem; размеры берутся от него. Поверхность окна не двигается и покадрово не
 // меняется: место под весь путь занято сразу (menuPopup.spanL/spanW), едет только рисунок.
 import QtQuick
 import QtQuick.Shapes
@@ -24,7 +24,7 @@ Item {
     // имя окна стоит на верхней линии, поэтому над рамкой — полстроки
     readonly property int head: Math.round(name.height / 2)
     readonly property real totalH: head + fullH      // высота, когда всё доехало
-    readonly property string title: ({ audio: "AUDIO", weather: "WEATHER" })[cur] || cur.toUpperCase()
+    readonly property string title: ({ audio: "AUDIO", weather: "WEATHER", calendar: "CALENDAR", power: "SYSTEM" })[cur] || cur.toUpperCase()
 
     property real boxH: fullH
     Behavior on boxH { enabled: pm.live && pm.p >= 1; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
@@ -62,7 +62,7 @@ Item {
         visible: pm.p > 0
         Loader {
             id: load
-            source: pm.cur === "weather" ? "PicWeather.qml" : pm.cur === "audio" ? "PicSound.qml" : ""
+            source: ({ audio: "PicSound.qml", weather: "PicWeather.qml", calendar: "PicCalendar.qml", power: "PicSystem.qml" })[pm.cur] || ""
             onLoaded: { item.root = Qt.binding(() => pm.host); item.menu = Qt.binding(() => pm.menu); item.live = Qt.binding(() => pm.live && load.status === Loader.Ready); }
         }
         layer.enabled: pm.p < 1 || pm.swap < 1 || pm.rr > 0.5

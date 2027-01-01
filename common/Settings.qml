@@ -18,6 +18,7 @@ Singleton {
             cavaPos: "group",     // group — в правой группе, center — по центру бара
             separator: "none",    // между группами модулей: none — просто зазор, или знак: | / · •
             wsNum: "arcade",      // номера воркспейсов: arcade / roman / keycap / dice / kanji / times / bold (bar/WsNum.qml)
+            distro: "auto",       // логотип системы в баре: auto — из /etc/os-release, или id из bar/distros.js
             titleAnim: "roll"  // смена окна в заголовке бара: roll / typing / flip / decode / none (bar/WinTitle.qml)
         },
         // шрифты всей оболочки: моноширинный (сетка ASCII) и крупный (заголовки, словарь)

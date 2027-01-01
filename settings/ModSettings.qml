@@ -5,6 +5,7 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import Quickshell.Io
 import "../common"
+import "../bar/distros.js" as Distros
 
 // Glyph settings: что показывать в баре и как ярко рисовать украшения.
 // Пишет ~/.config/quickshell/settings.json (common/Settings.qml) — бар меняется сразу.
@@ -191,6 +192,8 @@ Scope {
               tip: "how workspaces are numbered in the bar: arcade = thick pixels, roman = I II III, keycap = cut out of a key, dice = dots, kanji = 一二三, times = the headings font, bold = the bar's font" },
             { kind: "ch", sect: "bar", key: "titleAnim", label: "window title", opts: ["roll", "typing", "flip", "decode", "none"],
               tip: "how the title changes when you switch windows (each choice is played right in the bar): roll = slides up, typing = erased and typed, flip = departure board, decode = out of noise" },
+            { kind: "ch", sect: "bar", key: "distro", label: "distro logo", opts: ["auto"].concat(Distros.list.map(d => d[0])),
+              tip: "the logo on the left and the big one in its window; auto = your distribution" },
             { kind: "ch", sect: "bar", key: "cavaPos", label: "visualizer position", opts: ["group", "center"],
               tip: "group = next to the right-side modules, center = in the middle of the bar" },
             hd("windows"),
@@ -241,7 +244,7 @@ Scope {
             hd("effects"),
             { kind: "sw", sect: "fx", key: "weatherBar", label: "weather in the bar", tip: "animated ASCII weather behind the bar" },
             { kind: "sl", sect: "fx", key: "weatherBarGain", label: "  brightness", from: 0.1, to: 2, step: 0.05, dep: "weatherBar" },
-            { kind: "sw", sect: "fx", key: "weatherMenu", label: "weather window: moving picture", tip: "off = the same picture, standing still" },
+            { kind: "sw", sect: "fx", key: "weatherMenu", label: "bar windows: moving pictures", tip: "weather, calendar and system windows; off = the same pictures, standing still" },
             { kind: "sw", sect: "fx", key: "micLine", label: "mic level line", tip: "a thin level line next to the microphone while it is in use" },
             { kind: "sw", sect: "fx", key: "glitch", label: "glitch text animation", tip: "text appears out of noise; off = plain fade" } ] },
         { label: "Apps", hint: "launcher and dictionary", rows: [

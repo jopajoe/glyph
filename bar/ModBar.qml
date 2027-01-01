@@ -1,9 +1,9 @@
 // Quickshell: верхний бар.
 // Часть общей оболочки (shell.qml, запуск qs-run)
-// Слева: лого, воркспейсы Hyprland (клик переключает, колесо листает), активное окно.
+// Слева: логотип дистрибутива (окно системы), воркспейсы Hyprland (клик переключает, колесо листает), активное окно.
 // По центру: cava. Справа: CPU, GPU, RAM, раскладка, сеть (nmcli: Wi-Fi, VPN), bluetooth, микрофон, громкость, трей, погода, дата и время.
-// Звук, трей, погода и календарь открывают ASCII-меню с анимацией.
-// IPC: qs ipc call bar open audio|calendar|weather|bluetooth|net   /   qs ipc call bar dict   /   qs ipc call bar trayMenu N
+// Звук, погода, календарь и система открывают окна-картинки (PicMenu.qml), остальное — меню строками.
+// IPC: qs ipc call bar open audio|calendar|weather|power|bluetooth|net   /   qs ipc call bar dict   /   qs ipc call bar trayMenu N
 
 import QtQuick
 import QtQuick.Layouts
@@ -19,6 +19,7 @@ import Quickshell.Services.Mpris
 import Quickshell.Bluetooth
 import "../common"
 import "../common/pxtimes.js" as Px
+import "distros.js" as Distros
 
 Scope {
     id: root
@@ -53,8 +54,8 @@ Scope {
     // меню, у которых после развёртки ASCII-рамка превращается в белую линию (пусто = выключено)
     // трей: эти значки видны всегда (id или его часть, без учёта регистра), остальные — в выдвижном ящике
     readonly property var trayPinned: ["telegram", "vesktop"]
-    readonly property var picKinds: ["audio", "weather"]   // окна-картинки (bar/PicMenu.qml), остальные меню — строками
-    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "calendar", "weather", "power", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "sleep", "privacy"]
+    readonly property var picKinds: ["audio", "weather", "calendar", "power"]   // окна-картинки (bar/PicMenu.qml), остальные меню — строками
+    readonly property var lineBorderKinds: ["audio", "cpu", "gpu", "ram", "tray", "player", "bluetooth", "net", "dict", "pomo", "mixer", "theme", "screen", "privacy"]
     readonly property real cavaHeadroom: Math.max(0.2, Math.min(1, Number(Settings.get("cava", "height")) || 0.95))
 
     // ---- слип мод ----
@@ -62,19 +63,13 @@ Scope {
     // 15 мин → systemctl suspend. Видео/игры с idle-inhibit (браузер, mpv) не дают сработать.
     // Аварийно вернуть экран: SUPER+ALT+D или из TTY: hyprctl dispatch 'hl.dsp.dpms({ action = "on" })'
     // ВАЖНО: у dpms только табличная форма { action = "on"/"off" }; всё другое = toggle.
-    // настройки — в меню арча → sleep, хранятся в ~/.local/state/qs-sleep.json (0 = никогда)
+    // настройки — в окне системы (логотип слева), вторая страница, хранятся в ~/.local/state/qs-sleep.json (0 = никогда)
     property int screenOffSec: 0         // по умолчанию экран сам не гаснет
     property int suspendSec: 900
     property bool sleepMedia: true       // звук/плеер держат экран
     property bool caffeine: false        // вообще не гасить и не засыпать
     readonly property var screenOffSteps: [0, 60, 120, 180, 300, 600, 900, 1200, 1800, 3600]
     readonly property var suspendSteps: [0, 300, 600, 900, 1200, 1800, 2700, 3600, 5400, 7200]
-    function sleepStep(steps, cur, dir) {
-        let i = steps.indexOf(cur);
-        if (i < 0) i = steps.findIndex(v => v > cur);
-        if (i < 0) i = steps.length - 1;
-        return steps[Math.max(0, Math.min(steps.length - 1, i + dir))];
-    }
     function sleepFmt(sec) {
         if (!sec) return "never";
         return sec < 3600 ? (sec / 60) + " min" : (sec / 3600) + " h";
@@ -644,6 +639,16 @@ Scope {
     }
     Timer { interval: 2000; running: root.gpuWatch; repeat: true; triggeredOnStart: true; onTriggered: gpuProcs.running = true }
 
+    // дистрибутив: значок в баре и логотип в окне системы (bar/distros.js); другой можно выбрать в Settings > Bar
+    FileView { id: osRelease; path: "/etc/os-release"; blockLoading: true; printErrors: false }
+    readonly property var distro: Distros.pick(osRelease.text(), String(Settings.get("bar", "distro") || "auto"))
+    property int pkgCount: 0                   // установлено пакетов; считается при открытии окна системы
+    function fetchPkgs() { pkgProc.running = true; }
+    Process {
+        id: pkgProc
+        command: ["sh", Quickshell.shellDir + "/bar/pkgs.sh"]
+        stdout: StdioCollector { onStreamFinished: root.pkgCount = parseInt(this.text) || 0 }
+    }
     Process {
         running: true
         command: ["sh", "-c", "echo \"$USER@$(cat /etc/hostname)\"; uname -r"]
@@ -2400,14 +2405,18 @@ Scope {
 
             // ---- окна-картинки (bar/PicMenu.qml) ----
             function menuLeft(x, w) { return Math.max(4, Math.min(x - 8, bar.width - w - 6)); }
-            readonly property var picBtns: ({ audio: volText, weather: weatherBtn })
+            readonly property var picBtns: ({ audio: volText, weather: weatherBtn, calendar: clockBtn, power: archBtn })
+            // ездят только между соседями: система стоит в другом конце бара и открывается сама по себе
+            function picSide(k) { return k === "power" ? "left" : "right"; }
+            // откуда открывать по команде: из-под своей кнопки, у остальных меню — справа
+            function homeX(k) { const b = picBtns[k === "sleep" ? "power" : k]; return b && b.visible ? b.mapToItem(null, 0, 0).x : bar.width - 420; }
             function picBtnW(k) { const b = picBtns[k]; return b && b.visible ? b.width + 16 : 60; }
-            function openPic() { return menuList().find(m => m.pic && m.visible && !m.closing) || null; }
+            function openPic(k) { return root.picKinds.includes(k) && menuList().find(m => m.pic && m.visible && !m.closing && picSide(m.menuKind) === picSide(k)) || null; }
             // поверхность окна: от самого левого места, куда оно может переехать, до самого правого
-            function picSpan(x, w) {
+            function picSpan(kind, x, w) {
                 let a = menuLeft(x, w), b = a + w;
                 for (const k in picBtns) {
-                    const q = picBtns[k]; if (!q || !q.visible) continue;
+                    const q = picBtns[k]; if (!q || !q.visible || picSide(k) !== picSide(kind)) continue;
                     const l = menuLeft(q.mapToItem(null, 0, 0).x, w);
                     a = Math.min(a, l); b = Math.max(b, l + w);
                 }
@@ -2415,13 +2424,13 @@ Scope {
             }
             // окно открыто, мышь пришла на соседнюю кнопку и задержалась — окно едет к ней
             property real picSwitched: 0
-            property string picHot: volText_hv.hovered ? "audio" : weatherBtn_hv.hovered ? "weather" : ""
+            property string picHot: volText_hv.hovered ? "audio" : weatherBtn_hv.hovered ? "weather" : clockBtn_hv.hovered ? "calendar" : ""
             onPicHotChanged: picHotT.restart()
             Timer {
                 id: picHotT
                 interval: 130
                 onTriggered: {
-                    const m = bar.picHot ? bar.openPic() : null, q = bar.picBtns[bar.picHot];
+                    const m = bar.picHot ? bar.openPic(bar.picHot) : null, q = bar.picBtns[bar.picHot];
                     if (!m || m.menuKind === bar.picHot || !q) return;
                     bar.picSwitched = Date.now();
                     if (bar.picHot === "weather" && !root.wData) root.fetchWeather();
@@ -2444,13 +2453,12 @@ Scope {
             // открыть меню; повторный вызов для того же меню — закрыть только его, остальные не трогаем
             function openPopup(kind, item, x) {
                 if (kind === "mixer") kind = "audio";   // приложения теперь в том же окне, что и громкость
-                const fam = k => k === "sleep" ? "power" : k;
+                if (kind === "sleep") kind = "power";   // таймеры сна — страница окна системы
                 // открыто другое окно-картинка — оно переезжает сюда и меняет содержимое
-                const pc = root.picKinds.includes(kind) ? openPic() : null;
+                const pc = openPic(kind);
                 if (pc && pc.menuKind !== kind) { if (kind === "weather" && !root.wData) root.fetchWeather(); pc.slideTo(kind, x); return; }
                 if (pc && Date.now() - picSwitched < 500) return;   // только что переехало от наведения — щелчок не закрывает
-                const ex = menuList().find(m => fam(m.menuKind) === fam(kind)) || null;
-                if (ex && ex.visible && !ex.closing && ex.menuKind !== kind) { ex.switchKind(kind); return; }
+                const ex = menuOf(kind);
                 if (ex && ex.visible && !ex.closing && (kind !== "tray" || menuTray === item)) { ex.hide(); return; }
                 if (kind === "tray") {
                     menuTray = item;
@@ -2706,11 +2714,11 @@ Scope {
                     const it = SystemTray.items.values[i];
                     if (it && it.hasMenu) bar.openPopup("tray", it, bar.width - 420);
                 }
-                function open(kind: string): void { bar.openPopup(kind, null, bar.width - 420); }
+                function open(kind: string): void { bar.openPopup(kind, null, bar.homeX(kind)); }
                 function foldTest(on: bool): void { bar.foldTest = on; }
                 // открыть, не переключая: если уже открыто — ничего не делать
-                function reveal(kind: string): void { const m = bar.menuOf(kind); if (!m || !m.visible || m.closing) bar.openPopup(kind, null, bar.width - 420); }
-                function mixer(): void { bar.openPopup("audio", null, bar.width - 420); }
+                function reveal(kind: string): void { const m = bar.menuOf(kind); if (!m || !m.visible || m.closing) bar.openPopup(kind, null, bar.homeX(kind)); }
+                function mixer(): void { bar.openPopup("audio", null, bar.homeX("audio")); }
                 // что распознано: сырое из MPRIS -> разбор -> подтверждено источником
                 function trackInfo(): string {
                     const p = root.player;
@@ -2828,7 +2836,6 @@ Scope {
                     property int order: model.uid              // кто новее — тот выше; старые съезжают под новые
                     property string menuKind: model.kind
                     property real menuX: model.x
-                    property int calOffset: 0                  // смещение месяца в календаре
                     property string armed: ""                  // опасный пункт меню питания, ждущий подтверждения
                     // окно-картинка (bar/PicMenu.qml): звук, погода. Поверхность сразу занимает место под все кнопки
                     // таких окон (span), а едет внутри неё только рисунок
@@ -2854,15 +2861,14 @@ Scope {
                     Component.onCompleted: reopen()
                     function reopen() {
                         closeAnim.stop();
-                        if (menuKind === "calendar") calOffset = 0;
                         armed = "";
-                        if (pic) span = bar.picSpan(menuX, boxW);
+                        if (pic) span = bar.picSpan(menuKind, menuX, boxW);
                         visible = true;
                         play();
                         bar.menusChanged();
                     }
-                    // переход внутри этого же окна (audio <-> mixer)
-                    function switchKind(k) { menuKind = k; armed = ""; play(); }
+                    // открыть другое меню рядом с этим (из окна системы — процессор, память, видеокарту)
+                    function openNext(k) { bar.openPopup(k, null, menuX); }
                     onVisibleChanged: bar.menusChanged()
                     onMenuKindChanged: bar.menusChanged()
                     onContentHChanged: bar.menusChanged()
@@ -2923,12 +2929,9 @@ Scope {
                         case "tray":
                             return (bar.menuStack.length ? clean(bar.menuStack[bar.menuStack.length - 1].text)
                                     : (bar.menuTray ? (bar.menuTray.title || bar.menuTray.id) : "")).toUpperCase();
-                        case "calendar": return "CALENDAR";
                         case "cpu": return "CPU";
                         case "gpu": return "GPU";
                         case "ram": return "MEMORY";
-                        case "power": return "SYSTEM";
-                        case "sleep": return "SLEEP";
                         case "player": return root.player ? (root.player.identity || "PLAYER").toUpperCase() : "PLAYER";
                         case "bluetooth": return "BLUETOOTH";
                         case "net": return "NETWORK";
@@ -2947,12 +2950,9 @@ Scope {
                         if (pic) return [];
                         switch (menuPopup.menuKind) {
                         case "tray": return trayRows();
-                        case "calendar": return calendarRows();
                         case "cpu": return cpuRows();
                         case "gpu": return gpuRows();
                         case "ram": return ramRows();
-                        case "power": return powerRows();
-                        case "sleep": return sleepRows();
                         case "player": return playerRows();
                         case "bluetooth": return btRows();
                         case "net": return netRows();
@@ -3420,34 +3420,6 @@ Scope {
                         return out;
                     }
 
-                    function calendarRows() {
-                        const now = clock.date;
-                        const first = new Date(now.getFullYear(), now.getMonth() + menuPopup.calOffset, 1);
-                        const y = first.getFullYear(), mo = first.getMonth();
-                        const days = new Date(y, mo + 1, 0).getDate();
-                        const lead = (first.getDay() + 6) % 7;   // неделя с понедельника
-                        const isCur = y === now.getFullYear() && mo === now.getMonth();
-                        const out = [];
-                        out.push({ kind: "nav", label: root.en.toString(first, "MMMM yyyy").toUpperCase(),
-                                   prev: () => menuPopup.calOffset--, next: () => menuPopup.calOffset++ });
-                        out.push({ kind: "text", label: "Mo Tu We Th Fr Sa Su", dim: true });
-                        let line = "   ".repeat(lead), col = lead, hl = null;
-                        for (let d = 1; d <= days; d++) {
-                            if (isCur && d === now.getDate()) hl = { start: 2 + col * 3, len: 2 };
-                            line += String(d).padStart(2, " ") + (col < 6 ? " " : "");
-                            if (++col === 7 || d === days) {
-                                out.push({ kind: "text", label: line, hl: hl });
-                                line = ""; col = 0; hl = null;
-                            }
-                        }
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "text", label: root.en.toString(now, "dddd, dd MMMM yyyy") });
-                        out.push({ kind: "text", label: Qt.formatTime(now, "HH:mm:ss"), dim: true });
-                        if (menuPopup.calOffset !== 0)
-                            out.push({ kind: "entry", label: "back to today", keep: true, act: () => menuPopup.calOffset = 0 });
-                        return out;
-                    }
-
                     // строка из цветных сегментов
                     // tail — сегменты, прижатые к правому краю (значения выстраиваются в одну колонку)
                     function rich(segs, dim, tail) {
@@ -3554,58 +3526,6 @@ Scope {
                         out.push({ kind: "head", label: "top" });
                         for (const pr of root.topMem)
                             out.push(rich([root.seg(clip(pr.name, 24))], false, [root.seg(root.gb(pr.val), root.gray(pr.val / 4194304 + 0.3))]));
-                        return out;
-                    }
-
-                    // слип мод: когда гасить экран / усыплять, медиа держит, кофеин
-                    function sleepRows() {
-                        const out = [];
-                        const so = root.screenOffSec, su = root.suspendSec;
-                        out.push({ kind: "nav", wheel: true, label: "screen off  " + root.sleepFmt(so),
-                                   prev: () => { root.screenOffSec = root.sleepStep(root.screenOffSteps, so, -1); root.sleepSave(); },
-                                   next: () => { root.screenOffSec = root.sleepStep(root.screenOffSteps, so, 1); root.sleepSave(); } });
-                        out.push({ kind: "nav", wheel: true, label: "suspend     " + root.sleepFmt(su),
-                                   prev: () => { root.suspendSec = root.sleepStep(root.suspendSteps, su, -1); root.sleepSave(); },
-                                   next: () => { root.suspendSec = root.sleepStep(root.suspendSteps, su, 1); root.sleepSave(); } });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", mark: root.sleepMedia ? "[x] " : "[ ] ", label: "awake while media plays", keep: true,
-                                   act: () => { root.sleepMedia = !root.sleepMedia; root.sleepSave(); } });
-                        out.push({ kind: "entry", mark: root.caffeine ? "[x] " : "[ ] ", label: "caffeine  (never sleep)", keep: true,
-                                   act: () => { root.caffeine = !root.caffeine; root.sleepSave(); } });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "text", dim: true, label: root.caffeine ? "now: caffeine, timers off"
-                                   : root.sleepMedia && root.mediaActive ? "now: media playing, timers paused"
-                                   : "now: counting idle time" });
-                        out.push({ kind: "text", dim: true, label: "< > or wheel: change" });
-                        out.push({ kind: "entry", label: "back", keep: true, act: () => menuPopup.switchKind("power") });
-                        return out;
-                    }
-
-                    function powerRows() {
-                        const out = [];
-                        out.push({ kind: "text", label: root.userHost });
-                        out.push({ kind: "text", label: "linux " + root.kernel + "   up " + root.fmtUptime(root.uptimeSec), dim: true });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: "glyph settings", act: () => Quickshell.execDetached(["qs", "ipc", "call", "settings", "open"]) });
-                        out.push({ kind: "sep" });
-                        out.push({ kind: "entry", label: "suspend", act: () => Quickshell.execDetached(["systemctl", "suspend"]) });
-                        out.push({ kind: "entry", label: "sleep  >", keep: true, act: () => menuPopup.switchKind("sleep") });
-                        const risky = [
-                            ["reboot", ["systemctl", "reboot"]],
-                            ["poweroff", ["systemctl", "poweroff"]],
-                            ["logout", ["sh", "-c", "command -v hyprshutdown >/dev/null 2>&1 && hyprshutdown || hyprctl dispatch 'hl.dsp.exit()'"]]
-                        ];
-                        for (const [name, cmd] of risky) {
-                            const armed = menuPopup.armed === name;
-                            out.push({ kind: "entry", label: armed ? name + "?  click again" : name, keep: true,
-                                       mark: armed ? "[!] " : "",
-                                       act: () => {
-                                           if (menuPopup.armed !== name) { menuPopup.armed = name; return; }
-                                           menuPopup.armed = "";
-                                           menuPopup.hide();
-                                           Quickshell.execDetached(cmd);
-                                       } });
-                        }
                         return out;
                     }
 
@@ -3946,12 +3866,6 @@ Scope {
                         visible: !menuPopup.pic
                         radius: frameLine.rr * m   // фон скругляется вместе с рамкой
 
-                    }
-
-                    // колесо в календаре листает месяцы
-                    WheelHandler {
-                        enabled: menuPopup.menuKind === "calendar"
-                        onWheel: ev => menuPopup.calOffset += ev.angleDelta.y > 0 ? -1 : 1
                     }
 
                     Column {
@@ -4307,7 +4221,7 @@ Scope {
                     Layout.row: 0; Layout.column: root.lcol("arch")
                     visible: Settings.shown("left", "arch")
                     idle: true
-                    text: ""
+                    text: root.distro.glyph
                     font.family: root.iconFont
                     font.pixelSize: root.sz(16)
                     Layout.rightMargin: root.sz(11)
