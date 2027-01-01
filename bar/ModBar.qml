@@ -1783,10 +1783,11 @@ Scope {
         if (!l) return [];
         const next = lyrics[i + 1];
         const end = next ? next.t : l.t + Math.max(2, l.s.length * 0.09);
-        if (l.marks && l.marks.length) return l.marks.concat([{ t: end, c: l.s.length }]);
+        // последнее слово без своего конца (LRC с метками слов) тянем недолго, а не всю паузу до следующей строки
+        if (l.marks && l.marks.length) return l.marks.concat([{ t: Math.min(end, l.marks[l.marks.length - 1].t + 0.25 + 0.11 * (l.s.length - l.marks[l.marks.length - 1].c)), c: l.s.length }]);
         const s = l.s, marks = [];
         // поём не всю паузу до следующей строки: на длинные хвосты тишины не растягиваем
-        const sing = Math.min((end - l.t) * 0.9, 0.6 + s.length * 0.11);
+        const sing = Math.min(Math.max((end - l.t) * 0.9 - 0.25, (end - l.t) * 0.5), 0.6 + s.length * 0.11);      // строка сменяется чуть раньше срока
         const re = /\S+/g;
         let m, words = [];
         while ((m = re.exec(s)) !== null) words.push({ c0: m.index, c1: m.index + m[0].length });

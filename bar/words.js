@@ -66,26 +66,80 @@ function shiftOf(lines, T, flat) {
     }
     return good(once);
 }
+// раскладывает строки по потоку слов сразу все и по порядку: каждое слово берётся один раз, поэтому одинаковые соседние
+// строки (припев) не делят одно место. times — когда ждём строку; ответ: для каждой строки — место в потоке или -1
+function place(T, times, flat, win) {
+    const n = flat.length, F = [], from = [];              // F[p] — лучший счёт, если заняты слова до p
+    for (let p = 0; p <= n; p++) { F.push(0); from.push(null); }
+    for (let i = 0; i < T.length; i++) {
+        const L = T[i].length, add = [];
+        if (!L) continue;
+        for (let s = 0; s < n; s++) {
+            const d = Math.abs(flat[s].t0 - times[i]);
+            if (d > win) continue;
+            let ok = 0;
+            for (let k = 0; k < L && s + k < n; k++) if (flat[s + k].k === T[i][k].k) ok++;
+            if (ok / L < 0.6) continue;
+            // длинная строка весит больше; одинаковые выбираем по времени
+            add.push({ end: Math.min(n, s + L), q: F[s] + ok - d / win * Math.min(1.5, L * 0.5), at: s, i: i, prev: from[s] });
+        }
+        for (const a of add) for (let p = a.end; p <= n && F[p] < a.q; p++) { F[p] = a.q; from[p] = a; }
+    }
+    const out = T.map(() => -1);
+    for (let a = from[n]; a; a = a.prev) out[a.i] = a.at;
+    return out;
+}
 // переносит время слов в наши строки: { lines, n: сколько строк со словами, off: сдвиг }. keep — держать начало строк по-нашему
 function merge(lines, other, keep) {
     const flat = [];
     for (const y of other) for (const k of tokens(y.s)) flat.push({ k: k.k, t0: timeAt(y.marks, k.c0 + 0.001), t1: timeAt(y.marks, k.c1) });
     const T = lines.map(l => tokens(l.s)), off = shiftOf(lines, T, flat);
     if (off === null) return null;
-    const shift = keep ? off : 0;
+    const shift = keep ? off : 0, at = place(T, lines.map(l => l.t + off), flat, 3);
+    // строка уехала не так, как соседние, — это другое место песни с теми же словами
+    const ds = lines.map((l, i) => at[i] < 0 ? null : flat[at[i]].t0 - l.t - off);
+    ds.forEach((d, i) => {
+        if (d === null) return;
+        const near = [];
+        for (let k = i - 1, c = 0; k >= 0 && c < 3; k--) if (ds[k] !== null) { near.push(ds[k]); c++; }
+        for (let k = i + 1, c = 0; k < ds.length && c < 3; k++) if (ds[k] !== null) { near.push(ds[k]); c++; }
+        if (near.length < 3) return;
+        near.sort((a, b) => a - b);
+        if (Math.abs(d - near[Math.floor(near.length / 2)]) > 1.2) at[i] = -1;
+    });
     let n = 0, last = -1;
     const out = lines.map((l, i) => {
-        const f = T[i].length ? find(T[i], flat, l.t + off, 3) : null;
-        if (!f) return { t: l.t + off - shift, s: l.s };
+        if (at[i] < 0) return { t: l.t + off - shift, s: l.s };
         const marks = [];
         T[i].forEach((k, j) => {
-            const w = flat[f.at + j];
+            const w = flat[at[i] + j];
             if (w && w.k === k.k) marks.push({ t: w.t0 - shift, c: k.c0 }, { t: w.t1 - shift, c: k.c1 });
         });
+        for (let k = 1; k < marks.length; k++) if (marks[k].t < marks[k - 1].t) marks[k].t = marks[k - 1].t;
+        if (marks[0].c > 0) marks.unshift({ t: marks[0].t - Math.min(1, 0.07 * marks[0].c), c: 0 });      // первые слова не узнаны — заливаем их перед узнанным
         n++;
         return { t: marks[0].c === 0 ? marks[0].t : Math.min(l.t + off - shift, marks[0].t), s: l.s, marks: marks };
     });
+    // строки без точного времени стоят между соседями, у которых оно есть, в той же пропорции, что и в исходном тексте
+    for (let i = 0; i < out.length; i++) {
+        if (out[i].marks) continue;
+        let a = i - 1, b = i;
+        while (b < out.length && !out[b].marks) b++;
+        if (a >= 0 && b < out.length) {
+            const t0 = lines[a].t, t1 = lines[b].t, u0 = out[a].t, u1 = Math.max(u0, out[b].t);
+            if (t1 > t0) for (let k = i; k < b; k++) out[k].t = u0 + (lines[k].t - t0) / (t1 - t0) * (u1 - u0);
+        } else if (b < out.length) for (let k = i; k < b; k++) out[k].t = lines[k].t + out[b].t - lines[b].t;
+        i = b;
+    }
     for (const l of out) { if (l.t < last) l.t = last; last = l.t; }       // порядок строк не ломаем
+    // заливка должна уместиться, пока строка на экране: она появляется и сменяется на четверть секунды раньше своего времени
+    out.forEach((l, i) => {
+        if (!l.marks) return;
+        const m = l.marks, a = m[0].t, b = m[m.length - 1].t;
+        const a1 = Math.max(a, l.t - 0.1), b1 = Math.min(b, i + 1 < out.length ? out[i + 1].t - 0.3 : b);
+        if (b1 - a1 < 0.15) { delete l.marks; n--; return; }       // места нет — пусть будет оценка по длине
+        if (a1 > a || b1 < b) for (const x of m) x.t = a1 + (x.t - a) / Math.max(0.01, b - a) * (b1 - a1);
+    });
     return { lines: out, n: n, off: off };
 }
 // лучший из вариантов [{ src, dur, lines }]; len — длина трека, own — длина записи, от которой наш текст
