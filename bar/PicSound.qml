@@ -87,39 +87,48 @@ Item {
             }
         }
     }
-    // ---- уровни музыки: 32 числа из визуализатора бара ----
-    property var lv: new Array(32).fill(0)
-    function mat(a, o) {   // столбец матрицы — четыре соседних числа (см. soundwave.frag)
-        return Qt.matrix4x4(a[o], a[o + 4], a[o + 8], a[o + 12], a[o + 1], a[o + 5], a[o + 9], a[o + 13],
-                            a[o + 2], a[o + 6], a[o + 10], a[o + 14], a[o + 3], a[o + 7], a[o + 11], a[o + 15]);
-    }
-    Connections {
-        target: w.root
-        enabled: w.live
-        function onCavaChanged() {
-            const c = w.root.cava, n = c.length, out = [];
-            for (let i = 0; i < 32; i++) {
-                const t = n ? Math.min(1, (c[Math.min(n - 1, Math.floor(i * n / 32))] || 0) / 100) : 0, was = w.lv[i] || 0;
-                out.push(t > was ? was + (t - was) * 0.7 : was + (t - was) * 0.35);
-            }
-            w.lv = out;
+    // ---- уровни музыки: те же числа, что у визуализатора бара, по одному на столбик волны ----
+    component Wave: ShaderEffect {
+        id: wv
+        property var lv: []                  // уровни 0..1, по одному на столбик
+        readonly property real pitch: Math.max(4, 2 * Math.ceil(width / 2 / 96))   // real: целое ShaderEffect пишет в float как есть
+        readonly property int cols: Math.min(96, Math.floor(width / pitch))
+        property real pos: 0
+        property real dim: 0.55
+        property real off: 0
+        function mat(o) {                    // столбец матрицы — четыре соседних числа (см. soundbars.frag)
+            const a = lv, v = i => a[o + i] || 0;
+            return Qt.matrix4x4(v(0), v(4), v(8), v(12), v(1), v(5), v(9), v(13), v(2), v(6), v(10), v(14), v(3), v(7), v(11), v(15));
         }
+        readonly property matrix4x4 l0: mat(0)
+        readonly property matrix4x4 l1: mat(16)
+        readonly property matrix4x4 l2: mat(32)
+        readonly property matrix4x4 l3: mat(48)
+        readonly property matrix4x4 l4: mat(64)
+        readonly property matrix4x4 l5: mat(80)
+        readonly property size size: Qt.size(width, height)
+        readonly property color ink: w.fg
+        fragmentShader: Qt.resolvedUrl("soundbars.frag.qsb")
     }
     Item {
         id: wave
         y: Math.max(big.cap + big.capH + w.k(8), outs.y + outs.height + w.k(6))
         width: w.width; height: w.k(104)
-        ShaderEffect {
+        Wave {
+            id: outWave
             y: w.k(4); width: parent.width; height: 4 * Math.floor((parent.height - w.k(8)) / 4)
-            readonly property matrix4x4 la: w.mat(w.lv, 0)
-            readonly property matrix4x4 lb: w.mat(w.lv, 16)
-            readonly property size size: Qt.size(width, height)
-            readonly property color ink: w.fg
-            readonly property real pos: grip.at
-            readonly property real raw: 0
-            readonly property real dim: 0.55
-            readonly property real off: w.muted ? 1 : 0
-            fragmentShader: Qt.resolvedUrl("soundwave.frag.qsb")
+            pos: grip.at
+            off: w.muted ? 1 : 0
+            // столбиков больше, чем полос у cava: между соседними — плавно
+            lv: {
+                const c = w.live && w.root ? w.root.cava : [], n = c.length, out = [];
+                for (let i = 0; i < cols; i++) {
+                    if (!n) { out.push(0); continue; }
+                    const t = Math.max(0, Math.min(n - 1, (i + 0.5) * n / cols - 0.5)), a = Math.floor(t), b = Math.min(n - 1, a + 1), f = t - a;
+                    out.push((c[a] + (c[b] - c[a]) * f * f * (3 - 2 * f)) / 100);
+                }
+                return out;
+            }
         }
         Item {
             id: grip
@@ -145,16 +154,31 @@ Item {
     // ---- микрофон ----
     property bool srcOpen: false
     onLiveChanged: if (!live) srcOpen = false
-    property var mic: new Array(32).fill(0)
+    // Голос бежит от значка вправо, столбик — 33 мс. Шкала подстраивается: самое тихое за последнее время (шум комнаты) —
+    // ровная линия, самое громкое — полная высота, иначе у тихого микрофона волны не видно
+    property var mic: []
+    property real micLo: 0                   // дБ: шум; 0 — ещё не знаем, берём с первого замера
+    property real micHi: -25                 // дБ: громкий голос
+    PwNodePeakMonitor { id: micMon; node: w.source; enabled: w.live && !!w.source && !micBox.off }
     Timer {
-        interval: 66; repeat: true; running: w.live && !!w.source
-        onTriggered: { const a = w.mic.slice(1); a.push(w.root.micMuted ? 0 : w.menu ? w.menu.micLvl : 0); w.mic = a; }
+        interval: 33; repeat: true; running: w.live && !!w.source
+        onTriggered: {
+            // peak у Quickshell — кубический корень из амплитуды, поэтому 60, а не 20
+            const p = micBox.off ? 0 : micMon.peak || 0, db = 60 * Math.log10(Math.max(p, 0.01));
+            let v = 0;
+            if (p > 0) {
+                w.micLo = w.micLo === 0 ? db : db < w.micLo ? w.micLo + (db - w.micLo) * 0.3 : Math.min(-30, w.micLo + 0.04);
+                w.micHi = Math.max(db, w.micHi - 0.05, w.micLo + 34);
+                v = Math.max(0, Math.min(1, (db - w.micLo - 12) / (w.micHi - w.micLo - 12)));   // 12 дБ — сам шум дышит
+            }
+            w.mic = [Math.max(v, (w.mic[0] || 0) * 0.7)].concat(w.mic.slice(0, micWave.cols - 1));
+        }
     }
     Item {
         id: micBox
         visible: !!w.source
         x: w.m; y: wave.y + wave.height + w.k(12)
-        width: w.width - 2 * w.m; height: visible ? w.k(42) : 0
+        width: w.width - 2 * w.m; height: visible ? w.k(58) : 0
         readonly property real v: w.source && w.source.audio ? w.source.audio.volume : 0
         readonly property bool off: w.root ? w.root.micMuted : false
         Icon { cx: w.k(8); cy: w.k(9); text: String.fromCodePoint(0xF036C); off: micBox.off; onHit: w.root.toggleMute(w.source) }
@@ -173,20 +197,16 @@ Item {
         }
         MouseArea { x: micName.x; width: micName.width + w.k(22); height: w.k(20); enabled: micName.many; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: w.srcOpen = !w.srcOpen }
         PicText { anchors.right: parent.right; y: w.k(1); text: micBox.off ? "mute" : Math.round(micBox.v * 100); font.family: w.mono; font.pixelSize: w.fs; color: w.fg }
-        ShaderEffect {
-            y: w.k(22); width: 4 * Math.floor(parent.width / 4); height: 4 * Math.round(w.k(16) / 4)
-            readonly property matrix4x4 la: w.mat(w.mic, 0)
-            readonly property matrix4x4 lb: w.mat(w.mic, 16)
-            readonly property size size: Qt.size(width, height)
-            readonly property color ink: w.fg
-            property real pos: Math.max(0, Math.min(1, micBox.v))
-            readonly property real raw: 1
-            readonly property real dim: 0.45
-            readonly property real off: micBox.off ? 1 : 0
-            fragmentShader: Qt.resolvedUrl("soundwave.frag.qsb")
+        Wave {
+            id: micWave
+            y: w.k(22); width: parent.width; height: 4 * Math.round(w.k(32) / 4)
+            lv: w.mic
+            pos: Math.max(0, Math.min(1, micBox.v))
+            dim: 0.5
+            off: micBox.off ? 1 : 0
         }
         MouseArea {
-            y: w.k(20); width: parent.width; height: w.k(20)
+            y: w.k(21); width: parent.width; height: w.k(36)
             cursorShape: Qt.PointingHandCursor; acceptedButtons: Qt.LeftButton | Qt.RightButton
             function put(x) { w.root.setVol(w.source, Math.max(0, Math.min(1, x / width))); }
             onPressed: e => e.button === Qt.RightButton ? w.root.toggleMute(w.source) : put(e.x)

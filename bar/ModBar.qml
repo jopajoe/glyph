@@ -3689,23 +3689,6 @@ Scope {
 
                     // ---- анимация: строки разворачиваются сверху вниз, каждая сначала "шумит" символами ----
                     property real shown: 0
-                    // уровень микрофона для окна звука (bar/PicSound.qml): монитор пиков PipeWire включён, только пока меню открыто
-                    PwNodePeakMonitor {
-                        id: micPeakMon
-                        node: root.source
-                        enabled: menuPopup.visible && menuPopup.menuKind === "audio" && !root.micMuted
-                    }
-                    property real micLvl: 0      // 0..1 по шкале -60..0 дБ, быстро растёт, плавно спадает
-                    Timer {
-                        interval: 33; repeat: true
-                        running: micPeakMon.enabled
-                        onTriggered: {
-                            const p = micPeakMon.peak || 0;
-                            const v = p > 0.001 ? Math.max(0, Math.min(1, (20 * Math.log10(p) + 60) / 60)) : 0;
-                            menuPopup.micLvl = Math.max(v, menuPopup.micLvl * 0.82);
-                        }
-                        onRunningChanged: if (!running) menuPopup.micLvl = 0
-                    }
                     readonly property int scrambleRows: 4
                     property int hovered: -1
                     // таймер, а не NumberAnimation: пункты трея приходят от приложения с задержкой,
@@ -5364,8 +5347,8 @@ Scope {
                         property real tgt: 0
                         property real holdT: 0
                         onTriggered: {
-                            const p = barMicPeak.peak || 0;
-                            const v = p > 0.001 ? Math.max(0, Math.min(1, (20 * Math.log10(p) + 60) / 60)) : 0;
+                            const p = barMicPeak.peak || 0;   // кубический корень из амплитуды, поэтому 60, а не 20
+                            const v = p > 0.01 ? Math.max(0, Math.min(1, (60 * Math.log10(p) + 50) / 40)) : 0;   // -50 дБ (шум комнаты) .. -10
                             tgt = Math.max(v, tgt * 0.9);
                             micBtn.lvl += (tgt - micBtn.lvl) * (tgt > micBtn.lvl ? 0.22 : 0.08);
                             if (micBtn.lvl >= micBtn.hold) { micBtn.hold = micBtn.lvl; holdT = 40; }
