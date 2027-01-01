@@ -29,6 +29,7 @@ Singleton {
         },
         // погода: mode auto — город по IP, manual — city (пример: "Berlin", "Москва")
         weather: { mode: "auto", city: "" },
+        clock: { cities: [] },        // закреплённые города в календаре: [{ name, zone }]
         // меню сети: куда пинговать — 1.1.1.1 / 8.8.8.8 / gateway (роутер) / custom (pingCustom: адрес или домен)
         net: { ping: "1.1.1.1", pingCustom: "" },
         // визуализатор: bars — сколько столбиков (ширина в баре), height — доля высоты

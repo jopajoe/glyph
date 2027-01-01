@@ -20,6 +20,7 @@ import Quickshell.Widgets
 import Quickshell.Hyprland
 import Quickshell.Services.Mpris
 import "../common"
+import "../common/tz.js" as Tz
 import "../common/pxtimes.js" as Px
 import "answers.js" as Ans
 
@@ -855,23 +856,7 @@ Scope {
             root.tzZones = out;
         }
     }
-    readonly property var tzAlias: ({
-        "москва": "Europe/Moscow", "питер": "Europe/Moscow", "санкт-петербург": "Europe/Moscow", "spb": "Europe/Moscow",
-        "saint petersburg": "Europe/Moscow", "st petersburg": "Europe/Moscow", "киев": "Europe/Kyiv", "kiev": "Europe/Kyiv",
-        "минск": "Europe/Minsk", "лондон": "Europe/London", "париж": "Europe/Paris", "берлин": "Europe/Berlin",
-        "рим": "Europe/Rome", "мадрид": "Europe/Madrid", "варшава": "Europe/Warsaw", "прага": "Europe/Prague",
-        "амстердам": "Europe/Amsterdam", "стамбул": "Europe/Istanbul", "istanbul": "Europe/Istanbul",
-        "токио": "Asia/Tokyo", "пекин": "Asia/Shanghai", "beijing": "Asia/Shanghai", "шанхай": "Asia/Shanghai",
-        "сеул": "Asia/Seoul", "дубай": "Asia/Dubai", "бангкок": "Asia/Bangkok", "сингапур": "Asia/Singapore",
-        "дели": "Asia/Kolkata", "delhi": "Asia/Kolkata", "new delhi": "Asia/Kolkata", "mumbai": "Asia/Kolkata",
-        "india": "Asia/Kolkata", "екатеринбург": "Asia/Yekaterinburg", "новосибирск": "Asia/Novosibirsk",
-        "владивосток": "Asia/Vladivostok", "алматы": "Asia/Almaty", "ташкент": "Asia/Tashkent", "тбилиси": "Asia/Tbilisi",
-        "ереван": "Asia/Yerevan", "баку": "Asia/Baku", "нью-йорк": "America/New_York", "нью йорк": "America/New_York",
-        "nyc": "America/New_York", "washington": "America/New_York", "вашингтон": "America/New_York",
-        "лос-анджелес": "America/Los_Angeles", "la": "America/Los_Angeles", "san francisco": "America/Los_Angeles",
-        "sf": "America/Los_Angeles", "seattle": "America/Los_Angeles", "чикаго": "America/Chicago",
-        "торонто": "America/Toronto", "сидней": "Australia/Sydney", "utc": "UTC", "gmt": "UTC"
-    })
+    readonly property var tzAlias: Tz.alias
     readonly property string tzCity: {
         if (mode !== "") return "";
         const t = query.trim();

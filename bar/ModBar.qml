@@ -1296,6 +1296,10 @@ Scope {
     property string netBusy: ""       // что сейчас делается: «connecting Home...»
     property string netErr: ""
     property string netPwFor: ""      // сеть, для которой вводится пароль
+    // поиск города в календаре (bar/CityTimes.qml): само поле живёт в окне бара, как и пароль Wi-Fi
+    property bool cityAsk: false
+    property string cityText: ""
+    signal cityKey(int d)             // -1 / 1 — выше / ниже, 0 — Enter
     property bool wifiScanning: false
     property real netRx: 0            // байт/с для активного устройства
     property real netTx: 0
@@ -2257,12 +2261,13 @@ Scope {
             Binding { target: bar.contentItem.layer; property: "effect"; value: barFx }
             Binding { target: bar.contentItem.layer; property: "enabled"; value: Theme.fxActive }
             // клавиатуру бар берёт только пока открыт словарь
-            WlrLayershell.keyboardFocus: (dictOpen || netPwActive) && !root.launcherOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+            WlrLayershell.keyboardFocus: (dictOpen || netPwActive || cityActive) && !root.launcherOpen ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
             // что сейчас открыто — пересчитывает refreshMenus()
             property bool menuOpen: false
             property bool dictOpen: false
             property bool btMenuOpen: false
             property bool netMenuOpen: false
+            property bool calMenuOpen: false
             property bool procOpen: false
             property bool gpuOpen: false
             property bool pomoOpen: false
@@ -2469,8 +2474,8 @@ Scope {
             }
             // Esc закрывает всё открытое из бара, как и клик мимо. Пока открыто меню, клавиатуру держит grab (ниже):
             // она у бара или у того меню, над которым мышь, — поэтому Esc ловят и бар, и сами меню.
-            // Ввод пароля Wi-Fi: первый Esc отменяет ввод, второй закрывает
-            function escMenus() { if (netPwActive) root.netPwFor = ""; else closeAllMenus(); }
+            // Ввод пароля Wi-Fi и города: первый Esc отменяет ввод, второй закрывает
+            function escMenus() { if (netPwActive) root.netPwFor = ""; else if (cityActive) root.cityAsk = false; else closeAllMenus(); }
             Item { id: escKeys; focus: true; Keys.onEscapePressed: bar.escMenus() }
             function dropMenu(uid) {
                 for (let i = 0; i < menuModel.count; i++) {
@@ -2520,6 +2525,7 @@ Scope {
                 dictOpen = has("dict");
                 btMenuOpen = has("bluetooth");
                 netMenuOpen = has("net");
+                calMenuOpen = has("calendar");
                 procOpen = has("cpu") || has("ram");
                 gpuOpen = has("gpu");
                 pomoOpen = has("pomo");
@@ -2735,6 +2741,24 @@ Scope {
                 Keys.onEscapePressed: bar.escMenus()
             }
 
+            // город в календаре: такое же невидимое поле
+            onCalMenuOpenChanged: if (!calMenuOpen) root.cityAsk = false
+            readonly property bool cityActive: calMenuOpen && root.cityAsk
+            onCityActiveChanged: { cityInput.text = ""; (cityActive ? cityInput : escKeys).forceActiveFocus(); }
+            TextInput {
+                id: cityInput
+                width: 1; height: 1
+                opacity: 0
+                activeFocusOnTab: false
+                maximumLength: 40
+                onTextChanged: if (bar.cityActive || !text) root.cityText = text
+                Keys.onReturnPressed: root.cityKey(0)
+                Keys.onEnterPressed: root.cityKey(0)
+                Keys.onUpPressed: root.cityKey(-1)
+                Keys.onDownPressed: root.cityKey(1)
+                Keys.onEscapePressed: bar.escMenus()
+            }
+
             GlobalShortcut { appid: "qs"; name: "dict"; onPressed: bar.popupAt("dict", null, dictBtn) }
 
             IpcHandler {
@@ -2936,7 +2960,8 @@ Scope {
                     Item {
                         focus: true
                         enabled: menuPopup.visible
-                        Keys.forwardTo: menuPopup.menuKind === "dict" ? [dictInput] : menuPopup.menuKind === "net" && bar.netPwActive ? [netPwInput] : []
+                        Keys.forwardTo: menuPopup.menuKind === "dict" ? [dictInput] : menuPopup.menuKind === "net" && bar.netPwActive ? [netPwInput]
+                                      : menuPopup.menuKind === "calendar" && bar.cityActive ? [cityInput] : []
                         Keys.onEscapePressed: bar.escMenus()
                     }
 

@@ -1,6 +1,6 @@
 // Календарь в окне бара: число крупно, луна в настоящей фазе этого дня (moonscene.frag), месяц, полоса года.
 // Наводишь на день — наверху он сам и его луна, щелчок закрепляет. Колесо или полоса года листают месяцы,
-// щелчок по верху возвращает сегодня.
+// лента лет — годы, щелчок по верху возвращает сегодня. Внизу — время в других городах (CityTimes.qml).
 import QtQuick
 import "../common"
 
@@ -20,7 +20,7 @@ Item {
     readonly property string mono: root ? root.fontName : ""
     readonly property var en: root ? root.en : Qt.locale("en_US")
     implicitWidth: 2 * k(170)
-    implicitHeight: year.y + year.height + k(10)
+    implicitHeight: cities.y + cities.implicitHeight
 
     // ---- дни ----
     property date now: new Date()
@@ -36,7 +36,7 @@ Item {
     function go(n) { if (!n) return; off += n; pin = null; fade.restart(); }
     function home() { pin = null; if (off) { off = 0; fade.restart(); } }
     Timer { id: overOff; interval: 90; onTriggered: w.over = -1 }
-    onLiveChanged: if (!live) { over = -1; pin = null; }
+    onLiveChanged: if (!live) { over = -1; pin = null; } else off = 0;
     property real gp: 1                  // смена месяца: числа проявляются волной по диагонали
     NumberAnimation { id: fade; target: w; property: "gp"; from: 0; to: 1; duration: Fx.ms(320) }
     function week(d) {                   // номер недели по ISO
@@ -172,10 +172,42 @@ Item {
         }
     }
 
+    // ---- лента лет: выбранный посередине на плашке; щелчок по соседнему или колесо ----
+    Item {
+        id: years
+        x: w.m; y: w.gridY + 6 * w.rowH + w.k(8)
+        width: w.width - 2 * w.m; height: w.k(22); clip: true
+        readonly property real cell: width / 5
+        property real yv: w.first.getFullYear()
+        Behavior on yv { enabled: w.live; NumberAnimation { duration: Fx.ms(260); easing.type: Easing.OutCubic } }
+        Rectangle { x: Math.round((parent.width - width) / 2); width: w.k(48); height: parent.height; color: w.fg }
+        Repeater {
+            model: 7
+            Item {
+                id: yr
+                required property int index
+                readonly property int n: Math.round(years.yv) - 3 + index
+                readonly property bool mid: Math.abs(n - years.yv) < 0.4
+                x: Math.round((n - years.yv + 2) * years.cell); width: Math.round(years.cell); height: years.height
+                PicText {
+                    id: yT
+                    x: Math.round((parent.width - implicitWidth) / 2); y: Math.round((parent.height - implicitHeight) / 2)
+                    text: yr.n; font.family: w.mono; font.pixelSize: w.fs
+                    color: yr.mid ? w.paper : w.fg; opacity: yr.mid || yA.containsMouse ? 1 : 0.5
+                }
+                Rectangle { visible: !yr.mid && yr.n === w.now.getFullYear(); x: yT.x; y: parent.height - 2; width: yT.implicitWidth; height: 2; color: w.fg; opacity: 0.5 }     // нынешний
+                MouseArea {
+                    id: yA; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onClicked: w.go(12 * (yr.n - w.first.getFullYear()))
+                    onWheel: e => w.go(e.angleDelta.y > 0 ? -12 : 12)
+                }
+            }
+        }
+    }
     // ---- год: сколько прошло; щелчок — месяц ----
     Item {
         id: year
-        x: w.m; y: w.gridY + 6 * w.rowH + w.k(10)
+        x: w.m; y: years.y + years.height + w.k(12)
         width: w.width - 2 * w.m; height: w.k(26)
         readonly property real mw: (width + w.k(4)) / 12
         Repeater {
@@ -199,5 +231,6 @@ Item {
             }
         }
     }
+    CityTimes { id: cities; cal: w; y: year.y + year.height + w.k(16); width: w.width }
     WheelHandler { onWheel: e => w.go(e.angleDelta.y > 0 ? -1 : 1) }
 }
