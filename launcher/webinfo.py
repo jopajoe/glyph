@@ -115,31 +115,40 @@ def wiki(q, lang):
         return None
     pg = pages[0]
     th, og = pg.get("thumbnail") or {}, pg.get("original") or {}
-    return {"title": pg.get("title", ""), "desc": pg.get("description", ""), "extract": (pg.get("extract") or "").strip(),
+    return {"title": pg.get("title", ""), "desc": pg.get("description", ""), "extract": re.sub(r"\s*\([\s,;]*\)", "", pg.get("extract") or "").strip(),      # от вырезанного произношения остаются пустые скобки
             "url": pg.get("fullurl", ""), "lang": lang, "pageimage": pg.get("pageimage", ""), "api": api,
             "pics": [{"u": th["source"], "big": big_of(th["source"], og.get("width"), og.get("source"))}] if th.get("source") else []}
 
 
 def wiki_more(w):
-    # остальные картинки статьи (фото/скриншоты, без значков и флагов)
-    p = {"action": "query", "format": "json", "formatversion": "2", "titles": w["title"], "generator": "images",
-         "gimlimit": "40", "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "360"}
+    # остальные картинки статьи (фото, без значков и флагов): по порядку статьи и с её подписями
+    head = {"action": "query", "format": "json", "formatversion": "2", "prop": "imageinfo", "iiprop": "url|size|mime", "iiurlwidth": "500"}
+    key = lambda t: t.split(":", 1)[-1].replace("_", " ")
+    lead = key(w["pageimage"]) if w["pageimage"] else ""
+    ml = jget(w["api"].split("/w/")[0] + "/api/rest_v1/page/media-list/" + urllib.parse.quote(w["title"].replace(" ", "_"), safe=""))
+    caps = {}
+    for it in (ml or {}).get("items") or []:
+        t = it.get("title", "")
+        if it.get("type") == "image" and not t.lower().endswith(".svg") and not JUNK.search(t) and key(t) != lead:
+            caps[key(t)] = re.sub(r"\[\w+\]", "", ((it.get("caption") or {}).get("text") or "")).strip()
+    names = sorted(list(caps)[:14], key=lambda k: not caps[k])[:10]        # с подписью — вперёд, порядок статьи сохраняется
+    p = dict(head, titles="|".join("File:" + n for n in names)) if names else dict(head, titles=w["title"], generator="images", gimlimit="40")
     d = jget(w["api"] + urllib.parse.urlencode(p))
     out = []
-    for im in ((d or {}).get("query") or {}).get("pages") or []:
+    order = {n: i for i, n in enumerate(names)}
+    for im in sorted(((d or {}).get("query") or {}).get("pages") or [], key=lambda x: order.get(key(x.get("title", "")), 99)):
         t = im.get("title", "")
         ii = (im.get("imageinfo") or [{}])[0]
         if ii.get("mime") not in ("image/jpeg", "image/png", "image/webp"):
             continue
-        if JUNK.search(t) or w["pageimage"] and w["pageimage"].replace("_", " ") in t:
+        if JUNK.search(t) or lead and lead == key(t):
             continue
-        if ii.get("width", 0) < 300 or ii.get("height", 0) < 160:
+        iw, ih = ii.get("width", 0), ii.get("height", 0)
+        if iw < 300 or ih < 160 or not 0.45 < iw / ih < 3:
             continue
         u = ii.get("thumburl") or ii.get("url")
-        out.append({"u": u, "big": big_of(u, ii.get("width"), ii.get("url"))})
-        if len(out) >= 4:
-            break
-    return out
+        out.append({"u": u, "big": big_of(u, iw, ii.get("url")), "w": iw, "h": ih, "t": caps.get(key(t), "")})
+    return out[:4]
 
 
 # ---------- пакеты: официальные репозитории (локальная база pacman) и AUR ----------
@@ -202,14 +211,14 @@ def flathub(n, keys):
             for s in a.get("screenshots") or []:
                 sz = s.get("sizes") or []
                 if isinstance(sz, dict):   # старый формат: {"624x351": url}
-                    sz = [{"width": k.split("x")[0], "src": v} for k, v in sz.items()]
+                    sz = [{"width": k.split("x")[0], "height": k.split("x")[-1], "src": v} for k, v in sz.items()]
                 sz = [x for x in sz if x.get("src")]
                 if not sz:
                     continue
                 wd = lambda x: int(x.get("width") or 0)
                 small = min(sz, key=lambda x: abs(wd(x) - 624))
                 big = max(sz, key=wd)
-                shots.append({"u": small["src"], "big": big["src"]})
+                shots.append({"u": small["src"], "big": big["src"], "w": wd(small), "h": int(small.get("height") or 0), "t": s.get("caption") or ""})
                 if len(shots) >= 3:
                     break
             return {"name": h.get("name", ""), "summary": h.get("summary", ""), "dev": a.get("developer_name", ""),
@@ -222,7 +231,7 @@ def flathub(n, keys):
 def main():
     q = " ".join(sys.argv[1:]).strip()
     # тот же запрос недавно — отдаём из кэша (меньше запросов к Википедии)
-    cf_path = os.path.join(CACHE, "q-" + hashlib.sha1(q.lower().encode()).hexdigest()[:16] + ".json")
+    cf_path = os.path.join(CACHE, "q2-" + hashlib.sha1(q.lower().encode()).hexdigest()[:16] + ".json")
     try:
         if time.time() - os.path.getmtime(cf_path) < 6 * 3600:
             with open(cf_path) as f:
@@ -265,10 +274,16 @@ def main():
         w["imgs"] = []
         st["wiki"] = w
         emit()                                  # текст статьи — сразу
-        w["imgs"] = imgs(pics[:1])              # главная картинка
+        main = ex.submit(imgs, pics[:1])
+        rest = more.result()
+        # размеры и подписи известны раньше самих картинок: окно сразу встаёт по ним и потом не прыгает
+        w["gal"] = [{k: x[k] for k in ("w", "h", "t")} for x in (rest[:3] if pics else rest[1:4])]
+        emit()
+        w["imgs"] = main.result()               # главная картинка
         if w["imgs"]:
             emit()
-        w["imgs"] = w["imgs"] + imgs(more.result()[:4 - len(w["imgs"])])
+        w["imgs"] = w["imgs"] + imgs(rest[:4 - len(w["imgs"])])
+        w.pop("gal")
         emit()                                  # остальные
         return w
 

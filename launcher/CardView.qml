@@ -43,6 +43,7 @@ Item {
     onBodyNeedChanged: if (bodyNeed >= bodyWant || app.roll < 1) { shrink.stop(); bodyWant = bodyNeed; } else shrink.restart();
     Timer { id: shrink; interval: 200; onTriggered: v.bodyWant = v.bodyNeed }
     readonly property real fullH: Math.min(bodyWant, baseBody + app.bigExtra)
+    readonly property real fullBody: fullH      // по ней окно решает, насколько вырасти
     readonly property real listH: fullH - headH
     function lineAt(y) { return Math.max(0, Math.floor(y / win.lh)); }
     component Line: Rectangle { height: 1; color: v.fg; opacity: 0.35 * Math.min(1, v.app.intro * 1.5) }

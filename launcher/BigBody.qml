@@ -9,6 +9,8 @@ import "answers.js" as Ans
 Item {
     id: bb
     property var app: null
+    property var win: null
+    property real room: 0               // сколько места под плашкой в раскрытом окне: картинки тянутся до низа
     property string kind: ""
     property var d: ({})
     property real minH: 204
@@ -34,14 +36,6 @@ Item {
         }
     }
     component Bars: Row { id: br; property int n: 1; spacing: 3; Repeater { model: 3; Rectangle { required property int index; width: 8; height: 8; color: index < br.n ? bb.fg : "transparent"; border.width: 1; border.color: bb.fg; opacity: index < br.n ? 1 : 0.4 } } }
-    // картинка точками, щелчок — крупно и в цвете
-    component Shot: BigPic { id: sh; property var pic: null; src: pic ? "file://" + pic.p : ""; photo: true; align: 0.3; TapHandler { onTapped: bb.app.lightbox = sh.pic } HoverHandler { cursorShape: Qt.PointingHandCursor } }
-    component Shots: Row {
-        id: shs; property var pics: []
-        x: 20; width: bb.width - 40; spacing: 8; visible: pics.length > 0
-        Repeater { model: shs.pics; Shot { required property var modelData; pic: modelData; width: Math.floor((shs.width - 8 * (shs.pics.length - 1)) / shs.pics.length); height: Math.round(Math.min(150, width * 0.56)) } }
-    }
-
     Component {   // ---- перевод: слово, что оно значит обратно, насколько частое ----
         id: dictC
         Column {
@@ -95,45 +89,71 @@ Item {
             Fact { id: exf; k: "example"; v: (parent.df.find(x => x.ex) || { ex: "" }).ex || Ans.examples(bb.d, 1)[0] || "" }
         }
     }
-    Component {   // ---- статья: две колонки, ниже остальные картинки ----
+    Component {   // ---- статья: текст в две колонки, картинки полосой под ним или столбцом справа ----
         id: articleC
-        Column {
+        Item {
             id: ac
             readonly property var w: bb.d && bb.d.wiki ? bb.d.wiki : null
-            readonly property var more: w && w.imgs ? w.imgs.slice(1, 4) : []
-            topPadding: 8; bottomPadding: 10; spacing: 10
+            readonly property int tw: bb.width - (shs.has && shs.rail ? shs.lay.w : 0)
+            readonly property int shotH: shs.has && !shs.rail ? shs.lay.h : 0
+            implicitHeight: shs.has && shs.rail ? Math.max(cols.height + 24, 204) : cols.height + 22 + (shotH ? shotH : 0)
             Item {
                 id: cols
-                readonly property bool two: ac.w !== null && ac.w.extract.length > 230 && bb.width > 480
-                readonly property int cw: two ? Math.floor((bb.width - 40 - 22) / 2) : bb.width - 40
+                readonly property bool two: ac.w !== null && ac.w.extract.length > 230 && ac.tw > 480
+                readonly property int cw: two ? Math.floor((ac.tw - 40 - 22) / 2) : ac.tw - 40
                 readonly property int lines: Math.max(1, Math.round(c1.implicitHeight / 24))
-                readonly property int per: Math.min(two ? Math.ceil(lines / 2) : lines, Math.max(3, Math.floor((bb.maxH - 20 - (shs.visible ? shs.height + 10 : 0)) / 24)))
-                readonly property string html: ac.w ? "<div style='line-height:24px'>" + Px.wrap(Px.esc(ac.w.extract), Settings.mono, 16) + "</div>" : ""
-                x: 20; width: bb.width - 40; height: per * 24
+                readonly property int most: Math.max(3, Math.floor((bb.maxH - 22 - ac.shotH) / 24))      // строк в колонке, больше окно не вместит
+                readonly property int per: Math.min(two ? Math.ceil(lines / 2) : lines, most)
+                // не влезает целиком — кончаем на целом предложении, а не на полуслове
+                readonly property string full: ac.w ? ac.w.extract : ""
+                readonly property string said: {
+                    const all = Math.round(whole.implicitHeight / 24), fit = most * (two ? 2 : 1);
+                    if (all <= fit) return full;
+                    const cut = full.slice(0, Math.floor(full.length * (fit - 0.6) / all)), m = cut.match(/^[\s\S]*[.!?](?=\s|$)/);
+                    return m && m[0].length > cut.length * 0.4 ? m[0] : cut.replace(/\s+\S*$/, "") + "…";
+                }
+                function mark(t) { return t ? "<div style='line-height:24px'>" + Px.wrap(Px.esc(t), Settings.mono, 16) + "</div>" : ""; }
+                readonly property string html: mark(said)
+                TextEdit { id: whole; visible: false; width: cols.cw; text: cols.mark(cols.full); textFormat: TextEdit.RichText; wrapMode: TextEdit.WordWrap; font.family: Settings.serif; font.pixelSize: 32; renderType: Text.NativeRendering; font.hintingPreference: Font.PreferFullHinting }
+                x: 20; y: 8; width: ac.tw - 40; height: per * 24
                 Item { width: cols.cw; height: parent.height; clip: true
                     SelText { id: c1; owner: bb.app; width: cols.cw; src: cols.html; textFormat: TextEdit.RichText; font.family: Settings.serif; font.pixelSize: 32 } }
                 Item { visible: cols.two; x: cols.cw + 22; width: cols.cw; height: parent.height; clip: true
                     SelText { owner: bb.app; y: -cols.per * 24; width: cols.cw; src: cols.two ? cols.html : ""; textFormat: TextEdit.RichText; font.family: Settings.serif; font.pixelSize: 32 } }
             }
-            Shots { id: shs; pics: ac.more }
+            BigShots {
+                id: shs
+                app: bb.app; win: bb.win; room: bb.width; chars: ac.w ? ac.w.extract.length : 0; maxH: bb.maxH
+                pics: !ac.w ? [] : ac.w.imgs && ac.w.imgs.length > 1 ? ac.w.imgs.slice(1) : ac.w.gal || []
+                // до самой рамки: список выше текста — полоса становится выше, пустоты под текстом нет
+                x: rail ? bb.width - width : 0; y: rail ? 0 : cols.y + cols.height + 14
+                width: rail ? lay.w : bb.width; height: Math.max(rail ? ac.implicitHeight : ac.shotH, bb.room - y)
+            }
         }
     }
     Component {   // ---- программа: чего в системе нет ----
         id: pkgC
-        Column {
+        Item {
             id: pc
             readonly property var f: bb.d ? bb.d.flat : null
             readonly property var p: bb.d ? bb.d.pkg : null
-            topPadding: 8; bottomPadding: 10; spacing: 4
-            Para { text: pc.f && pc.f.summary ? pc.f.summary : pc.p ? pc.p.desc : ""; visible: text !== "" }
-            Item { width: 1; height: 2 }
-            Line {}
-            Fact { k: "package"; v: pc.p ? pc.p.src + "/" + pc.p.name + " " + pc.p.ver : "" }
-            Fact { k: "votes"; v: pc.p && pc.p.votes ? String(pc.p.votes) : "" }
-            Fact { k: "by"; v: pc.f && pc.f.dev ? pc.f.dev : "" }
-            Fact { k: "state"; v: !pc.p ? "" : pc.p.installed ? "installed" : "not installed, enter opens a terminal and asks there" }
-            Item { width: 1; height: 2 }
-            Shots { pics: pc.f && pc.f.shotPics ? pc.f.shotPics : [] }
+            implicitHeight: pcol.height + (pcs.has ? pcs.lay.h : 0)
+            Column {
+                id: pcol
+                topPadding: 8; bottomPadding: 10; spacing: 4
+                Para { text: pc.f && pc.f.summary ? pc.f.summary : pc.p ? pc.p.desc : ""; visible: text !== "" }
+                Item { width: 1; height: 2 }
+                Line {}
+                Fact { k: "package"; v: pc.p ? pc.p.src + "/" + pc.p.name + " " + pc.p.ver : "" }
+                Fact { k: "votes"; v: pc.p && pc.p.votes ? String(pc.p.votes) : "" }
+                Fact { k: "by"; v: pc.f && pc.f.dev ? pc.f.dev : "" }
+                Fact { k: "state"; v: !pc.p ? "" : pc.p.installed ? "installed" : "not installed, enter opens a terminal and asks there" }
+            }
+            BigShots {
+                id: pcs
+                app: bb.app; win: bb.win; room: bb.width; pics: pc.f && pc.f.shotPics ? pc.f.shotPics : []
+                y: pcol.height; width: bb.width; height: Math.max(lay.h, bb.room - y)
+            }
         }
     }
     Component {   // ---- что нового ----

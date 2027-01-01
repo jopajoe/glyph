@@ -196,7 +196,7 @@ Item {
             id: bd
             y: pn.picH + head.height + 1 + (pn.body === "wait" ? Math.max(0, Math.round((pn.fullH - pn.picH - head.height - minH) / 2)) : 0)
             width: pn.width; visible: pn.body !== ""
-            app: pn.app; minH: 130; maxH: Math.min(pn.wide ? 340 : 1e6, pn.maxH - pn.picMin - head.height); kind: pn.body; d: pn.sp.d || ({})
+            app: pn.app; win: pn.win; minH: 130; maxH: Math.min(pn.wide ? 340 : 1e6, pn.maxH - pn.picMin - head.height); kind: pn.body; d: pn.sp.d || ({})
         }
     }
     component Dots: ShaderEffect {

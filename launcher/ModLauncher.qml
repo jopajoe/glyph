@@ -2252,7 +2252,7 @@ Scope {
             clip: root.roll < 1
             // доп. высота под словарную статью: вниз, плавно; что не влезло — листается колесом
             Binding { target: root; property: "bigExtra"; value: box.extraCap }
-            readonly property real extraWant: root.big ? (bigL.item ? Math.min(box.extraCap, bigL.item.bodyWant - bigL.item.baseBody) : 0)
+            readonly property real extraWant: root.big ? (bigL.item ? bigL.item.fullBody - bigL.item.baseBody : 0)
                 : !root.previewOn ? 0
                 : root.webSel ? Math.max(0, Math.min(box.extraCap, cardCol.implicitHeight + 8 - root.visRows * win.lh))
                 : root.updSel ? Math.max(0, Math.min(box.extraCap, (depsCard.visible ? depsCard : updCard).implicitHeight + 8 - root.visRows * win.lh))

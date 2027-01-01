@@ -21,8 +21,7 @@ Item {
         anchors.right: parent.right; anchors.rightMargin: 1       // край рамки остаётся виден
         width: on ? Math.round(face.width * (face.sp.wide || 0.4)) : 0; height: parent.height
         src: face.sp.pic || ""; photo: true; inv: true; align: face.sp.align === undefined ? 0.25 : face.sp.align
-        TapHandler { enabled: !!face.sp.shot; onTapped: face.app.lightbox = face.sp.shot }
-        HoverHandler { enabled: !!face.sp.shot; cursorShape: Qt.PointingHandCursor }
+        MouseArea { anchors.fill: parent; enabled: !!face.sp.shot; onWheel: w => face.app.wheelBy(w.angleDelta.y) }      // фото статьи не открывается и щелчок сквозь себя не пускает
     }
     BigText {
         id: tx

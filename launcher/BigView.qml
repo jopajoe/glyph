@@ -41,7 +41,9 @@ Item {
     property real bodyWant: bodyNeed     // растёт сразу, сжимается, когда перестали печатать — иначе прыгает на каждой букве
     onBodyNeedChanged: if (bodyNeed >= bodyWant || app.roll < 1) { shrink.stop(); bodyWant = bodyNeed; } else shrink.restart();
     Timer { id: shrink; interval: 200; onTriggered: v.bodyWant = v.bodyNeed }
-    readonly property real fullBody: Math.min(bodyWant, baseBody + app.bigExtra)
+    // под ответами высота — целое число строк списка: нижняя не режется пополам
+    readonly property real maxBody: baseBody + Math.floor(app.bigExtra / rowH) * rowH
+    readonly property real fullBody: Math.min(split ? Math.ceil(bodyWant / rowH) * rowH : bodyWant, maxBody)
     readonly property real bodyH: height - bodyY - footH
     readonly property int bodyY: headH + plateH + (bodyWant > 0 ? gap : 0)
     function lineAt(y) { return Math.max(0, Math.floor(y / win.lh)); }
@@ -77,7 +79,8 @@ Item {
         BigBody {   // подробности ответа
             id: bd
             width: v.width - v.listW - 1; height: v.bodyH
-            visible: v.split; app: v.app; minH: 6 * v.rowH
+            visible: v.split; app: v.app; win: v.win; minH: 6 * v.rowH
+            room: v.split ? v.fullBody : 0; maxH: v.maxBody
             kind: v.sp.body || ""; d: v.sp.d || ({})
             opacity: v.app.rowP(v.lineAt(v.bodyY) + 3)
         }
