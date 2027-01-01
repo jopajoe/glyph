@@ -18,7 +18,7 @@ import Quickshell.Services.SystemTray
 import Quickshell.Services.Mpris
 import Quickshell.Bluetooth
 import "../common"
-import "../common/pxtimes.js" as Px
+import "dictpage.js" as Dp
 import "distros.js" as Distros
 import "words.js" as Words
 
@@ -989,9 +989,11 @@ Scope {
     // ---- словарь / переводчик: Google Translate (client=gtx), без ключа ----
     // авто: русское -> EN, остальное -> RU; Tab по кругу меняет язык перевода
     // языки (коды Google); китайский — упрощённый. Выбор "из" и "в" сохраняется между запусками
-    readonly property var dictLangList: ["en", "ru", "zh-CN", "ja", "ko", "de", "fr", "es", "it", "pt", "uk", "sr", "tr", "ar"]
+    readonly property var dictLangList: Dp.codes
+    property var dictUsed: []            // на какие языки переводили: они первыми в «других языках»
+    DictStore { id: dictStore; host: root }
+    readonly property var dictX: dictStore
     readonly property var dictTargets: ["auto"].concat(dictLangList)
-    function dictLangLabel(c) { return c === "zh-CN" ? "zh" : c; }
     function dictLangCode(c) {   // "ZH-CN" / "zh" -> "zh-CN"
         const l = String(c || "").toLowerCase();
         if (l === "zh" || l === "zh-cn") return "zh-CN";
@@ -1075,7 +1077,7 @@ Scope {
     function dictRemember(q) {
         q = (q || "").trim();
         if (!q || q.length > 60) return;
-        dictHistory = [q].concat(dictHistory.filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 30);
+        dictHistory = [q].concat(dictHistory.filter(x => x.toLowerCase() !== q.toLowerCase())).slice(0, 500);
         dictHistFile.setText(JSON.stringify(dictHistory));
     }
     function dictHintLang(q) {
@@ -1098,6 +1100,7 @@ Scope {
             if (seq !== dictSeq) return;
             if (!d) { dictState = "error"; dictData = null; dictArrived(); return; }
             d.asked = q;   // слово ответа — вместе с ответом: dictQuery меняется уже при отправке следующего
+            d.src = String(sl || d[2] || ""); d.dst = tl;
             dictData = d;
             dictPair = String(sl || d[2] || "?").toUpperCase() + ">" + tl.toUpperCase();
             dictState = "ok";
@@ -1125,7 +1128,13 @@ Scope {
                     else finish(d, sl, tl);
                 });
             } else if (n > 1) viaDeepl();
-            else finish(d, sl, tl);
+            else if (dictWiktKey(src) && !(d[1] && d[1].length)) {      // словарной статьи нет (сербский, японский): значения — по-английски
+                dictWikt(q, src, senses => {
+                    if (seq !== dictSeq) return;
+                    if (senses) { d = d.slice(); d.senses = dictSenses(senses); }
+                    finish(d, sl, tl);
+                });
+            } else finish(d, sl, tl);
         };
         // куда переводить: авто — русское в EN, остальное в RU; в тот же язык не переводим
         const pickTl = src => {
@@ -1203,6 +1212,7 @@ Scope {
         const low = q.toLowerCase();
         tryWord(low, () => low !== q ? tryWord(q, () => cb(null)) : cb(null));
     }
+    function dictSenses(senses) { return senses.map(sn => ({ pos: sn.pos, defs: sn.defs.map(df => ({ text: df.text, ex: df.ex, gloss: dictWiktGloss(df.text).replace(/^(an?|the) /i, "").replace(/\s*\([^)]*\)?/g, "").trim() })).filter(df => df.gloss) })).filter(sn => sn.defs.length); }
     // ответ Викисловаря — в форме ответа Google (её и рисует окно): d[0] перевод, d[1] варианты, d[12] толкования
     function dictWithWikt(d, senses, q) {
         const nd = d.slice();
@@ -1211,6 +1221,7 @@ Scope {
         nd[1] = senses.slice(0, 3).map(sn => [sn.pos.toLowerCase(), uniq(sn.defs.map(df => dictWiktGloss(df.text))).slice(0, 5)]);
         nd[12] = senses.slice(0, 2).map(sn => [sn.pos.toLowerCase(), sn.defs.slice(0, 2).map(df => [df.text, "", df.ex || null])]);
         nd[11] = null;
+        nd.senses = dictSenses(senses);
         nd.via = "wiktionary";
         return nd;
     }
@@ -1255,12 +1266,10 @@ Scope {
         nd.via = "deepl";
         return nd;
     }
-    function dictCycleTarget() { dictSetTarget(dictTargets[(dictTargets.indexOf(dictTarget) + 1) % dictTargets.length]); }
-    function dictCycleSource() { dictSetSource(dictTargets[(dictTargets.indexOf(dictSource) + 1) % dictTargets.length]); }
     function dictSetSource(c) { dictSource = c; dictForceSl = ""; dictSaveLangs(); if (dictQuery) dictLookup(dictQuery); }
-    function dictSetTarget(c) { dictTarget = c; dictSaveLangs(); if (dictQuery) dictLookup(dictQuery); }
+    function dictSetTarget(c) { dictTarget = c; if (c !== "auto") dictUsed = [c].concat(dictUsed.filter(x => x !== c)).slice(0, 12); dictSaveLangs(); if (dictQuery) dictLookup(dictQuery); }
     // поменять направление: то, что сейчас перевелось "из X в Y", станет "из Y в X"
-    function dictSwap() {
+    function dictSwap(word) {            // word — что искать после: окно даёт перевод, он и станет запросом
         const pr = dictPair.split(">");
         const from = dictSource !== "auto" ? dictSource : (pr[0] ? dictLangCode(pr[0]) : "auto");
         const to = pr[1] ? dictLangCode(pr[1]) : dictTarget;
@@ -1268,7 +1277,7 @@ Scope {
         dictTarget = from || "auto";
         dictForceSl = "";
         dictSaveLangs();
-        if (dictQuery) dictLookup(dictQuery);
+        if (word || dictQuery) dictLookup(word || dictQuery);
     }
     FileView {
         id: dictLangFile
@@ -1279,10 +1288,11 @@ Scope {
                 const o = JSON.parse(text());
                 if (root.dictTargets.includes(o.sl)) root.dictSource = o.sl;
                 if (root.dictTargets.includes(o.tl)) root.dictTarget = o.tl;
+                if (Array.isArray(o.used)) root.dictUsed = o.used.filter(c => root.dictLangList.includes(c));
             } catch (e) {}
         }
     }
-    function dictSaveLangs() { dictLangFile.setText(JSON.stringify({ sl: dictSource, tl: dictTarget })); }
+    function dictSaveLangs() { dictLangFile.setText(JSON.stringify({ sl: dictSource, tl: dictTarget, used: dictUsed })); }
     function dictMain(d) {
         return d && d[0] ? d[0].filter(x => typeof x[0] === "string").map(x => x[0]).join("") : "";
     }
@@ -2573,36 +2583,32 @@ Scope {
                 width: 1; height: 1
                 opacity: 0
                 activeFocusOnTab: false
-                onTextChanged: { dictDebounce.restart(); dictBlink.restart(); bar.blinkOn = true; }
+                onTextChanged: { root.dictX.query = text; dictDebounce.restart(); dictBlink.restart(); bar.blinkOn = true; }
                 // вставка (Ctrl+V, Shift+Insert) — язык определяет Google; набор руками — подсказка по раскладке
                 Keys.onPressed: ev => {
+                    if (root.dictX.press(ev)) { ev.accepted = true; return; }
                     if (ev.key === Qt.Key_Left && (ev.modifiers & Qt.AltModifier)) { bar.dictGoBack(); ev.accepted = true; return; }
-                    if (ev.key === Qt.Key_S && (ev.modifiers & Qt.AltModifier)) { root.dictSwap(); ev.accepted = true; return; }
-                    if (ev.key === Qt.Key_Up) { if (bar.histIdx < 0) bar.histStart = dictInput.text; bar.dictHist(1); ev.accepted = true; return; }
-                    if (ev.key === Qt.Key_Down) { bar.dictHist(-1); ev.accepted = true; return; }
+                    if (ev.key === Qt.Key_S && (ev.modifiers & Qt.AltModifier)) { bar.dictFlip(); ev.accepted = true; return; }
                     if (ev.matches(StandardKey.Paste)) root.dictPasted = true;
-                    else if (ev.text && ev.text >= " " && !(ev.modifiers & Qt.ControlModifier)) { root.dictPasted = false; bar.histIdx = -1; }
+                    else if (ev.text && ev.text >= " " && !(ev.modifiers & Qt.ControlModifier)) root.dictPasted = false;
                     ev.accepted = false;   // клавишу пропускаем в поле
                 }
                 onCursorPositionChanged: { dictBlink.restart(); bar.blinkOn = true; }
-                Keys.onEscapePressed: bar.escMenus()
-                Keys.onTabPressed: root.dictCycleTarget()
-                Keys.onBacktabPressed: root.dictCycleSource()
-                Keys.onReturnPressed: bar.dictCopy()
-                Keys.onEnterPressed: bar.dictCopy()
+                Keys.onEscapePressed: ev => { if (!root.dictX.press(ev)) bar.escMenus(); }
+                Keys.onTabPressed: ev => root.dictX.press(ev)
+                Keys.onBacktabPressed: ev => root.dictX.press(ev)
+                Keys.onReturnPressed: ev => { if (!root.dictX.press(ev)) bar.dictCopy(); }
+                Keys.onEnterPressed: ev => { if (!root.dictX.press(ev)) bar.dictCopy(); }
             }
-            Timer { id: dictDebounce; interval: 300; onTriggered: root.dictLookup(dictInput.text) }   // пауза после набора
+            Timer { id: dictDebounce; interval: 300; onTriggered: root.dictLookup(root.dictX.resolve(dictInput.text)) }   // пауза после набора
             property bool blinkOn: true
             Timer { id: dictBlink; interval: 530; repeat: true; running: bar.dictOpen; onTriggered: bar.blinkOn = !bar.blinkOn }
             property var dictBack: []      // стек статей для Alt+←
-            property int histIdx: -1       // позиция в истории для ↑/↓
-            property var histList: []      // снимок истории на момент первого ↑
-            property string histStart: ""  // что было в поле до листания
             // статья простояла на экране 0.7 с — слово в историю (промежуточные буквы при наборе не попадут)
             Timer {
                 id: dictSettle
                 interval: 700
-                onTriggered: if (root.dictState === "ok" && root.dictQuery === dictInput.text.trim()) root.dictRemember(root.dictQuery)
+                onTriggered: if (root.dictState === "ok" && (root.dictQuery === dictInput.text.trim() || root.dictQuery === root.dictX.resolve(dictInput.text))) root.dictRemember(root.dictQuery)
             }
             function setDictText(t) {
                 dictInput.text = t;
@@ -2610,12 +2616,24 @@ Scope {
                 dictDebounce.stop();
                 root.dictLookup(t);
             }
+            // слово выбрано в списке: встаёт в поле целиком выделенным — печатаешь, и оно заменяется. Ходят стрелками — ищем, когда остановились
+            function pickDict(t) {
+                dictInput.text = t;
+                dictInput.selectAll();
+                dictDebounce.restart();
+            }
+            // поменять языки местами: перевод встаёт в поле и переводится обратно
+            function dictFlip() {
+                const w = root.dictState === "ok" && root.dictData ? Dp.main(root.dictData) : "";
+                if (w) { root.dictPasted = true; dictInput.text = w; dictInput.selectAll(); dictDebounce.stop(); }
+                root.dictSwap(w);
+            }
             // ссылка "w:<язык>:<слово>"
             function dictFollow(link) {
                 const L = String(link);
                 if (L.startsWith("sl:")) { root.dictSetSource(L.slice(3)); return; }
                 if (L.startsWith("tl:")) { root.dictSetTarget(L.slice(3)); return; }
-                if (L === "swap") { root.dictSwap(); return; }
+                if (L === "swap") { bar.dictFlip(); return; }
                 const m = L.match(/^w:([^:]*):(.*)$/);
                 if (!m) return;
                 const word = decodeURIComponent(m[2]);
@@ -2623,7 +2641,6 @@ Scope {
                 root.dictForceSl = m[1];
                 root.dictForceQ = word;
                 root.dictPasted = !m[1];
-                histIdx = -1;
                 setDictText(word);
             }
             function dictGoBack() {
@@ -2634,22 +2651,11 @@ Scope {
                 root.dictPasted = true;
                 setDictText(w);
             }
-            function dictHist(step) {
-                // текущее слово из списка выкидываем, иначе первое нажатие ↑ ничего не меняет
-                if (histIdx < 0 && step < 0) return;
-                const cur = histIdx < 0 ? dictInput.text.trim().toLowerCase() : "";
-                const h = root.dictHistory.filter(x => x.toLowerCase() !== cur);
-                if (histIdx < 0) histList = h;
-                if (!histList.length) return;
-                histIdx = Math.max(-1, Math.min(histList.length - 1, histIdx + step));
-                root.dictForceSl = "";
-                root.dictPasted = true;
-                setDictText(histIdx < 0 ? histStart : histList[histIdx]);
-            }
             function dictCopy() {
                 dictDebounce.stop();
-                root.dictRemember(dictInput.text);
-                if (dictInput.text.trim() !== root.dictQuery) { root.dictLookup(dictInput.text); return; }
+                const q = root.dictX.resolve(dictInput.text);
+                root.dictRemember(q);
+                if (q !== root.dictQuery) { root.dictLookup(q); return; }
                 const t = root.dictMain(root.dictData);
                 if (!t) return;
                 Quickshell.execDetached(["wl-copy", t]);
@@ -2688,7 +2694,6 @@ Scope {
                     return;
                 }
                 dictBack = [];
-                histIdx = -1;
                 // окно разворачивается, когда уже ясно, что в нём будет: иначе статья меняется прямо в развёртке
                 // (старая → выделенный текст → ответ) и рамка прыгает по высоте
                 root.dictHold = true;
@@ -2925,6 +2930,7 @@ Scope {
                         bar.menusChanged();
                     }
                     readonly property var host: bar
+                    readonly property var dictField: dictInput      // поле ввода словаря: окно его рисует
                     onVisibleChanged: bar.menusChanged()
                     onMenuKindChanged: bar.menusChanged()
                     onContentHChanged: bar.menusChanged()
@@ -2987,9 +2993,6 @@ Scope {
                             return (bar.menuStack.length ? clean(bar.menuStack[bar.menuStack.length - 1].text)
                                     : (bar.menuTray ? (bar.menuTray.title || bar.menuTray.id) : "")).toUpperCase();
                         case "player": return root.player ? (root.player.identity || "PLAYER").toUpperCase() : "PLAYER";
-                        case "dict": return "DICTIONARY  " + (root.dictPair
-                            || (root.dictSource === "auto" ? "AUTO" : root.dictLangLabel(root.dictSource).toUpperCase())
-                               + ">" + (root.dictTarget === "auto" ? "AUTO" : root.dictLangLabel(root.dictTarget).toUpperCase()));
                         }
                         return "";
                     }
@@ -3011,161 +3014,6 @@ Scope {
                             out.push({ kind: "entry", label: clean(e.text), mark: mark(e), sub: e.hasChildren,
                                        enabled: e.enabled, entry: e, act: () => e.triggered() });
                         }
-                        return out;
-                    }
-
-                    // словарь: высота растёт сразу, сжимается после паузы — при наборе статьи меняются на каждой букве,
-                    // и рамка скакала бы туда-сюда
-                    readonly property int dictPad: Math.round(lh * 0.5) + 5
-                    readonly property int dictWantH: {
-                        if (!isDict) return 0;
-                        const scrH = bar.screen ? bar.screen.height : 1080;
-                        return Math.min(scrH - bar.height - root.popupGap - 24 - lh, Math.max(4 * lh, dictLayer.implicitHeight + 2 * dictPad));
-                    }
-                    property int dictH: 0
-                    onDictWantHChanged: {
-                        if (dictWantH >= dictH || picP <= 0) { dictShrink.stop(); dictH = dictWantH; }
-                        else dictShrink.restart();
-                    }
-                    Timer { id: dictShrink; interval: 450; onTriggered: menuPopup.dictH = menuPopup.dictWantH }
-                    // словарная статья (укороченная): заголовок — само поле ввода, под ним транскрипция и языки,
-                    // вводный абзац с переводом, разделы по частям речи, «См. также». Noto Serif; подсказки — Terminus.
-                    // блок: { t (plain) | html (StyledText), plain, f: serif|mono, size, color, italic, caps, justify, sep, gap, indent, top }
-                    readonly property var posEn: ({ noun: ["n.", "noun"], verb: ["v.", "verb"],
-                        adjective: ["adj.", "adjective"], adverb: ["adv.", "adverb"], pronoun: ["pron.", "pronoun"],
-                        preposition: ["prep.", "preposition"], conjunction: ["conj.", "conjunction"], interjection: ["interj.", "interjection"],
-                        abbreviation: ["abbr.", "abbreviation"], phrase: ["phr.", "phrase"], particle: ["part.", "particle"],
-                        numeral: ["num.", "numeral"], prefix: ["pref.", "prefix"], suffix: ["suff.", "suffix"] })
-                    function posShort(p) { return (posEn[p] || [p])[0]; }
-                    function posLong(p) { return (posEn[p] || [p, p])[1]; }
-                    // жадный перенос слов по ширине (шрифт словаря, 32 px): [[слово, ...], ...]
-                    FontMetrics { id: dictFm; font.family: Settings.serif; font.pixelSize: 32 }
-                    function wrapWords(words, w) {
-                        const sep = dictFm.advanceWidth(" · ");
-                        const lines = [];
-                        let cur = [], cw = 0;
-                        for (const x of words) {
-                            const ww = dictFm.advanceWidth(x);
-                            if (cur.length && cw + sep + ww > w) { lines.push(cur); cur = []; cw = 0; }
-                            cw += (cur.length ? sep : 0) + ww;
-                            cur.push(x);
-                        }
-                        if (cur.length) lines.push(cur);
-                        return lines;
-                    }
-                    function hesc(t) { return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
-                    // в примере искомое слово — полужирным
-                    function markWord(ex, w) {
-                        const e = hesc(ex);
-                        if (!w) return e;
-                        const re = new RegExp("(" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "[A-Za-zА-Яа-яЁё'-]*)", "ig");
-                        return e.replace(re, "<b>$1</b>");   // \w в JS — только латиница, поэтому окончание ниже задано явно
-                    }
-                    // ответ устарел: печатаешь или ждёшь запрос — прошлая статья остаётся, но приглушается
-                    property string dictHover: ""   // ссылка под мышью — ярче (без подчёркивания)
-                    // слово-ссылка; RichText, чтобы убрать стандартное подчёркивание
-                    function lk(w, lang, color) {
-                        const href = "w:" + (lang || "") + ":" + encodeURIComponent(w);
-                        // слова-ссылки тусклее обычного текста; под мышью — белые
-                        const c = color, d = root.dimColor;   // оба — color (fgColor/dimColor)
-                        const mid = Qt.rgba((c.r + d.r) / 2, (c.g + d.g) / 2, (c.b + d.b) / 2, 1).toString();
-                        return "<a href=\"" + href + "\" style=\"color:" + (dictHover === href ? Theme.ink("#ffffff") : mid)
-                             + "; text-decoration:none\">" + hesc(w) + "</a>";
-                    }
-                    readonly property bool dictStale: root.dictState === "loading" || root.dictQuery !== dictInput.text.trim()
-                    readonly property var dictBlocks: {
-                        if (!isDict) return [];
-                        const out = [], dim = root.dimColor, fg = root.fgColor;
-                        const txt = dictInput.text, q = txt.trim();
-                        const hint = { t: "tab/shift+tab: language   alt+s: ↔ direction   alt+←: back   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true };
-                        // строки выбора языка: клик по коду; текущий — в [скобках]
-                        const langs = (kind, cur) => ["auto"].concat(root.dictLangList).map(c => {
-                            const lab = c === "auto" ? "auto" : root.dictLangLabel(c), on = c === cur;
-                            return "<a href=\"" + kind + ":" + c + "\" style=\"color:" + (on ? fg : dim) + "; text-decoration:none\">"
-                                 + (on ? "[" + lab + "]" : "&nbsp;" + lab + "&nbsp;") + "</a>";
-                        }).join("");
-                        const plainLangs = cur => ["auto"].concat(root.dictLangList).map(c => {
-                            const lab = c === "auto" ? "auto" : root.dictLangLabel(c);
-                            return c === cur ? "[" + lab + "]" : " " + lab + " ";
-                        }).join("");
-                        const langRows = [
-                            { html: "from&nbsp;&nbsp;" + langs("sl", root.dictSource) + "&nbsp;&nbsp;<a href=\"swap\" style=\"color:" + fg + "; text-decoration:none\">↔</a>",
-                              plain: "from  " + plainLangs(root.dictSource) + "  ↔", f: "mono", color: dim, top: 4, keep: true },
-                            { html: "to&nbsp;&nbsp;&nbsp;&nbsp;" + langs("tl", root.dictTarget), plain: "to    " + plainLangs(root.dictTarget), f: "mono", color: dim, gap: 4, keep: true }
-                        ];
-                        for (const r of langRows) out.push(r);
-                        // поле стёрто: прошлая статья ещё секунду видна приглушённой, сброс — по таймеру набора
-                        // первый запрос: ответа ещё нет — тоже она, приглушённая: окно не схлопывается в «...» и обратно
-                        const waiting = !!(q || root.dictQuery) && !root.dictData && root.dictState !== "error";
-                        if (!q && !root.dictQuery || waiting && root.dictHistory.length) {
-                            out.push({ sep: true });
-                            const h = root.dictHistory.slice(0, 12);
-                            if (h.length) {
-                                out.push({ t: "Recent", caps: true, size: 12, color: dim, top: 2, gap: 2 });
-                                // строки разбиты заранее по ширине окна: при проявлении шум уже другой ширины
-                                // и при обычном переносе слова перескакивали бы со строки на строку
-                                const sepH = "<font color='" + dim + "'>&nbsp;· </font>";
-                                out.push({ html: wrapWords(h, dictLayer.width - 6).map(l => l.map(w => lk(w, "", fg)).join(sepH)).join("<br>"),
-                                           plain: h.join(" · "), size: 16, color: fg, gap: 6, nowrap: true });
-                                out.push({ sep: true });
-                            }
-                            out.push({ t: "tab/shift+tab: language   alt+s: ↔ direction   ↑↓: history   enter: copy   esc: close", f: "mono", color: dim, top: 6, keep: true });
-                            return out;
-                        }
-                        const d = root.dictData;
-                                                if (root.dictState === "error") { out.push({ sep: true }); out.push({ t: "no connection", f: "mono", color: root.warnColor }); return out; }
-                        if (!d) { out.push({ sep: true }); out.push({ t: "...", f: "mono", color: dim }); return out; }
-                        const aq = d.asked || root.dictQuery;   // слово, на которое пришёл ответ
-
-                        // подзаголовок: транскрипция · языки
-                        const tr = (d[0] || []).find(x => x[3]);
-                        const src = String(d[2] || "?").toUpperCase(), dst = root.dictPair.split(">")[1] || "";
-                        const sub = (tr && tr[3] && src !== "RU" ? "[" + tr[3] + "]   ·   " : "") + src + " → " + dst + "   ·   " + (d.via || "google");
-                        out.push({ t: sub, size: 14, color: dim, italic: true, gap: 6 });
-                        out.push({ sep: true });
-
-                        // вводный абзац: перевод крупно, затем варианты с пометами частей речи
-                        const main = root.dictMain(d);
-                        if (main.trim().toLowerCase() !== aq.toLowerCase())
-                            out.push({ html: "<b>" + hesc(main) + "</b>", plain: main, size: 24, color: Theme.ink("#ffffff"), top: -3, gap: 7 });   // 64 px сидит низко в строке 46 — поднимаем, высота блока та же
-                        // фразы: Google часто ставит первым дословный вариант ("stretch the wire"),
-                        // а нормальный ("pull the wire") — в альтернативах; показываем их строкой "или:"
-                        if (/\s/.test(aq.trim()) && d[5] && d[5].length === 1 && d[5][0] && d[5][0][2]) {
-                            const seen = main.trim().toLowerCase();
-                            const alts = d[5][0][2].map(x => String(x[0] || "").trim())
-                                .filter((w, i, a) => w && w.toLowerCase() !== seen && a.findIndex(v => v.toLowerCase() === w.toLowerCase()) === i).slice(0, 4);
-                            if (alts.length)
-                                out.push({ html: "<i>or:</i>&nbsp;" + alts.map(hesc).join(", "), plain: "or: " + alts.join(", "), size: 16, color: Theme.ink("#ffffff"), gap: 6 });
-                        }
-                        const pr = root.dictPair.toLowerCase().split(">");
-                        const srcL = pr[0] || "", dstL = pr[1] || "";
-                        if (d[1] && d[1].length) {
-                            const parts = d[1].slice(0, 3).map(g => "<i>" + posShort(g[0]) + "</i>&nbsp;" + g[1].slice(0, 5).map(w => lk(w, dstL, fg)).join(", "));
-                            const plain = d[1].slice(0, 3).map(g => posShort(g[0]) + " " + g[1].slice(0, 5).join(", ")).join("; ");
-                            out.push({ html: parts.join("; ") + ".", plain: plain, size: 16, color: fg, gap: 8 });
-                        }
-
-                        // разделы: часть речи разрядкой, толкования абзацами, пример курсивом в конце абзаца
-                        if (d[12] && d[12].length) {
-                            for (const g of d[12].slice(0, 2)) {
-                                out.push({ t: posLong(g[0]), caps: true, size: 12, color: dim, top: 4, gap: 2 });
-                                g[1].slice(0, 2).forEach((df, i) => {
-                                    const end = t => /[.!?…]$/.test(t.trim()) ? "" : ".";
-                                    let h = hesc(df[0]) + end(df[0]);
-                                    let pl = df[0];
-                                    if (df[2]) { h += " <font color='" + dim + "'><i>" + markWord(df[2], aq) + end(df[2]) + "</i></font>"; pl += " " + df[2]; }
-                                    out.push({ html: h, plain: pl, num: (i + 1) + ".", size: 15, color: fg, gap: 4 });
-                                });
-                            }
-                        }
-                        // см. также
-                        if (d[11] && d[11].length && d[11][0][1] && d[11][0][1][0]) {
-                            const sw = d[11][0][1][0][0].slice(0, 6);
-                            out.push({ html: "<i>See also:</i> " + sw.map(w => lk(w, srcL, dim)).join(", "),
-                                       plain: "See also: " + sw.join(", "), size: 14, color: dim, top: 2, gap: 2 });
-                        }
-                        out.push({ sep: true });
-                        out.push(root.dictNote ? { t: root.dictNote, f: "mono", color: dim, keep: true } : hint);
                         return out;
                     }
 
@@ -3295,150 +3143,6 @@ Scope {
                         btnX: menuPopup.menuX - menuPopup.boxX
                         btnW: bar.picBtnW(menuPopup.menuKind)
                         live: menuPopup.visible && !menuPopup.closing
-                        // словарь: статья лежит прямо здесь, а не в Pic*.qml — она связана с полем ввода бара
-                        extW: dictLayer.width + 2 * dictLayer.x
-                        extH: menuPopup.dictH
-                        Column {
-                            id: dictLayer
-                            visible: menuPopup.isDict
-                            x: Math.round(1.5 * menuPopup.cw + 4)
-                            y: menuPopup.dictPad
-                            width: Math.round(92 * menuPopup.cw - 8)
-                            spacing: 0
-                            readonly property string serif: Settings.serif
-                            // пиксельный шрифт чёткий только на кратных 32 px
-                            function px(sz) { return sz >= 20 ? 64 : 32; }   // переведённое слово (заголовок) — 64, остальное 32
-                            // подписи (размер до 14: «СУЩЕСТВИТЕЛЬНОЕ», «RU → EN», «Недавние») — Terminus, как интерфейс
-                            function small(b) { return b.f !== "mono" && (b.size || 15) <= 14; }
-                            // жирного начертания у шрифта нет (синтетический размазывается) — выделение ярким цветом
-                            function unbold(h) {
-                                // курсив (примеры, пометки) — ещё и приглушённым цветом
-                                return h.replace(/<(b|strong)(\s[^>]*)?>/gi, "<font color='" + Theme.ink("#ffffff") + "'>").replace(/<\/(b|strong)>/gi, "</font>")
-                                        .replace(/<(i|em)(\s[^>]*)?>/gi, "<i><font color='" + Theme.ink("#8c8c8c") + "'>").replace(/<\/(i|em)>/gi, "</font></i>");
-                            }
-
-                            // поле ввода
-                            Item {
-                                width: parent.width
-                                height: dictFullW.implicitHeight + 4
-                                Text {
-                                    id: dictPrompt
-                                    text: ">"
-                                    color: root.dimColor
-                                    font.family: root.fontName
-                                    font.bold: true
-                                    font.pixelSize: 24
-                                    renderType: Text.NativeRendering
-                                    anchors.verticalCenter: parent.verticalCenter
-                                }
-                                // вводимое слово — Terminus. Длинный текст уменьшается ступеньками по размерам,
-                                // где у Terminus есть растровые глифы (иначе мылится), не меньше 14 px;
-                                // если не влезает и так — обрезается начало, конец с курсором виден
-                                Text { id: dictFullW; visible: false; font.family: root.fontName; font.bold: true; font.pixelSize: 24; text: dictInput.text }
-                                Text {
-                                    id: dictField
-                                    x: dictPrompt.implicitWidth + 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: parent.width - x
-                                    text: dictInput.text
-                                    color: Theme.ink("#ffffff")
-                                    font.family: root.fontName
-                                    font.bold: true
-                                    renderType: Text.NativeRendering
-                                    readonly property real fit: 24 * (width - 6) / Math.max(1, dictFullW.implicitWidth)
-                                    font.pixelSize: [24, 22, 20, 18, 16, 14].find(sz => sz <= fit) ?? 14
-                                    elide: Text.ElideLeft
-                                    // выделение
-                                    Rectangle {
-                                        z: -1
-                                        readonly property bool on: dictInput.selectionEnd > dictInput.selectionStart
-                                        visible: width > 0.5
-                                        x: dictMeasureA.implicitWidth
-                                        width: on ? dictMeasureB.implicitWidth - dictMeasureA.implicitWidth : 0
-                                        // выделение растягивается/сжимается плавно
-                                        Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-                                        Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                                        height: parent.height
-                                        color: "#55ffffff"
-                                    }
-                                    // курсор
-                                    Rectangle {
-                                        visible: bar.blinkOn && dictInput.selectionEnd === dictInput.selectionStart
-                                        x: dictMeasureC.implicitWidth + 1
-                                        Behavior on x { NumberAnimation { duration: 70; easing.type: Easing.OutCubic } }   // курсор доезжает, а не прыгает
-                                        y: 3
-                                        width: 2
-                                        height: parent.height - 6
-                                        color: root.fgColor
-                                    }
-                                    Text { id: dictMeasureA; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.selectionStart) }
-                                    Text { id: dictMeasureB; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.selectionEnd) }
-                                    Text { id: dictMeasureC; visible: false; font: dictField.font; text: dictInput.text.slice(0, dictInput.cursorPosition) }
-                                }
-                            }
-
-                            Repeater {
-                                model: menuPopup.isDict ? menuPopup.dictBlocks.length : 0
-                                Item {
-                                    id: blk
-                                    required property int index
-                                    readonly property var b: menuPopup.dictBlocks[index] || {}
-                                    width: dictLayer.width
-                                    height: b.sep ? 15 : (b.top || 0) + blkText.implicitHeight + (b.gap || 0)
-                                    property real staleK: menuPopup.dictStale && !b.keep && !b.sep ? 0.4 : 1
-                                    Behavior on staleK { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
-                                    opacity: staleK
-                                    Rectangle {   // разделитель
-                                        visible: !!blk.b.sep
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: parent.width; height: 2; color: root.fgColor; opacity: 0.28
-                                    }
-                                    Text {   // номер толкования — своя колонка, перенос строк встаёт под текст
-                                        visible: !!blk.b.num
-                                        y: blk.b.top || 0
-                                        width: 28
-                                        text: blk.b.num || ""
-                                        color: blkText.color
-                                        font.family: dictLayer.serif
-                                        font.pixelSize: dictLayer.px(blk.b.size || 15)
-                                        font.hintingPreference: Font.PreferFullHinting
-                                        renderType: Text.NativeRendering
-                                        lineHeightMode: Text.FixedHeight
-                                        lineHeight: font.pixelSize === 64 ? 46 : 24
-                                    }
-                                    Text {
-                                        id: blkText
-                                        visible: !blk.b.sep
-                                        x: Math.round((blk.b.indent || 0) + (blk.b.num ? 28 : 0))
-                                        y: blk.b.top || 0
-                                        width: parent.width - x
-                                        wrapMode: blk.b.nowrap ? Text.NoWrap : Text.Wrap
-                                        readonly property bool mono: blk.b.f === "mono"
-                                        readonly property bool small: dictLayer.small(blk.b)
-                                        readonly property bool asHtml: !!blk.b.html || !mono && !small
-                                        textFormat: asHtml ? Text.RichText : Text.PlainText
-                                        onLinkActivated: link => bar.dictFollow(link)
-                                        onLinkHovered: link => menuPopup.dictHover = link
-                                        HoverHandler { cursorShape: blkText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                        horizontalAlignment: blk.b.justify ? Text.AlignJustify : Text.AlignLeft
-                                        font.capitalization: blk.b.caps ? Font.AllUppercase : Font.MixedCase
-                                        text: blk.b.sep ? "" : asHtml ? Px.wrap(dictLayer.unbold(blk.b.html || Px.esc(blk.b.t || "")), root.fontName, 16) : (blk.b.t || "")
-                                        color: Qt.colorEqual(blk.b.color || "#000000", Theme.ink("#ffffff")) || mono || small ? (blk.b.color || root.fgColor) : (blk.b.color && blk.b.color !== root.fgColor ? blk.b.color : Theme.ink("#c4c4c4"))
-                                        font.family: mono || small ? root.fontName : dictLayer.serif
-                                        font.pixelSize: mono ? root.menuFontSize : small ? ((blk.b.size || 15) <= 12 ? 12 : 14) : dictLayer.px(blk.b.size || 15)
-                                        font.italic: !!blk.b.italic && !small
-                                        // заголовок слова — с разрядкой
-                                        font.letterSpacing: blk.b.caps ? 1.5 : 0
-                                        font.bold: mono
-                                        font.hintingPreference: Font.PreferFullHinting   // и пиксельному Times тоже: без хинтинга мылится
-                                        renderType: Text.NativeRendering   // нативно чётко и Terminus, и пиксельный Times
-                                        // строки — на целых пикселях, иначе пиксельный шрифт мылится (21 px × 1.12 = 23.52)
-                                        lineHeightMode: mono || small ? Text.ProportionalHeight : Text.FixedHeight
-                                        lineHeight: mono || small ? 1 : (font.pixelSize === 64 ? 46 : 24)
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
             }

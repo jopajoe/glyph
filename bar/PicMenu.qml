@@ -16,13 +16,8 @@ Item {
     property real btnX: 0                // кнопка в баре: левый край и ширина, от левого края рамы
     property real btnW: 60
     property bool live: false            // окно открыто и не закрывается — картинки двигаются
-    // содержимое, которое лежит не в файле, а прямо в ModBar.qml (словарь): размеры даёт он
-    default property alias ext: extBox.data
-    readonly property bool isExt: cur === "dict"
-    property real extW: 340
-    property real extH: 300
-    readonly property real fullW: isExt ? extW : load.item ? load.item.implicitWidth : 340
-    readonly property real fullH: isExt ? extH : load.item ? load.item.implicitHeight : 300
+    readonly property real fullW: load.item ? load.item.implicitWidth : 340
+    readonly property real fullH: load.item ? load.item.implicitHeight : 300
     readonly property var content: load.item
     width: fullW
     height: head + boxH
@@ -32,7 +27,7 @@ Item {
     // вид -> [имя на рамке, файл]; у трея и плеера имя — от программы
     readonly property var kinds: ({ audio: ["AUDIO", "PicSound"], weather: ["WEATHER", "PicWeather"], calendar: ["CALENDAR", "PicCalendar"], power: ["SYSTEM", "PicSystem"],
         player: ["", "PicPlayer"], cpu: ["CPU", "PicCpu"], gpu: ["GPU", "PicGpu"], ram: ["MEMORY", "PicRam"], pomo: ["POMODORO", "PicPomo"], screen: ["SCREEN TIME", "PicScreen"],
-        privacy: ["PRIVACY", "PicPrivacy"], theme: ["THEME", "PicTheme"], net: ["NETWORK", "PicNet"], bluetooth: ["BLUETOOTH", "PicBt"], tray: ["", "PicTray"], dict: ["", ""], lyrics: ["", "PicLyrics"] })
+        privacy: ["PRIVACY", "PicPrivacy"], theme: ["THEME", "PicTheme"], net: ["NETWORK", "PicNet"], bluetooth: ["BLUETOOTH", "PicBt"], tray: ["", "PicTray"], dict: ["DICTIONARY", "PicDict"], lyrics: ["", "PicLyrics"] })
     property string own: ""
     readonly property string ownNow: menu && menu.menuKind === cur ? String(menu.title || "") : ""
     onOwnNowChanged: if (ownNow) own = ownNow
@@ -46,7 +41,7 @@ Item {
     readonly property string title: (kinds[cur] || [""])[0] || own || cur.toUpperCase()
 
     property real boxH: fullH
-    Behavior on boxH { enabled: pm.live && (pm.p >= 1 || pm.isExt && pm.p > 0); NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
+    Behavior on boxH { enabled: pm.live && (pm.p >= 1 || pm.cur === "dict" && pm.p > 0); NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
     readonly property real g: 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 3)
     readonly property real sx: Math.round(Math.max(0, btnX) * (1 - g))
     readonly property real sw: Math.round(Math.min(btnW, fullW) + (fullW - Math.min(btnW, fullW)) * g)
@@ -88,7 +83,6 @@ Item {
                 item.kind = pm.cur;
                 item.nameBox = Qt.binding(() => Qt.vector4d(name.x - 3, 0, name.width + 6, name.height - pm.head)); }
         }
-        Item { id: extBox; anchors.fill: parent }
         layer.enabled: pm.p < 1 || pm.swap < 1 || pm.rr > 0.5
         layer.effect: ShaderEffect {
             readonly property real p: Math.min(Math.max(0, pm.p * 1.25 - 0.2), pm.swap) >= 1 ? 1 : Math.min(Math.max(0, pm.p * 1.25 - 0.2), pm.swap)
