@@ -1,4 +1,4 @@
-// Плеер в окне бара: обложка точками (cover.frag), дышит вместе с басом; нет обложки — закат над морем (seascene.frag).
+// Плеер в окне бара: обложка точками (albumart.frag) целиком, по своим пропорциям, низ растворяется; дышит вместе с басом; нет обложки — закат над морем (seascene.frag).
 // Под ней название, перемотка, кнопки и строка песни, которая звучит сейчас.
 import QtQuick
 import "../common"
@@ -7,8 +7,17 @@ PicBase {
     id: pw
     readonly property var p: root ? root.player : null
     readonly property bool has: !!p && !!root.hasTrack
-    readonly property int heroH: 2 * k(has ? 120 : 84)
-    implicitHeight: body.y + body.height
+    // высота картинки: вся обложка на ширину окна. Выше квадрата не растём — у вертикальных видна середина
+    property int artH: 0
+    readonly property int heroH: !has ? 2 * k(84) : artH > 0 ? artH : 2 * k(120)
+    function measure() {
+        if (img.status === Image.Ready && img.sourceSize.width > 0) artH = 2 * Math.round(Math.max(k(150), Math.min(width, width * img.implicitHeight / Math.max(1, img.implicitWidth))) / 2);
+        else if (img.status === Image.Null || img.status === Image.Error) artH = 0;
+    }
+    // всё под картинкой съезжает плавно; сама картинка сразу нужной высоты, иначе её сплющило бы на ходу
+    property real bodyY: heroH
+    Behavior on bodyY { enabled: pw.live; NumberAnimation { duration: Fx.resizeMs; easing.type: Fx.resizeEasing } }
+    implicitHeight: heroH + k(4) + body.height
     // позиция в MPRIS сама не тикает
     property real pos: 0
     readonly property real len: root && has ? root.playerLen : 0
@@ -34,26 +43,32 @@ PicBase {
         ScriptAction { script: pw.shown = pw.art }
         NumberAnimation { target: pw; property: "fade"; to: 1; duration: Fx.ms(360) }
     }
+    // картинка в слое: шейдер берёт уже обрезанный кадр, а не весь файл — иначе вертикальную обложку сплющило бы
+    Item {
+        id: artBox
+        visible: false
+        width: pw.width; height: pw.heroH; clip: true
+        layer.enabled: true; layer.smooth: true; layer.mipmap: true
     Image {
         id: img
-        visible: false
-        width: pw.width; height: pw.heroH
+        anchors.fill: parent
         source: pw.shown; asynchronous: true; cache: true
         fillMode: Image.PreserveAspectCrop; sourceSize.width: 2 * pw.width
-        layer.enabled: status === Image.Ready; layer.smooth: true; layer.mipmap: true
+        onStatusChanged: pw.measure()
+    }
     }
     readonly property bool pic: img.status === Image.Ready
     property real light: playing || !has ? 1 : 0.62         // пауза — тусклее
     Behavior on light { NumberAnimation { duration: Fx.ms(300) } }
     PicScene {
         w: pw; height: pw.heroH; visible: pw.pic; run: false
-        property var src: img
+        property var src: artBox
         property real pulse: pw.bass
         gain: pw.fade * pw.light * okT
         property real okT: pw.pic ? 1 : 0
         Behavior on okT { NumberAnimation { duration: Fx.ms(360) } }
         hole0: pw.nameBox
-        fragmentShader: Qt.resolvedUrl("cover.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("albumart.frag.qsb")
     }
     PicScene {
         w: pw; height: pw.heroH; visible: !pw.pic && img.status !== Image.Loading
@@ -67,7 +82,7 @@ PicBase {
 
     Column {
         id: body
-        y: pw.heroH + pw.k(4)
+        y: Math.round(pw.bodyY) + pw.k(4)
         width: pw.width
         // ---- название ----
         Item {
@@ -100,10 +115,41 @@ PicBase {
             property bool dragging: ma.pressed
             property real hoverV: ma.containsMouse || ma.pressed ? Math.max(0, Math.min(1, ma.mouseX / width)) : -1
             readonly property real v: ma.pressed ? hoverV : Math.max(0, Math.min(1, pw.pos / Math.max(1, pw.len)))
-            Rectangle { y: pw.k(8); width: parent.width; height: 2; color: pw.fg; opacity: 0.28 }
-            Rectangle { y: pw.k(8); width: Math.round(parent.width * seek.v); height: 2; color: pw.fg }
-            Rectangle { x: Math.round((parent.width - 8) * seek.v); y: pw.k(8) - 3; width: 8; height: 8; color: pw.fg }
-            Rectangle { visible: seek.hoverV >= 0 && !ma.pressed; x: Math.round((parent.width - 2) * seek.hoverV); y: pw.k(8) - 5; width: 2; height: 12; color: pw.fg; opacity: 0.6 }
+            // бегунок: мышь на полоске — подрос, на нём самом — повернулся ромбом, нажал — пустой ромб и волна от него
+            property bool over: ma.containsMouse || ma.pressed
+            property bool held: ma.pressed
+            property bool near: held || ma.containsMouse && Math.abs(ma.mouseX - knob.cx) < pw.k(12)
+            onHeldChanged: if (held) ripple.restart()
+            property real sv: v                             // догоняет настоящее место: щелчок по полоске — скользит туда
+            Behavior on sv { enabled: pw.live; NumberAnimation { duration: seek.held ? Fx.ms(60) : Fx.ms(180); easing.type: Easing.OutCubic } }
+            property real thick: over ? 4 : 2
+            Behavior on thick { NumberAnimation { duration: Fx.ms(140); easing.type: Easing.OutCubic } }
+            readonly property int mid: pw.k(8) + 1
+            Rectangle { y: seek.mid - height / 2; width: parent.width; height: seek.thick; color: pw.fg; opacity: 0.28 }
+            Rectangle { y: seek.mid - height / 2; width: Math.round(parent.width * seek.sv); height: seek.thick; color: pw.fg }
+            Item {
+                id: knob
+                readonly property real cx: 4 + (seek.width - 8) * seek.sv
+                property real s: seek.held ? 15 : seek.near ? 13 : seek.over ? 11 : 8
+                property real turn: seek.near ? 45 : 0
+                Behavior on s { NumberAnimation { duration: Fx.ms(240); easing.type: Easing.OutBack; easing.overshoot: 2.6 } }
+                Behavior on turn { NumberAnimation { duration: Fx.ms(240); easing.type: Easing.OutBack } }
+                readonly property real r: s * (0.5 + 0.207 * Math.min(1, turn / 45)) + 1      // у краёв окна не вылезает за рамку
+                x: Math.round(Math.max(r, Math.min(seek.width - r, cx))); y: seek.mid
+                Rectangle {
+                    id: wave
+                    property real t: 1
+                    visible: t < 1
+                    width: 12 + 26 * t; height: width; x: -width / 2; y: -width / 2; rotation: 45; antialiasing: true
+                    color: "transparent"; border.width: 2; border.color: pw.fg; opacity: 1 - t
+                    NumberAnimation { id: ripple; target: wave; property: "t"; from: 0; to: 1; duration: Fx.ms(420); easing.type: Easing.OutCubic }
+                }
+                Rectangle {
+                    width: knob.s; height: width; x: -width / 2; y: -width / 2; rotation: knob.turn; antialiasing: knob.turn > 0
+                    color: seek.held ? pw.paper : pw.fg; border.width: seek.held ? 3 : 0; border.color: pw.fg
+                }
+            }
+            Rectangle { visible: seek.hoverV >= 0 && !seek.near; x: Math.round((parent.width - 2) * seek.hoverV); y: pw.k(8) - 5; width: 2; height: 12; color: pw.fg; opacity: 0.6 }
             MouseArea {
                 id: ma
                 anchors.fill: parent; hoverEnabled: true; enabled: !!pw.p && pw.p.canSeek; cursorShape: Qt.PointingHandCursor

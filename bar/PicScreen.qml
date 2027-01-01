@@ -1,11 +1,13 @@
-// Экранное время в окне бара: 20 недель клетками, плотность точек — сколько часов. Наводишь на день — его сумма и приложения,
-// щелчок закрепляет; внизу можно переключить на последние 7 дней
+// Экранное время в окне бара: пять недель календарём, клетка закрашена настолько, сколько часов было в этот день.
+// Наводишь на день — его сумма и приложения, щелчок закрепляет, колесо листает недели; внизу — последние 7 дней
 import QtQuick
 import "../common"
 
 PicBase {
     id: pw
-    readonly property int weeks: 20
+    readonly property int weeks: 26                     // сколько храним на экране всего
+    readonly property int rows: 5                       // видно сразу
+    property int back: 0                                // на сколько недель пролистали назад
     readonly property var st: { if (!root) return {}; root.stRev; return root.st; }        // stRev: данные меняются на месте
     readonly property date now: new Date()
     readonly property int dow: (now.getDay() + 6) % 7
@@ -27,7 +29,7 @@ PicBase {
     readonly property var apps: Object.keys(cur.a).map(x => [x, cur.a[x]]).sort((x, y) => y[1] - x[1]).slice(0, 6)
     readonly property real avg: { if (!root) return 0; root.stRev; let t = 0, n = 0; for (let i = 0; i <= todayI; i++) { const v = rec(i).t; if (v > 0) { t += v; n++; } } return n ? t / n : 0; }
     implicitHeight: body.y + body.height
-    onLiveChanged: if (!live) { over = -1; pin = -1; }
+    onLiveChanged: if (!live) { over = -1; pin = -1; back = 0; }
     component Mono: PicText { font.family: pw.mono; font.pixelSize: pw.fs; color: pw.fg }
 
     RollText { id: big; x: pw.m - 2; cap: pw.k(22); text: pw.root ? pw.root.stFmt(pw.cur.t) : ""; font.family: pw.serif; font.pixelSize: pw.px(4); color: pw.fg }
@@ -37,57 +39,62 @@ PicBase {
         font.family: pw.serif; font.pixelSize: pw.px(1); color: pw.fg
     }
     Mono { x: pw.width - pw.m - implicitWidth; cap: pw.k(80); text: pw.root ? "average " + pw.root.stFmt(pw.avg) : ""; font.pixelSize: pw.fsS; opacity: 0.6 }
+    Mono { x: pw.width - pw.m - implicitWidth; cap: pw.k(22); text: pw.root ? "full cell " + Math.round(pw.full / 3600) + "h" : ""; font.pixelSize: pw.fsS; opacity: 0.6 }
 
-    // ---- карта ----
-    readonly property int cs: Math.floor((width - 2 * m + 3) / weeks)       // шаг клетки
-    readonly property int cb: Math.floor((cs - 3) / 2) * 2                  // сама клетка, кратно точке
-    readonly property int mx: Math.round((width - weeks * cs + cs - cb) / 2)
-    readonly property int my: k(118)
-    Repeater {       // месяцы
-        model: pw.weeks
+    // ---- календарь: клетка закрашена слева направо — сколько часов из самого долгого дня (но не меньше 8) ----
+    readonly property int gx: k(14)
+    readonly property real cw: (width - 2 * gx) / 7
+    readonly property int ch: k(25)
+    readonly property int gy: k(122)
+    readonly property int first: (weeks - rows - back) * 7                  // верхняя левая клетка
+    readonly property real full: { let v = 28800; if (root) root.stRev; for (let i = 0; i < 7 * rows; i++) v = Math.max(v, rec(first + i).t); return v; }
+    Repeater {
+        model: 7
         Mono {
             required property int index
-            readonly property date d: pw.dateAt(index * 7)
-            visible: index > 0 && index < pw.weeks - 1 && d.getDate() <= 7
-            x: pw.mx + index * pw.cs; y: pw.my - implicitHeight - pw.k(2)
-            text: pw.root ? pw.root.en.toString(d, "MMM") : ""; font.pixelSize: pw.fsS; opacity: 0.5
+            x: Math.round(pw.gx + (index + 0.5) * pw.cw - implicitWidth / 2); y: pw.gy - implicitHeight - pw.k(3)
+            text: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"][index]; font.pixelSize: pw.fsS; opacity: 0.5
         }
     }
-    Canvas {
-        id: map
-        x: pw.mx; y: pw.my; width: pw.weeks * pw.cs; height: 7 * pw.cs
-        readonly property int rev: pw.root ? pw.root.stRev : 0
-        readonly property color fg: pw.fg
-        onRevChanged: requestPaint()
-        onFgChanged: requestPaint()
-        Component.onCompleted: requestPaint()
-        onPaint: {
-            const c = getContext("2d"); c.reset(); c.fillStyle = fg;
-            const b2 = (x, y) => 2 * Math.abs(x - y) + y, n = pw.cb / 2;
-            for (let i = 0; i <= pw.todayI; i++) {
-                const X = Math.floor(i / 7) * pw.cs, Y = i % 7 * pw.cs, t = pw.rec(i).t;
-                if (t <= 0) { c.globalAlpha = 0.28; c.fillRect(X + n - 1, Y + n - 1, 2, 2); c.globalAlpha = 1; continue; }
-                const g = 0.16 + 0.84 * Math.min(1, t / 28800);          // 8 часов — сплошная
-                for (let y = 0; y < n; y++) for (let x = 0; x < n; x++)
-                    if (g > (16 * b2(x & 1, y & 1) + 4 * b2((x >> 1) & 1, (y >> 1) & 1) + b2((x >> 2) & 1, (y >> 2) & 1) + 0.5) / 64) c.fillRect(X + x * 2, Y + y * 2, 2, 2);
+    Repeater {
+        model: 7 * pw.rows
+        Item {
+            id: cell
+            required property int index
+            readonly property int i: pw.first + index
+            readonly property real t: pw.rec(i).t
+            readonly property real v: Math.min(1, t / pw.full)
+            readonly property bool future: i > pw.todayI
+            readonly property string day: { const d = pw.dateAt(i); return d.getDate() === 1 && pw.root ? pw.root.en.toString(d, "MMM") : String(d.getDate()); }
+            x: Math.round(pw.gx + index % 7 * pw.cw) + 1; y: pw.gy + Math.floor(index / 7) * pw.ch + 1
+            width: Math.round(pw.cw) - 3; height: pw.ch - 3
+            Rectangle { anchors.fill: parent; color: pw.fg; opacity: cell.future ? 0 : 0.10 }
+            Mono { id: dn; x: Math.round((parent.width - implicitWidth) / 2); y: Math.round((parent.height - implicitHeight) / 2); text: cell.day; opacity: cell.future ? 0.25 : cell.t > 0 ? 1 : 0.45 }
+            Item {      // закрашенная часть: число на ней — негативом
+                width: Math.round(parent.width * cell.v); height: parent.height; clip: true
+                Behavior on width { NumberAnimation { duration: Fx.ms(260); easing.type: Easing.OutCubic } }
+                Rectangle { anchors.fill: parent; color: pw.fg }
+                Mono { x: dn.x; y: dn.y; text: cell.day; color: pw.paper }
+            }
+            Rectangle {
+                anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.width: 2; border.color: pw.fg
+                visible: cell.i === pw.sel && (!pw.week || pw.over >= 0) || pw.week && pw.over < 0 && cell.i <= pw.todayI && cell.i > pw.todayI - 7
             }
         }
     }
-    Rectangle {
-        x: pw.mx + Math.floor(pw.sel / 7) * pw.cs - 3; y: pw.my + pw.sel % 7 * pw.cs - 3; width: pw.cb + 6; height: width
-        visible: !pw.week || pw.over >= 0
-        color: "transparent"; border.width: 2; border.color: pw.fg
-    }
     MouseArea {
-        anchors.fill: map; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-        function at(e) { const i = Math.floor(Math.max(0, Math.min(map.width - 1, e.x)) / pw.cs) * 7 + Math.floor(Math.max(0, Math.min(map.height - 1, e.y)) / pw.cs); return i <= pw.todayI ? i : -1; }
+        id: map
+        x: pw.gx; y: pw.gy; width: pw.width - 2 * x; height: pw.rows * pw.ch
+        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+        function at(e) { const i = pw.first + Math.max(0, Math.min(pw.rows - 1, Math.floor(e.y / pw.ch))) * 7 + Math.max(0, Math.min(6, Math.floor(e.x / pw.cw))); return i <= pw.todayI ? i : -1; }
         onPositionChanged: e => pw.over = at(e)
         onExited: pw.over = -1
         onClicked: e => { const i = at(e); pw.week = false; pw.pin = i === pw.pin || i === pw.todayI ? -1 : i; }
+        onWheel: e => { pw.back = Math.max(0, Math.min(pw.weeks - pw.rows, pw.back + (e.angleDelta.y > 0 ? 1 : -1))); pw.over = at(e); }      // колесо — раньше / позже
     }
     Column {
         id: body
-        y: pw.my + map.height + pw.k(10); width: pw.width
+        y: pw.gy + map.height + pw.k(10); width: pw.width
         Rectangle { width: parent.width; height: 2; color: pw.fg; opacity: 0.28 }
         Row {
             PicRow { w: pw; width: Math.round(pw.width / 2); text: "day"; solid: !pw.week; onClicked: pw.week = false }
@@ -101,7 +108,7 @@ PicBase {
                 required property int index
                 readonly property var q: pw.apps[index] || null
                 w: pw; plain: true; height: pw.k(24)
-                text: q ? q[0] : index === 0 ? "nothing yet" : ""; dim: !q; side: q ? pw.root.stFmt(q[1]) : ""; bar: q ? q[1] / Math.max(1, pw.apps[0][1]) : -1
+                text: q ? q[0] : index === 0 ? (pw.sel === pw.todayI ? "nothing yet" : "no data") : ""; dim: !q; side: q ? pw.root.stFmt(q[1]) : ""; bar: q ? q[1] / Math.max(1, pw.apps[0][1]) : -1
             }
         }
         Item { width: 1; height: pw.k(6) }

@@ -1,6 +1,6 @@
 #version 440
 // Обложка трека в окне плеера (bar/PicPlayer.qml): яркость растянута до полного размаха, край подчёркнут
-// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o cover.frag.qsb cover.frag
+// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o albumart.frag.qsb albumart.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -42,7 +42,7 @@ void main() {
     k = pow(k, clamp(log(0.42) / log(m), 0.55, 1.8));            // средняя яркость — к 0.42: и тёмные, и светлые обложки читаются
     k += (v - lum(uv, 2.5)) / r * 0.9;
     if (neg > 0.5) k = 1.0 - k;
-    g = clamp(k * (0.94 + 0.16 * pulse), 0.0, 1.0) * smoothstep(0.0, 22.0, h - y);
+    g = clamp(k * (0.94 + 0.16 * pulse), 0.0, 1.0) * smoothstep(0.0, min(h * 0.42, 52.0), h - y);      // низ растворяется в фоне окна
     if (g < 0.03) g = 0.0;
     if (inside(px, hole0)) g = 0.0;
     fragColor = vec4(ink.rgb, 1.0) * step(bayer8(c), g * gain) * step(0.004, g) * qt_Opacity;

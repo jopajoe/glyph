@@ -1,8 +1,8 @@
 #version 440
 // Небо в окне погоды (bar/PicWeather.qml): 1-битная картинка точками 2x2, порядок точек — матрица Байера 8x8.
-// Солнце или луна в настоящей фазе, объёмная туча (шары, свет сверху), дождь, снег, туман, молния, холмы.
+// Солнце или луна в настоящей фазе, объёмные тучи (шары, свет сверху), каждый день другие, дождь, снег, туман, молния, холмы.
 // Массивов-констант нет: они не собираются под старый GLSL.
-// Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o skyscene.frag.qsb skyscene.frag
+// Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o weathersky.frag.qsb weathersky.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -17,6 +17,7 @@ layout(std140, binding = 0) uniform buf {
     float cloud;      // размер тучи: 0 нет
     vec2 cloudAt;     // сдвиг тучи, клетки
     float cloud2;     // вторая туча позади: 0 нет
+    float cseed;      // форма туч
     float rain;       // густота дождя 0..1
     float snow;       // густота снега 0..1
     float fog;        // туман 0..1
@@ -54,16 +55,26 @@ void ball(vec2 p, float x, float y, float r, float k, inout float best, inout fl
     if (Z <= best) return;
     best = Z; li = clamp(dot(vec3(u, z), vec3(0.22, -0.80, 0.40)), 0.0, 1.0);
 }
-// туча: x — яркость или -1, y — рядом ли с ней
-vec2 cloudShade(vec2 p, float k) {
+// туча: x — яркость или -1, y — рядом ли с ней. Форма из числа sd: ширина, высота, две вершины, шары в три ряда
+float bump(float t, float c, float w) { float d = (t - c) / w; return exp(-d * d); }
+vec2 cloudShade(vec2 p, float k, float sd) {
+    float W = 62.0 + 24.0 * h1(sd + 1.3), H = 11.0 + 17.0 * h1(sd + 2.7), c1 = 0.26 + 0.48 * h1(sd + 3.1);
+    float c2 = c1 < 0.5 ? c1 + 0.28 + 0.14 * h1(sd + 4.9) : c1 - 0.28 - 0.14 * h1(sd + 4.9), a2 = 0.25 + 0.60 * h1(sd + 5.3);
+    if (abs(p.x - 113.0) > W * 0.5 + 6.0 || p.y > 52.0 || p.y < 36.0 - H - 18.0) return vec2(-1.0, 0.0);
     float best = -1e6, li = 0.0, near = 0.0;
-    ball(p, 74.0, 45.0, 7.0, k, best, li, near);   ball(p, 85.0, 39.0, 10.0, k, best, li, near);
-    ball(p, 98.0, 29.0, 13.0, k, best, li, near);  ball(p, 113.0, 22.0, 14.0, k, best, li, near);
-    ball(p, 127.0, 31.0, 12.0, k, best, li, near); ball(p, 140.0, 39.0, 9.0, k, best, li, near);
-    ball(p, 151.0, 45.0, 6.0, k, best, li, near);  ball(p, 92.0, 43.0, 9.0, k, best, li, near);
-    ball(p, 106.0, 40.0, 12.0, k, best, li, near); ball(p, 121.0, 42.0, 11.0, k, best, li, near);
-    ball(p, 134.0, 45.0, 8.0, k, best, li, near);
-    float base = 49.0 + 1.5 * sin(p.x * 0.35);
+    for (int i = 0; i < 14; i++) {
+        float f = float(i), q = h1(sd + f * 1.7 + 11.0) - 0.5, t, x, y, r;
+        if (i < 6) { t = f / 5.0; r = 5.5 + 5.5 * sin(3.14159 * t) + 2.0 * q; x = mix(-W * 0.5 + r, W * 0.5 - r, t); y = 46.0 - 0.45 * r + 1.5 * q; }
+        else if (i < 11) {
+            t = (f - 5.5) / 5.0 + 0.10 * q; float e = max(bump(t, c1, 0.24), a2 * bump(t, c2, 0.20));
+            r = 6.5 + 5.5 * e + 3.0 * q; x = (t - 0.5) * W * 0.80; y = 41.0 - 0.55 * H * e - 2.0 * q;
+        } else {
+            float e = i == 13 ? a2 : 1.0; t = i == 13 ? c2 : c1 + (i == 11 ? 0.0 : 0.13 * sign(c2 - c1));
+            r = (i == 12 ? 8.0 : 10.0) * (0.72 + 0.28 * e) + 3.5 * q; x = (t - 0.5) * W * 0.80; y = 38.0 - H * e * (i == 12 ? 0.72 : 1.0);
+        }
+        ball(p, 113.0 + x, y, r, k, best, li, near);
+    }
+    float base = 49.0 + 1.5 * sin(p.x * 0.35 + sd);
     if (best < -1e5 || p.y >= base) return vec2(-1.0, p.y < 48.0 ? near : 0.0);
     return vec2(clamp(0.06 + 1.06 * pow(li, 1.35) - 0.34 * smoothstep(34.0, 49.0, p.y), 0.06, 1.0), 1.0);
 }
@@ -143,13 +154,13 @@ void main() {
         if (y > 46.0 && y < h - 14.0 && abs(x - bx) < 1.1) g = 1.0;
     }
     // тучи: дальняя тусклее
-    float dr = 3.0 * sin(time * 0.10);
+    float dr = 4.0 * sin(time * 0.10);
     if (cloud2 > 0.0) {
-        vec2 s = cloudShade((p - vec2(168.0 - dr, 47.0)) / cloud2 + vec2(113.0, 49.0), cloud2);
+        vec2 s = cloudShade((p - vec2(168.0 - dr, 47.0)) / cloud2 + vec2(113.0, 49.0), cloud2, cseed + 40.0);
         if (s.x >= 0.0) g = neg > 0.5 ? 0.55 * (1.0 - s.x) : s.x * 0.55 + 0.25 * flash; else if (s.y > 0.5) g = neg;
     }
     if (cloud > 0.0) {
-        vec2 s = cloudShade((p - vec2(113.0 + dr + cloudAt.x, 49.0 + cloudAt.y)) / cloud + vec2(113.0, 49.0), cloud);
+        vec2 s = cloudShade((p - vec2(113.0 + dr + cloudAt.x, 49.0 + cloudAt.y)) / cloud + vec2(113.0, 49.0), cloud, cseed);
         if (s.x >= 0.0) g = neg > 0.5 ? 0.95 * (1.0 - s.x) - 0.06 : s.x + 0.35 * flash; else if (s.y > 0.5) g = neg;
     }
     if (fog > 0.0) {

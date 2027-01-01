@@ -1,4 +1,4 @@
-// Погода в окне бара: сцена точками (skyscene.frag) с крупной температурой, сутки холмом, неделя.
+// Погода в окне бара: сцена точками (weathersky.frag) с крупной температурой, сутки холмом, неделя.
 // Наводишь на график — температура и дождь в этот час; на день недели — всё окно показывает этот день,
 // щелчок закрепляет его (ещё раз — обратно к «сейчас»).
 import QtQuick
@@ -31,18 +31,20 @@ Item {
         if (!d) return { t: "", code: 3, day: true, wind: 0, text: root.wError ? (root.wStage === "location" ? "can't detect location" : "no forecast, click to retry") : "loading..." };
         if (day >= 0 && day < d.daily.time.length) {
             const c = d.daily.weather_code[day], a = Math.round(d.daily.temperature_2m_min[day]), b = Math.round(d.daily.temperature_2m_max[day]);
-            return { t: b + "°", code: c, day: true, wind: windOf(day),
+            return { t: b + "°", code: c, day: true, wind: windOf(day), form: form(d.daily.time[day], c),
                      text: root.en.toString(new Date(d.daily.time[day] + "T12:00:00"), "dddd") + ", " + root.wDesc(c).toLowerCase() + ", " + a + " to " + b + "°" };
         }
         const c = d.current;
-        return { t: Math.round(c.temperature_2m) + "°", code: test ? root.wFxCode : c.weather_code, day: test ? root.wFxDay : !!c.is_day, wind: c.wind_speed_10m,
+        return { t: Math.round(c.temperature_2m) + "°", code: test ? root.wFxCode : c.weather_code, day: test ? root.wFxDay : !!c.is_day, wind: c.wind_speed_10m, form: form(c.time.slice(0, 13), test ? root.wFxCode : c.weather_code),
                  text: root.wDesc(test ? root.wFxCode : c.weather_code).toLowerCase() + ", feels " + Math.round(c.apparent_temperature) + "°" };
     }
+    // форма туч: своя у каждого дня, а у «сейчас» — у каждого часа
+    function form(s, c) { let h = c * 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997; return h; }
     function windOf(i) { const a = d.daily.wind_speed_10m_max; return a && a[i] !== undefined ? a[i] : d.current.wind_speed_10m; }
     property var sc: now
     property real gain: 1
     onNowChanged: {
-        if (!sc || !now || !live || (sc.code === now.code && sc.day === now.day && sc.t === now.t)) { sc = now; return; }
+        if (!sc || !now || !live || (sc.code === now.code && sc.day === now.day && sc.t === now.t && sc.form === now.form)) { sc = now; return; }
         flip.restart();
     }
     SequentialAnimation {
@@ -75,7 +77,8 @@ Item {
         readonly property real cloud: ({ clear: 0, fog: 0, partly: 0.72, drizzle: 0.92, storm: 1.05 })[w.kind] ?? 1
         readonly property vector2d cloudAt: w.kind === "partly" ? Qt.vector2d(-1, 6) : w.kind === "cloudy" ? Qt.vector2d(6, 8) : Qt.vector2d(sc2 ? 7 : 4, 0)
         readonly property bool sc2: cloud2 > 0
-        readonly property real cloud2: w.kind === "cloudy" || w.kind === "storm" || w.heavy ? 0.8 : 0
+        readonly property real cloud2: w.kind === "cloudy" || w.kind === "storm" || w.heavy ? 0.8 : w.kind === "partly" && cseed % 2 < 1 ? 0.5 : 0
+        readonly property real cseed: w.sc && w.sc.form !== undefined ? w.sc.form : 7
         readonly property real rain: w.kind === "storm" ? 0.55 : w.kind === "rain" ? (w.heavy ? 0.7 : 0.42) : w.kind === "drizzle" ? 0.2 : 0
         readonly property real snow: w.kind === "snow" ? (w.heavy ? 0.75 : 0.42) : 0
         readonly property real fog: w.kind === "fog" ? 1 : 0
@@ -88,7 +91,7 @@ Item {
         readonly property vector4d hole0: hole(big, true)
         readonly property vector4d hole1: hole(city, true)
         readonly property vector4d hole2: hole(desc, true)
-        fragmentShader: Qt.resolvedUrl("skyscene.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("weathersky.frag.qsb")
         // 20 кадров в секунду: точкам больше не нужно, и видеокарта почти не занята
         Timer { interval: 50; repeat: true; running: w.live && Settings.fx("weatherMenu") !== false; onTriggered: sky.time += 0.05 }
         Timer {
