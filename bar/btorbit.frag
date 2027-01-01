@@ -1,6 +1,6 @@
 #version 440
-// Радар в окне bluetooth (bar/PicBt.qml): луч, отзвуки за ним, круги от центра, устройства на орбитах и пакеты к ним
-// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o btradar.frag.qsb btradar.frag
+// Радар в окне bluetooth (bar/PicBt.qml): устройства на орбитах и пакеты к ним; луч и круги от центра — только пока идёт поиск
+// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o btorbit.frag.qsb btorbit.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -13,7 +13,7 @@ layout(std140, binding = 0) uniform buf {
     float on;       // адаптер включён 0..1
     float act;      // идёт поиск 0..1
     float n;        // подключённых устройств
-    float seen;     // найденных, но не подключённых
+    float seen;     // найденных поиском
     float pulse;    // удар баса 0..1, когда играет музыка
     vec3 at;        // центр и радиус, клетки; x — от правого края картинки шириной 170
     vec4 hole0;     // место под имя окна
@@ -25,7 +25,6 @@ float bayer8(vec2 c) {
     return (16.0 * b2(mod(q, 2.0)) + 4.0 * b2(mod(floor(q / 2.0), 2.0)) + b2(floor(q / 4.0)) + 0.5) / 64.0;
 }
 float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
-float h2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 bool inside(vec2 p, vec4 r) { return p.x >= r.x && p.y >= r.y && p.x < r.x + r.z && p.y < r.y + r.w; }
 // 1 — луч только что прошёл через этот угол, к следующему проходу спадает до 0
 float after(float a) { return mod(a - time * 1.3, TAU) / TAU; }
@@ -40,34 +39,29 @@ void main() {
     }
     if (d < R + 1.0) {
         float sw = after(a);
-        g = (mix(0.26, 0.60, act) * pow(sw, 3.0) + 0.03) * on;
+        g = (0.60 * act * pow(sw, 3.0) + 0.03) * on;
         // кольца: под музыку идут волной
         float dd = d + pulse * 1.4 * sin(a * 7.0 + time * 4.0) * smoothstep(3.0, 12.0, d) * step(d, R - 2.5);
-        if (mod(dd, R / 3.0) < 0.9) g = max(g, 0.5 + 0.3 * pulse + 0.4 * sw * sw * on);
+        if (mod(dd, R / 3.0) < 0.9) g = max(g, 0.5 + 0.3 * pulse + 0.4 * sw * sw * act);
         if (min(abs(p.x), abs(p.y)) < 0.5) g = max(g, 0.22);
-        // круги от центра
+        // круги от центра — тоже только во время поиска
         for (int i = 0; i < 2; i++) {
             float q = fract(time * 0.28 + 0.5 * float(i));
-            if (abs(d - q * R) < 0.8) g = max(g, (1.0 - q) * (0.35 + 0.65 * step(0.5, n)) * on);
+            if (abs(d - q * R) < 0.8) g = max(g, (1.0 - q) * 0.9 * act);
         }
-        // отзвуки: случайные точки вспыхивают за лучом и гаснут
-        vec2 id = floor((p + 64.0) / 5.0), o = (id + 0.5) * 5.0 - 64.0;
-        float oa = atan(o.y, o.x), turn = floor((time * 1.3 - oa) / TAU), r = h2(id + turn * 7.3);
-        vec2 e = floor(p) - floor(o + 3.0 * (vec2(h1(r * 71.0), h1(r * 133.0)) - 0.5));
-        if (on > 0.5 && r > mix(0.94, 0.84, act) && length(o) < R - 4.0 && max(abs(e.x), abs(e.y)) < (r > 0.97 ? 1.5 : 0.5)) g = max(g, 1.25 * pow(after(oa), 2.0));
-        if (on > 0.5 && sw > 0.985) g = 1.0;
-        // найденные рядом: квадратики, загораются от луча
-        for (int i = 0; i < 6; i++) {
+        if (act > 0.5 && sw > 0.985) g = 1.0;
+        // найденные рядом: квадратик на каждое устройство, загораются от луча
+        for (int i = 0; i < 12; i++) {
             float fi = float(i); if (fi >= seen) break;
-            float t = 2.2 + fi * 2.4; vec2 q = abs(floor(p) - floor(vec2(cos(t), sin(t)) * R * (0.50 + 0.30 * h1(fi + 4.0))));
-            float m = max(q.x, q.y), f = pow(after(t), 1.5);
-            if (m < 3.5) g = m < 0.5 || m > 1.5 && m < 2.5 ? 0.25 + 0.9 * f : 0.0;
+            float t = 2.2 + fi * 2.4; vec2 q = abs(floor(p) - floor(vec2(cos(t), sin(t)) * R * (0.40 + 0.44 * h1(fi + 4.0))));
+            float m = max(q.x, q.y), f = mix(0.35, pow(after(t), 1.5), act);
+            if (m < 3.5) g = m < 0.5 || m > 1.5 && m < 2.5 ? 0.7 + 0.5 * f : 0.0;
         }
-        // подключённые: плывут по орбитам, к ним бегут пакеты, от луча расходится кольцо
+        // подключённые: плывут по орбитам, к ним бегут пакеты, от них расходится кольцо
         for (int i = 0; i < 5; i++) {
             float fi = float(i); if (fi >= n) break;
             float t = 0.9 + fi * 2.13 + time * (mod(fi, 2.0) < 0.5 ? 0.11 : -0.08), rr = R * (0.58 + 0.20 * mod(fi, 2.0)) + 1.5 * sin(time * 0.8 + fi);
-            vec2 q = vec2(cos(t), sin(t)) * rr; float u = dot(p, q) / rr, side = abs(p.x * q.y - p.y * q.x) / rr, e = length(p - q), f = after(t);
+            vec2 q = vec2(cos(t), sin(t)) * rr; float u = dot(p, q) / rr, side = abs(p.x * q.y - p.y * q.x) / rr, e = length(p - q), f = mix(0.62 + 0.38 * sin(time * 1.6 + fi * 2.0), after(t), act);
             if (u > 4.0 && u < rr - 5.0 && side < 1.4) { float run = mod(u - time * 11.0, 10.0); g = side < 0.9 ? (run < 3.0 ? 1.0 : mod(floor(u), 3.0) < 0.5 ? 0.8 : 0.0) : 0.0; }
             float w = 4.5 + 9.0 * (1.0 - f);
             if (abs(e - w) < 0.8 && e > 5.0) g = max(g, pow(f, 2.0));

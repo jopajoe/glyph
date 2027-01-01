@@ -1,4 +1,4 @@
-// Плеер в окне бара: обложка точками (albumart.frag) целиком, по своим пропорциям, низ растворяется; дышит вместе с басом; нет обложки — закат над морем (seascene.frag).
+// Плеер в окне бара: обложка точками (coverart.frag) целиком, по своим пропорциям, под ней растворяется её нижний край; дышит вместе с басом; нет обложки — закат над морем (seascene.frag).
 // Под ней название, перемотка, кнопки и строка песни, которая звучит сейчас.
 import QtQuick
 import "../common"
@@ -7,11 +7,12 @@ PicBase {
     id: pw
     readonly property var p: root ? root.player : null
     readonly property bool has: !!p && !!root.hasTrack
-    // высота картинки: вся обложка на ширину окна. Выше квадрата не растём — у вертикальных видна середина
+    // высота обложки: вся на ширину окна, но не выше квадрата — вертикальная вписывается целиком с пустыми боками
     property int artH: 0
-    readonly property int heroH: !has ? 2 * k(84) : artH > 0 ? artH : 2 * k(120)
+    readonly property int fadeH: 2 * k(12)              // полоска под обложкой, где она растворяется
+    readonly property int heroH: !has ? 2 * k(84) : artH > 0 ? artH + fadeH : 2 * k(120)
     function measure() {
-        if (img.status === Image.Ready && img.sourceSize.width > 0) artH = 2 * Math.round(Math.max(k(150), Math.min(width, width * img.implicitHeight / Math.max(1, img.implicitWidth))) / 2);
+        if (img.status === Image.Ready && img.sourceSize.width > 0) artH = 2 * Math.round(Math.max(k(96), Math.min(width, width * img.implicitHeight / Math.max(1, img.implicitWidth))) / 2);
         else if (img.status === Image.Null || img.status === Image.Error) artH = 0;
     }
     // всё под картинкой съезжает плавно; сама картинка сразу нужной высоты, иначе её сплющило бы на ходу
@@ -47,13 +48,13 @@ PicBase {
     Item {
         id: artBox
         visible: false
-        width: pw.width; height: pw.heroH; clip: true
+        width: pw.width; height: Math.max(2, pw.heroH - pw.fadeH); clip: true
         layer.enabled: true; layer.smooth: true; layer.mipmap: true
     Image {
         id: img
         anchors.fill: parent
         source: pw.shown; asynchronous: true; cache: true
-        fillMode: Image.PreserveAspectCrop; sourceSize.width: 2 * pw.width
+        fillMode: Image.PreserveAspectFit; sourceSize.width: 2 * pw.width
         onStatusChanged: pw.measure()
     }
     }
@@ -63,12 +64,13 @@ PicBase {
     PicScene {
         w: pw; height: pw.heroH; visible: pw.pic; run: false
         property var src: artBox
+        property real art: artBox.height
         property real pulse: pw.bass
         gain: pw.fade * pw.light * okT
         property real okT: pw.pic ? 1 : 0
         Behavior on okT { NumberAnimation { duration: Fx.ms(360) } }
         hole0: pw.nameBox
-        fragmentShader: Qt.resolvedUrl("albumart.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("coverart.frag.qsb")
     }
     PicScene {
         w: pw; height: pw.heroH; visible: !pw.pic && img.status !== Image.Loading
@@ -115,11 +117,10 @@ PicBase {
             property bool dragging: ma.pressed
             property real hoverV: ma.containsMouse || ma.pressed ? Math.max(0, Math.min(1, ma.mouseX / width)) : -1
             readonly property real v: ma.pressed ? hoverV : Math.max(0, Math.min(1, pw.pos / Math.max(1, pw.len)))
-            // бегунок: мышь на полоске — подрос, на нём самом — повернулся ромбом, нажал — пустой ромб и волна от него
+            // бегунок: мышь на полоске — подрос, на нём самом — ещё, нажат — самый большой
             property bool over: ma.containsMouse || ma.pressed
             property bool held: ma.pressed
             property bool near: held || ma.containsMouse && Math.abs(ma.mouseX - knob.cx) < pw.k(12)
-            onHeldChanged: if (held) ripple.restart()
             property real sv: v                             // догоняет настоящее место: щелчок по полоске — скользит туда
             Behavior on sv { enabled: pw.live; NumberAnimation { duration: seek.held ? Fx.ms(60) : Fx.ms(180); easing.type: Easing.OutCubic } }
             property real thick: over ? 4 : 2
@@ -127,27 +128,14 @@ PicBase {
             readonly property int mid: pw.k(8) + 1
             Rectangle { y: seek.mid - height / 2; width: parent.width; height: seek.thick; color: pw.fg; opacity: 0.28 }
             Rectangle { y: seek.mid - height / 2; width: Math.round(parent.width * seek.sv); height: seek.thick; color: pw.fg }
-            Item {
+            Rectangle {
                 id: knob
                 readonly property real cx: 4 + (seek.width - 8) * seek.sv
-                property real s: seek.held ? 15 : seek.near ? 13 : seek.over ? 11 : 8
-                property real turn: seek.near ? 45 : 0
-                Behavior on s { NumberAnimation { duration: Fx.ms(240); easing.type: Easing.OutBack; easing.overshoot: 2.6 } }
-                Behavior on turn { NumberAnimation { duration: Fx.ms(240); easing.type: Easing.OutBack } }
-                readonly property real r: s * (0.5 + 0.207 * Math.min(1, turn / 45)) + 1      // у краёв окна не вылезает за рамку
-                x: Math.round(Math.max(r, Math.min(seek.width - r, cx))); y: seek.mid
-                Rectangle {
-                    id: wave
-                    property real t: 1
-                    visible: t < 1
-                    width: 12 + 26 * t; height: width; x: -width / 2; y: -width / 2; rotation: 45; antialiasing: true
-                    color: "transparent"; border.width: 2; border.color: pw.fg; opacity: 1 - t
-                    NumberAnimation { id: ripple; target: wave; property: "t"; from: 0; to: 1; duration: Fx.ms(420); easing.type: Easing.OutCubic }
-                }
-                Rectangle {
-                    width: knob.s; height: width; x: -width / 2; y: -width / 2; rotation: knob.turn; antialiasing: knob.turn > 0
-                    color: seek.held ? pw.paper : pw.fg; border.width: seek.held ? 3 : 0; border.color: pw.fg
-                }
+                property real s: seek.held ? 18 : seek.near ? 14 : seek.over ? 10 : 8
+                Behavior on s { NumberAnimation { duration: Fx.ms(200); easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+                width: 2 * Math.round(s / 2); height: width      // у краёв окна не вылезает за рамку
+                x: Math.round(Math.max(1, Math.min(seek.width - width - 1, cx - width / 2))); y: seek.mid - width / 2
+                color: pw.fg
             }
             Rectangle { visible: seek.hoverV >= 0 && !seek.near; x: Math.round((parent.width - 2) * seek.hoverV); y: pw.k(8) - 5; width: 2; height: 12; color: pw.fg; opacity: 0.6 }
             MouseArea {

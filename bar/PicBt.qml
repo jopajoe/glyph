@@ -1,5 +1,5 @@
-// Bluetooth в окне бара: радар (btradar.frag) — устройства плывут по орбитам, к ним бегут пакеты; поиск — луч быстрее и ярче,
-// найденные рядом загораются квадратиками; играет музыка — кольца качает басом
+// Bluetooth в окне бара: радар (btorbit.frag) — подключённые плывут по орбитам, к ним бегут пакеты; луч крутится только во время поиска,
+// квадратиков столько, сколько устройств нашлось; играет музыка — кольца качает басом
 import QtQuick
 import "../common"
 
@@ -15,7 +15,7 @@ PicBase {
         property real on: pw.ad && pw.ad.enabled ? 1 : 0
         property real act: on && pw.ad.discovering ? 1 : 0
         property real n: on ? pw.con.length : 0
-        property real seen: act > 0.5 ? pw.root.btDevices.length - pw.con.length : 0
+        property real seen: on ? pw.root.btDevices.filter(d => !d.paired && !d.connected && d.deviceName).length : 0
         property real pulse: { const a = n > 0 && pw.root.player && pw.root.player.isPlaying ? pw.root.cava : []; return !a || a.length < 4 ? 0 : Math.min(1, (a[0] + a[1] + a[2]) / 240); }
         Behavior on act { NumberAnimation { duration: Fx.ms(400) } }
         Behavior on pulse { NumberAnimation { duration: 90 } }
@@ -24,7 +24,7 @@ PicBase {
         Behavior on gain { NumberAnimation { duration: Fx.ms(300) } }
         hole0: pw.nameBox
         property vector3d at: Qt.vector3d(124, 38, 30)
-        fragmentShader: Qt.resolvedUrl("btradar.frag.qsb")
+        fragmentShader: Qt.resolvedUrl("btorbit.frag.qsb")
     }
     TextMetrics { id: tm; font.family: pw.serif; font.pixelSize: pw.px(2); text: name.text }
     PicText {

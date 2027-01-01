@@ -1,6 +1,6 @@
 #version 440
 // Обложка трека в окне плеера (bar/PicPlayer.qml): яркость растянута до полного размаха, край подчёркнут
-// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o albumart.frag.qsb albumart.frag
+// Точки 2x2 по матрице Байера 8x8. Пересборка: /usr/lib/qt6/bin/qsb --qt6 -o coverart.frag.qsb coverart.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
 layout(std140, binding = 0) uniform buf {
@@ -12,6 +12,7 @@ layout(std140, binding = 0) uniform buf {
     float gain;     // яркость всей картинки
     float neg;      // 1 — светлая тема
     float pulse;    // удар баса 0..1
+    float art;      // высота самой обложки, px: ниже — полоска, где её последняя строка растворяется
     vec4 hole0;     // место под имя окна
 };
 layout(binding = 1) uniform sampler2D src;
@@ -31,7 +32,7 @@ bool inside(vec2 p, vec4 r) { return p.x >= r.x && p.y >= r.y && p.x < r.x + r.z
 void main() {
     vec2 px = qt_TexCoord0 * size, c = floor(px / 2.0), wh = floor(size / 2.0);
     float x = c.x + 0.5, y = c.y + 0.5, w = wh.x, h = wh.y, g = 0.0;
-    vec2 uv = (c + 0.5) / wh;
+    float ah = floor(art / 2.0); vec2 uv = vec2((c.x + 0.5) / w, min(c.y + 0.5, ah - 0.5) / ah);
     float lo = 1.0, hi = 0.0, av = 0.0;
     for (int j = 0; j < 4; j++) for (int i = 0; i < 6; i++) {
         float l = lum((vec2(float(i), float(j)) + 0.5) / vec2(6.0, 4.0), 4.0);
@@ -42,7 +43,8 @@ void main() {
     k = pow(k, clamp(log(0.42) / log(m), 0.55, 1.8));            // средняя яркость — к 0.42: и тёмные, и светлые обложки читаются
     k += (v - lum(uv, 2.5)) / r * 0.9;
     if (neg > 0.5) k = 1.0 - k;
-    g = clamp(k * (0.94 + 0.16 * pulse), 0.0, 1.0) * smoothstep(0.0, min(h * 0.42, 52.0), h - y);      // низ растворяется в фоне окна
+    g = clamp(k * (0.94 + 0.16 * pulse), 0.0, 1.0) * (y < ah ? 1.0 : pow(1.0 - (y - ah) / (h - ah), 1.6));
+    g *= texture(src, uv).a;                    // обложка вписана целиком: где её нет — пусто
     if (g < 0.03) g = 0.0;
     if (inside(px, hole0)) g = 0.0;
     fragColor = vec4(ink.rgb, 1.0) * step(bayer8(c), g * gain) * step(0.004, g) * qt_Opacity;
