@@ -80,7 +80,7 @@ Item {
                     width: Math.min(implicitWidth, outs.maxW); elide: Text.ElideRight
                     text: w.short(o.modelData, w.root.sinks)
                     font.family: w.mono; font.pixelSize: w.fs
-                    color: o.on ? (Theme.light ? "#ffffff" : "#000000") : w.fg
+                    color: o.on ? "#000000" : w.fg
                     opacity: o.on || oM.containsMouse ? 1 : 0.6
                 }
                 MouseArea { id: oM; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Pipewire.preferredDefaultAudioSink = o.modelData }

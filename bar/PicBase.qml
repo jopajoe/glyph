@@ -14,7 +14,7 @@ Item {
     function px(n) { return 32 * Math.max(1, Math.round(n * u)); }       // пиксельный Times чёткий на кратных 32
     readonly property int m: k(20)
     readonly property color fg: root ? root.fgColor : "white"
-    readonly property color paper: Theme.light ? "#ffffff" : "#000000"   // текст на заливке
+    readonly property color paper: "#000000"   // текст на заливке; светлую тему делает шейдер окна (common/ThemeFx.qml), цвета здесь всегда «тёмные»
     readonly property string mono: root ? root.fontName : ""
     readonly property string serif: Settings.serif
     readonly property real neg: Theme.light ? 1 : 0

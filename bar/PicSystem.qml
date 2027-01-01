@@ -18,7 +18,7 @@ Item {
     readonly property int heroH: 2 * k(88)
     readonly property int bodyH: k(204)
     readonly property color fg: root ? root.fgColor : "white"
-    readonly property color paper: Theme.light ? "#ffffff" : "#000000"
+    readonly property color paper: "#000000"
     readonly property string mono: root ? root.fontName : ""
     readonly property var distro: root && root.distro ? root.distro : ({ glyph: "", name: "Linux" })
     implicitWidth: 2 * k(170)

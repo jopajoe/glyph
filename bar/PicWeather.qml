@@ -268,7 +268,7 @@ Item {
             x: Math.round(w.m + index * w.cw); y: day24.y + day24.height + w.k(20)
             width: Math.round(w.cw); height: w.k(72)
             Rectangle { anchors.fill: parent; color: w.fg; opacity: dayIt.on ? 1 : 0; Behavior on opacity { NumberAnimation { duration: 90 } } }
-            readonly property color col: on ? (Theme.light ? "#ffffff" : "#000000") : w.fg
+            readonly property color col: on ? "#000000" : w.fg
             PicText {
                 anchors.horizontalCenter: parent.horizontalCenter; y: w.k(4)
                 text: w.root.en.toString(new Date(w.d.daily.time[dayIt.index] + "T12:00:00"), "ddd").slice(0, 2)

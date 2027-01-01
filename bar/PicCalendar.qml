@@ -16,7 +16,7 @@ Item {
     readonly property int m: k(20)
     readonly property int heroH: 2 * k(94)
     readonly property color fg: root ? root.fgColor : "white"
-    readonly property color paper: Theme.light ? "#ffffff" : "#000000"
+    readonly property color paper: "#000000"
     readonly property string mono: root ? root.fontName : ""
     readonly property var en: root ? root.en : Qt.locale("en_US")
     implicitWidth: 2 * k(170)
